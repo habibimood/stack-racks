@@ -1,0 +1,98 @@
+# CLAUDE.md
+
+Instructions for Claude Code. Read this file and `SKILLS.md` at the start of every session.
+
+## Project
+
+A private, single-user personal finance tracker (Monarch-style): accounts, transactions, categories, budgets, and monthly reports across all accounts. Self-hosted on personal hardware behind Tailscale. Clients: React web app and native Kotlin Android app, both talking to one Go API.
+
+Owner works on Windows. Use PowerShell-compatible commands in instructions, keep paths portable, and do not assume a Unix shell.
+
+## Stack
+
+- **Backend:** Go, `chi` router, `sqlc` for SQL, `goose` for migrations
+- **Database:** SQLite via `modernc.org/sqlite` (pure Go, no CGO). Postgres (`pgx`) is the alternative; do not switch without asking.
+- **API contract:** OpenAPI spec in `docs/openapi.yaml` is the source of truth. Generate the TypeScript client for `web/` and the Kotlin client for `android/` from it.
+- **Web:** React, Vite, TypeScript, TanStack Query, Recharts
+- **Android:** Kotlin, Jetpack Compose, Ktor or Retrofit, Hilt, `BiometricPrompt`, Android Keystore
+- **Bank sync:** Plaid (Trial plan, personal use). CSV import is the fallback.
+- **Deploy:** Docker Compose (backend and web as containers) on personal hardware, reachable only over Tailscale
+
+## Repository layout
+
+```
+backend/    Go API server, migrations, sqlc queries
+web/        React web app
+android/    Kotlin Android app
+docs/       openapi.yaml, data model, design notes
+```
+
+Create directories as they are needed. Do not scaffold parts that are not in the current task.
+
+## Hard rules
+
+1. **Money is `int64` cents.** Never use floats for money, in any language. Convert only at the display edge.
+2. **Never commit secrets.** Plaid keys, tokens, passwords, and the database file stay out of git. Use `.env` (gitignored) and keep `.env.example` current.
+3. **Never log secrets or financial data.** No tokens, passwords, account numbers, or transaction details in logs or error messages.
+4. **Encrypt Plaid access tokens at rest.** Never return them from the API.
+5. **Plaid Sandbox only** until the owner explicitly says to use real accounts.
+6. **The server owns the logic.** Transfer detection, budget math, and report aggregation live in Go. Clients only render JSON.
+7. **Transfers and credit-card payments are not spending.** Counting both a purchase and its card payment double-counts spending.
+8. **One ingestion pipeline.** Plaid sync and CSV import write through the same code path, with duplicate detection.
+9. **Migrations are forward-only** and applied with `goose`. Never edit the database by hand and never edit a migration that has already been applied.
+10. **Do not hand-edit generated code** (sqlc output, OpenAPI clients). Change the source and regenerate.
+11. **Single user.** Do not add multi-user, tenant, or role infrastructure.
+12. **No new dependencies without asking.** State what it is, why it is needed, and the alternative.
+
+## Working style
+
+- For anything bigger than a small fix: state a short plan first, wait for a go-ahead, then implement.
+- Work in small steps. One task, one commit-sized change.
+- Ask when a requirement is ambiguous. Do not guess on money, security, or data-model questions.
+- Write tests with the code (see `SKILLS.md`). Run them before saying a task is done.
+- Say plainly what was and was not verified. Do not claim something works if it was not run.
+- Prefer simple and boring over clever. This is a personal tool; avoid over-engineering.
+- Update this file and `docs/` when a decision changes.
+- Create a new branch for each feature. Treat `main` as a protected branch
+- Commit messages must be prefaced by `feat:`, `fix:`, or `chore:` followed by a short description of the commit
+- Branch names must also reflect commit structure: `feat/`, `fix/`, or `chore/` followed by the description of the feature in 3 or less words. 
+
+## Commands
+
+Fill these in as each part is scaffolded.
+
+```
+# backend (from backend/)
+go test ./...
+go run ./cmd/server
+
+# web (from web/)
+npm install
+npm run dev
+npm test
+
+# whole stack
+docker compose up --build
+```
+
+## Current status and build order
+
+Mark items as they are completed.
+
+- [ ] 1. Schema, auth, and accounts in Go, with the OpenAPI spec
+- [ ] 2. CSV import, transactions, categories, and rules
+- [ ] 3. Plaid sync (Sandbox first)
+- [ ] 4. Budgets and monthly report endpoints
+- [ ] 5. React web app
+- [ ] 6. Kotlin Android app (read-heavy first)
+- [ ] 7. Biometrics, backups, hardening
+
+## Decisions and open questions
+
+- **Database:** SQLite (`modernc.org/sqlite`), confirmed by owner.
+- **Currency:** USD only. No currency column.
+- **Balance signs:** liability accounts (credit cards, loans) carry negative balances. See `docs/data-model.md`.
+- **Auth:** single password hashed with argon2id (`golang.org/x/crypto`, approved). Opaque bearer session tokens for both web and Android; only the SHA-256 of a token is stored.
+- **2FA:** deferred to step 7 (hardening). Tailscale-only access is the primary perimeter for now.
+- **Plaid networking:** production OAuth redirects need HTTPS and webhooks need a public endpoint. The server is Tailscale-only, so use polling for sync and settle the OAuth redirect approach (HTTPS hostname or Tailscale Funnel) before wiring real accounts. Verify against Plaid's current docs.
+- **Plaid Trial plan:** confirm Transactions is in the bundle and note the 10-Item cap.

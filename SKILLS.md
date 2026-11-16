@@ -1,0 +1,97 @@
+# SKILLS.md
+
+The development playbook: how I want things built in this project. `CLAUDE.md` has the rules and context; this file has the recipes. Edit it freely. When I give a new preference, add it here.
+
+## How to use this file
+
+- Before starting a task, find the matching recipe below and follow it.
+- If no recipe fits, propose one in the plan and add it here once approved.
+- If a recipe and `CLAUDE.md` disagree, `CLAUDE.md` wins; flag the conflict.
+
+## Recipe: add an API endpoint
+
+1. Update `docs/openapi.yaml` first (path, request, response, errors).
+2. Add or update SQL in `backend/` queries and run `sqlc generate`.
+3. Implement the handler. Keep handlers thin: parse, validate, call a service function, encode.
+4. Put business logic in a service package, not the handler.
+5. Return consistent errors (status code, short machine-readable code, human message). No internal details.
+6. Write tests: service logic (table-driven) and the handler (httptest).
+7. Regenerate the TypeScript and Kotlin clients if the spec changed.
+
+## Recipe: add a database migration
+
+1. Create a new `goose` migration with a descriptive name. Never edit one that has already run.
+2. Money columns are `INTEGER` cents. Dates are stored in a single consistent format (decide once, document in `docs/`).
+3. Add indexes for the filters the app actually uses (account, date, category).
+4. Provide a Down migration only if it is safe; note it if it is not.
+5. Run migrations against a fresh database and against a copy with data.
+6. Update the sqlc queries and regenerate.
+
+## Recipe: add a CSV bank format
+
+1. Add a format definition (column mapping, date format, sign convention for debits and credits, header rows to skip).
+2. Normalize into the shared transaction shape: date, amount in cents (negative = money out), description, account.
+3. Run through the shared ingestion pipeline: duplicate detection, transfer detection, auto-categorization.
+4. Test with a small anonymized sample file in `backend/testdata/`. Never commit real statements.
+5. Test the edge cases: duplicate rows within a file, overlapping date ranges between imports, refunds, and pending vs. posted.
+
+## Recipe: Plaid work
+
+1. Sandbox only unless I say otherwise.
+2. Use the transactions sync flow with a stored cursor; poll on a schedule.
+3. Map Plaid transactions into the same shared shape as CSV and send them through the same pipeline.
+4. Handle added, modified, and removed transactions.
+5. Store access tokens encrypted; never log them or return them from the API.
+6. Never commit credentials. Use `.env`.
+
+## Recipe: add a report
+
+1. Define the report in the OpenAPI spec (inputs: month and optional account filter).
+2. Compute it in SQL or Go on the server. Exclude transfers and credit-card payments from spending.
+3. Test with a small fixture that includes a transfer, a card payment, a refund, and a split transaction.
+4. Clients render the response; no calculation in the UI.
+
+## Recipe: add a web screen
+
+1. Use the generated TypeScript client and TanStack Query for data. No hand-written fetch calls.
+2. Handle loading, empty, and error states.
+3. Money is formatted from cents at the display edge only.
+4. Keep components small; keep state close to where it is used.
+5. Add a test for non-trivial logic.
+
+## Recipe: add an Android screen
+
+1. Use the generated Kotlin client. Keep the ViewModel as the single source of UI state.
+2. Compose screens are stateless where possible; state is hoisted.
+3. Handle loading, empty, and error states.
+4. Store tokens with the Android Keystore; never in plain preferences.
+5. Android starts read-heavy (dashboard, transactions, reports, recategorize). CSV import stays web-only.
+
+## Testing
+
+- Backend: table-driven tests for logic, `httptest` for handlers, a real in-memory SQLite database for queries rather than mocks.
+- Money logic (budgets, reports, transfer detection) needs thorough tests. Include edge cases: zero, negative, refunds, rounding in splits.
+- Run the full relevant test suite before saying a task is done, and report what was run.
+
+## Commits and branches
+
+- Small commits, one logical change each.
+- Message format: short imperative subject (`Add account balance endpoint`), a body only when the why is not obvious.
+- Do not commit generated build output, `.env`, database files, or real financial data.
+
+## Definition of done
+
+- Behavior works and is tested; tests were actually run.
+- OpenAPI spec and generated clients are in sync.
+- No secrets, tokens, or financial data in code, logs, or fixtures.
+- `CLAUDE.md` status and `docs/` updated if anything changed.
+- A short summary of what changed, what was verified, and what was not.
+
+## My preferences
+
+Add rules here as I give them. Examples to replace:
+
+- Code style: (e.g. error handling pattern, naming, comment style)
+- Folder conventions: (e.g. package layout inside `backend/`)
+- UI preferences: (e.g. layout, color, charts)
+- Anything I do not want Claude to do:
