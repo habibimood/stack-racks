@@ -64,7 +64,11 @@ Fill these in as each part is scaffolded.
 ```
 # backend (from backend/)
 go test ./...
-go run ./cmd/server
+go vet ./...
+sqlc generate                     # after editing internal/db/queries/*.sql or migrations
+go run ./cmd/server               # config via PF_* env vars, see .env.example
+"<password>" | go run ./cmd/server set-password   # piping avoids echoing it; min 12 chars
+# tools: sqlc via `go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest`; goose runs embedded at startup
 
 # web (from web/)
 npm install
@@ -79,7 +83,7 @@ docker compose up --build
 
 Mark items as they are completed.
 
-- [ ] 1. Schema, auth, and accounts in Go, with the OpenAPI spec
+- [x] 1. Schema, auth, and accounts in Go, with the OpenAPI spec (TS/Kotlin client generation deferred to steps 5/6)
 - [ ] 2. CSV import, transactions, categories, and rules
 - [ ] 3. Plaid sync (Sandbox first)
 - [ ] 4. Budgets and monthly report endpoints
