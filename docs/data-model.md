@@ -20,7 +20,9 @@ Conventions that apply to every table. Decide once, apply everywhere.
 - **Transaction amounts:** negative = money out of the account, positive = money in.
 - **Balances:** asset accounts (checking, savings, cash, investment) are normally positive.
   Liability accounts (`credit_card`, `loan`) are normally **negative**: a card with $500 owed
-  has a balance of `-50000`. A card can briefly go positive after an overpayment; that is allowed.
+  has a balance of `-50000`. The API rejects a positive *opening* balance on a liability account,
+  because that is almost always a sign mistake. A derived balance can still go briefly positive
+  after an overpayment; that is allowed.
 - With these signs, net worth is a plain sum of balances and a card purchase (negative amount)
   makes the balance more negative, matching the transaction sign convention.
 

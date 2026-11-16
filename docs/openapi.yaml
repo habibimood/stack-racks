@@ -324,6 +324,7 @@ components:
           type: integer
           format: int64
           default: 0
+          description: Must be zero or negative for credit_card and loan accounts.
         opening_balance_date:
           type: [string, 'null']
           format: date
@@ -369,6 +370,7 @@ components:
                 - invalid_request
                 - unauthorized
                 - not_found
+                - method_not_allowed
                 - rate_limited
                 - internal
             message:

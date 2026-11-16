@@ -1,0 +1,99 @@
+package database_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"personalfinance/backend/internal/database"
+)
+
+func TestMigrateFreshFileDatabaseIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "test.db")
+
+	db, err := database.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("first migrate: %v", err)
+	}
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("second migrate should be a no-op: %v", err)
+	}
+
+	for _, table := range []string{"user_credentials", "sessions", "accounts"} {
+		var name string
+		err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&name)
+		if err != nil {
+			t.Errorf("table %s missing: %v", table, err)
+		}
+	}
+
+	var fk int
+	if err := db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&fk); err != nil || fk != 1 {
+		t.Errorf("foreign_keys = %d (err %v), want 1", fk, err)
+	}
+	var mode string
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
+		t.Errorf("journal_mode = %q (err %v), want wal", mode, err)
+	}
+}
+
+func TestSchemaRejectsBadMoneyAndTypes(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, database.MemoryPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	const ts = "2026-01-01T00:00:00Z"
+	tests := []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{"float cents rejected by STRICT", "INSERT INTO accounts (name, type, opening_balance_cents, opening_balance_date, created_at, updated_at) VALUES ('a', 'checking', 10.5, '2026-01-01', ?, ?)", []any{ts, ts}},
+		{"unknown type", "INSERT INTO accounts (name, type, created_at, updated_at) VALUES ('a', 'crypto', ?, ?)", []any{ts, ts}},
+		{"blank name", "INSERT INTO accounts (name, type, created_at, updated_at) VALUES ('   ', 'checking', ?, ?)", []any{ts, ts}},
+		{"balance without date", "INSERT INTO accounts (name, type, opening_balance_cents, created_at, updated_at) VALUES ('a', 'checking', 100, ?, ?)", []any{ts, ts}},
+		{"second credentials row", "INSERT INTO user_credentials (id, password_hash, updated_at) VALUES (2, 'x', ?)", []any{ts}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := db.ExecContext(ctx, tt.query, tt.args...); err == nil {
+				t.Fatal("expected constraint error, got nil")
+			}
+		})
+	}
+}
+
+func TestTimestampRoundTripIsUTCAndSortable(t *testing.T) {
+	loc := time.FixedZone("UTC-5", -5*60*60)
+	in := time.Date(2026, 3, 1, 19, 30, 15, 999, loc)
+
+	s := database.FormatTimestamp(in)
+	if s != "2026-03-02T00:30:15Z" {
+		t.Fatalf("FormatTimestamp = %q", s)
+	}
+	out, err := database.ParseTimestamp(s)
+	if err != nil {
+		t.Fatalf("ParseTimestamp: %v", err)
+	}
+	if !out.Equal(in.Truncate(time.Second)) {
+		t.Fatalf("round trip = %v, want %v", out, in)
+	}
+
+	earlier := database.FormatTimestamp(in.Add(-time.Hour))
+	if !(earlier < s) {
+		t.Fatalf("expected %q < %q lexicographically", earlier, s)
+	}
+}

@@ -1,0 +1,145 @@
+// Command server runs the personal finance API.
+//
+//	go run ./cmd/server                 start the API server
+//	go run ./cmd/server set-password    set or replace the login password (reads stdin)
+package main
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"personalfinance/backend/internal/accounts"
+	"personalfinance/backend/internal/auth"
+	"personalfinance/backend/internal/config"
+	"personalfinance/backend/internal/database"
+	"personalfinance/backend/internal/httpapi"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
+	if err := run(logger, os.Args[1:]); err != nil {
+		logger.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger, args []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	conn, err := openDB(ctx, cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	authSvc := auth.NewService(conn, cfg.SessionTTL)
+
+	switch {
+	case len(args) == 0:
+		return serve(ctx, logger, cfg, conn, authSvc)
+	case args[0] == "set-password" && len(args) == 1:
+		return setPassword(ctx, authSvc, os.Stdin, os.Stderr)
+	default:
+		return fmt.Errorf("usage: server [set-password]")
+	}
+}
+
+func openDB(ctx context.Context, path string) (*sql.DB, error) {
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create database directory: %w", err)
+		}
+	}
+	conn, err := database.Open(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := database.Migrate(ctx, conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sql.DB, authSvc *auth.Service) error {
+	handler := httpapi.NewRouter(httpapi.Deps{
+		Auth:     authSvc,
+		Limiter:  auth.NewLoginLimiter(),
+		Accounts: accounts.NewService(conn),
+		Logger:   logger,
+	})
+
+	srv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("listening", "addr", cfg.ListenAddr)
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+
+	logger.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// utf8BOM is U+FEFF, written as a rune so no invisible character lives in source.
+var utf8BOM = string(rune(0xFEFF))
+
+// setPassword reads the new password as one line from in. Input is echoed if
+// typed at a terminal; piping it in avoids that (see Commands in CLAUDE.md).
+func setPassword(ctx context.Context, authSvc *auth.Service, in io.Reader, prompt io.Writer) error {
+	fmt.Fprintf(prompt, "New password (min %d characters): ", auth.MinPasswordLength)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("read password: %w", err)
+	}
+	// Windows PowerShell 5.1 prefixes piped text with a UTF-8 BOM; drop it so the
+	// stored password matches what the user actually typed.
+	password := strings.TrimPrefix(line, utf8BOM)
+	password = strings.TrimRight(password, "\r\n")
+	if err := authSvc.SetPassword(ctx, password); err != nil {
+		return err
+	}
+	fmt.Fprintln(prompt, "Password set. All existing sessions were signed out.")
+	return nil
+}
