@@ -61,7 +61,24 @@ type Account struct {
 	ArchivedAt          *time.Time
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+
+	// Set only for accounts linked through Plaid.
+	PlaidItemID *int64
+	Mask        *string
+	Balance     *Balance
 }
+
+// Balance is the latest balance reported by the bank, in signed cents
+// (amounts owed on credit and loan accounts are negative).
+type Balance struct {
+	CurrentCents   *int64
+	AvailableCents *int64
+	LimitCents     *int64
+	AsOf           time.Time
+}
+
+// Linked reports whether the account is currently linked to a Plaid Item.
+func (a Account) Linked() bool { return a.PlaidItemID != nil }
 
 type CreateInput struct {
 	Name                string
@@ -174,6 +191,16 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Account
 	}
 	if err != nil {
 		return Account{}, fmt.Errorf("get account: %w", err)
+	}
+
+	// Linked accounts take their type and balance from the bank.
+	if row.PlaidItemID.Valid {
+		switch {
+		case in.Type != nil && *in.Type != Type(row.Type):
+			return Account{}, &ValidationError{"type", "cannot be changed on a bank-linked account"}
+		case in.OpeningBalanceCents != nil || in.SetOpeningBalanceDate:
+			return Account{}, &ValidationError{"opening_balance_cents", "cannot be set on a bank-linked account"}
+		}
 	}
 
 	f := fields{
@@ -310,7 +337,35 @@ func fromRow(r db.Account) (Account, error) {
 		}
 		a.ArchivedAt = &t
 	}
+	if r.PlaidItemID.Valid {
+		id := r.PlaidItemID.Int64
+		a.PlaidItemID = &id
+	}
+	a.Mask = ptrFromNull(r.Mask)
+	if r.BalanceUpdatedAt.Valid {
+		asOf, err := database.ParseTimestamp(r.BalanceUpdatedAt.String)
+		if err != nil {
+			return Account{}, err
+		}
+		a.Balance = &Balance{
+			CurrentCents:   int64FromNull(r.CurrentBalanceCents),
+			AvailableCents: int64FromNull(r.AvailableBalanceCents),
+			LimitCents:     int64FromNull(r.CreditLimitCents),
+			AsOf:           asOf,
+		}
+	}
 	return a, nil
+}
+
+// FromRow converts a stored account row (used by other packages, e.g. plaid sync).
+func FromRow(r db.Account) (Account, error) { return fromRow(r) }
+
+func int64FromNull(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Int64
+	return &v
 }
 
 func nullString(p *string) sql.NullString {

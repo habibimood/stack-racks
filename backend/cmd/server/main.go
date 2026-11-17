@@ -22,9 +22,12 @@ import (
 
 	"personalfinance/backend/internal/accounts"
 	"personalfinance/backend/internal/auth"
+	"personalfinance/backend/internal/banksync"
 	"personalfinance/backend/internal/config"
 	"personalfinance/backend/internal/database"
 	"personalfinance/backend/internal/httpapi"
+	"personalfinance/backend/internal/plaid"
+	"personalfinance/backend/internal/secretbox"
 )
 
 func main() {
@@ -37,6 +40,10 @@ func main() {
 }
 
 func run(logger *slog.Logger, args []string) error {
+	// .env in the working directory (backend/) or the repo root; real env vars win.
+	if _, err := config.LoadDotEnv(".env", filepath.Join("..", ".env")); err != nil {
+		return err
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -81,10 +88,16 @@ func openDB(ctx context.Context, path string) (*sql.DB, error) {
 }
 
 func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sql.DB, authSvc *auth.Service) error {
+	bankSync, err := newBankSync(cfg.Plaid, conn, logger)
+	if err != nil {
+		return err
+	}
+
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Auth:     authSvc,
 		Limiter:  auth.NewLoginLimiter(),
 		Accounts: accounts.NewService(conn),
+		BankSync: bankSync,
 		Logger:   logger,
 	})
 
@@ -120,6 +133,24 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sq
 		return err
 	}
 	return nil
+}
+
+// newBankSync returns nil (Plaid endpoints disabled) when Plaid is not configured.
+func newBankSync(cfg config.PlaidConfig, conn *sql.DB, logger *slog.Logger) (*banksync.Service, error) {
+	if !cfg.Enabled() {
+		logger.Info("plaid not configured; bank sync disabled")
+		return nil, nil
+	}
+	box, err := secretbox.New(cfg.TokenKey)
+	if err != nil {
+		return nil, fmt.Errorf("PF_TOKEN_ENCRYPTION_KEY: %w", err)
+	}
+	client, err := plaid.New(cfg.Env, cfg.ClientID, cfg.Secret)
+	if err != nil {
+		return nil, err
+	}
+	logger.Info("plaid enabled", "env", cfg.Env)
+	return banksync.NewService(conn, client, box, logger), nil
 }
 
 // utf8BOM is U+FEFF, written as a rune so no invisible character lives in source.

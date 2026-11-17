@@ -16,8 +16,12 @@ const (
 	codeUnauthorized     = "unauthorized"
 	codeNotFound         = "not_found"
 	codeMethodNotAllowed = "method_not_allowed"
+	codeConflict         = "conflict"
 	codeRateLimited      = "rate_limited"
 	codeInternal         = "internal"
+	codeUpstreamError    = "upstream_error"
+
+	codePlaidNotConfigured = "plaid_not_configured"
 )
 
 type errorBody struct {

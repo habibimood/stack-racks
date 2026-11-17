@@ -9,15 +9,36 @@ import (
 )
 
 type Account struct {
-	ID                  int64
-	Name                string
-	Type                string
-	Institution         sql.NullString
-	OpeningBalanceCents int64
-	OpeningBalanceDate  sql.NullString
-	ArchivedAt          sql.NullString
-	CreatedAt           string
-	UpdatedAt           string
+	ID                    int64
+	Name                  string
+	Type                  string
+	Institution           sql.NullString
+	OpeningBalanceCents   int64
+	OpeningBalanceDate    sql.NullString
+	ArchivedAt            sql.NullString
+	CreatedAt             string
+	UpdatedAt             string
+	PlaidItemID           sql.NullInt64
+	PlaidAccountID        sql.NullString
+	Mask                  sql.NullString
+	CurrentBalanceCents   sql.NullInt64
+	AvailableBalanceCents sql.NullInt64
+	CreditLimitCents      sql.NullInt64
+	BalanceUpdatedAt      sql.NullString
+}
+
+type PlaidItem struct {
+	ID                 int64
+	PlaidItemID        string
+	AccessTokenEnc     []byte
+	InstitutionID      sql.NullString
+	InstitutionName    sql.NullString
+	TransactionsCursor sql.NullString
+	Status             string
+	LastErrorCode      sql.NullString
+	LastSyncedAt       sql.NullString
+	CreatedAt          string
+	UpdatedAt          string
 }
 
 type Session struct {
