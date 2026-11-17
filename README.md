@@ -1,4 +1,4 @@
-# Personal Finance Tracker
+# Stack Racks
 
 A private, single-user budgeting and spending tracker inspired by Monarch Money. It pulls transactions from all of my accounts (checking, savings, credit cards) into one place, supports monthly budgets, and produces monthly reports across every account.
 
