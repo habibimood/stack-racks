@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pressly/goose/v3"
+
 	"personalfinance/backend/internal/database"
+	"personalfinance/backend/internal/migrations"
 )
 
 func TestMigrateFreshFileDatabaseIsIdempotent(t *testing.T) {
@@ -26,7 +29,7 @@ func TestMigrateFreshFileDatabaseIsIdempotent(t *testing.T) {
 		t.Fatalf("second migrate should be a no-op: %v", err)
 	}
 
-	for _, table := range []string{"user_credentials", "sessions", "accounts"} {
+	for _, table := range []string{"user_credentials", "sessions", "accounts", "plaid_items"} {
 		var name string
 		err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&name)
 		if err != nil {
@@ -41,6 +44,41 @@ func TestMigrateFreshFileDatabaseIsIdempotent(t *testing.T) {
 	var mode string
 	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
 		t.Errorf("journal_mode = %q (err %v), want wal", mode, err)
+	}
+}
+
+// Migration 3 (Plaid) must apply cleanly to a database that already holds
+// accounts created under migrations 1-2, leaving existing rows intact.
+func TestPlaidMigrationOnExistingData(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, database.MemoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 2); err != nil {
+		t.Fatalf("migrate to 2: %v", err)
+	}
+	const ts = "2026-01-01T00:00:00Z"
+	if _, err := db.ExecContext(ctx, `INSERT INTO accounts (name, type, opening_balance_cents, opening_balance_date, created_at, updated_at)
+		VALUES ('Manual Visa', 'credit_card', -12345, '2026-01-01', ?, ?)`, ts, ts); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	var name string
+	var cents int64
+	var linked, balance any
+	err = db.QueryRowContext(ctx, `SELECT name, opening_balance_cents, plaid_item_id, current_balance_cents FROM accounts`).Scan(&name, &cents, &linked, &balance)
+	if err != nil || name != "Manual Visa" || cents != -12345 || linked != nil || balance != nil {
+		t.Fatalf("existing row after migration: %q %d %v %v (err %v)", name, cents, linked, balance, err)
 	}
 }
 

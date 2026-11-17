@@ -1,7 +1,9 @@
-// Package config loads server settings from environment variables.
+// Package config loads server settings from environment variables, optionally
+// seeded from a .env file.
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -11,7 +13,21 @@ type Config struct {
 	DBPath     string
 	ListenAddr string
 	SessionTTL time.Duration
+
+	Plaid PlaidConfig
 }
+
+type PlaidConfig struct {
+	Env      string // "sandbox" only, until the owner approves production
+	ClientID string
+	Secret   string
+	// TokenKey is the base64 32-byte key that encrypts Plaid access tokens.
+	TokenKey     string
+	SyncInterval time.Duration
+}
+
+// Enabled reports whether Plaid credentials were provided.
+func (p PlaidConfig) Enabled() bool { return p.ClientID != "" || p.Secret != "" }
 
 // Load reads PF_* environment variables, falling back to defaults that are
 // safe for local development (localhost only).
@@ -26,10 +42,37 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("PF_SESSION_TTL: %w", err)
 	}
 	if ttl < time.Minute {
-		return Config{}, fmt.Errorf("PF_SESSION_TTL must be at least 1m")
+		return Config{}, errors.New("PF_SESSION_TTL must be at least 1m")
 	}
 	cfg.SessionTTL = ttl
 
+	cfg.Plaid = PlaidConfig{
+		Env:      getenv("PF_PLAID_ENV", "sandbox"),
+		ClientID: os.Getenv("PF_PLAID_CLIENT_ID"),
+		Secret:   os.Getenv("PF_PLAID_SECRET"),
+		TokenKey: os.Getenv("PF_TOKEN_ENCRYPTION_KEY"),
+	}
+	interval, err := time.ParseDuration(getenv("PF_PLAID_SYNC_INTERVAL", "24h"))
+	if err != nil {
+		return Config{}, fmt.Errorf("PF_PLAID_SYNC_INTERVAL: %w", err)
+	}
+	if interval < time.Hour {
+		return Config{}, errors.New("PF_PLAID_SYNC_INTERVAL must be at least 1h")
+	}
+	cfg.Plaid.SyncInterval = interval
+
+	if cfg.Plaid.Enabled() {
+		if cfg.Plaid.ClientID == "" || cfg.Plaid.Secret == "" {
+			return Config{}, errors.New("set both PF_PLAID_CLIENT_ID and PF_PLAID_SECRET, or neither")
+		}
+		if cfg.Plaid.TokenKey == "" {
+			return Config{}, errors.New("PF_TOKEN_ENCRYPTION_KEY is required when Plaid is configured")
+		}
+		// Hard rule 5: Sandbox only until the owner explicitly approves real accounts.
+		if cfg.Plaid.Env != "sandbox" {
+			return Config{}, errors.New("PF_PLAID_ENV must be \"sandbox\"; production is disabled until explicitly approved")
+		}
+	}
 	return cfg, nil
 }
 

@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Personal Finance API
+  title: StackRacks API
   version: 0.1.0
   description: |
     Single-user personal finance API. This file is the source of truth for the
@@ -24,6 +24,7 @@ tags:
   - name: health
   - name: auth
   - name: accounts
+  - name: plaid
 
 paths:
   /healthz:
@@ -195,6 +196,92 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/plaid/items:
+    get:
+      tags: [plaid]
+      operationId: listPlaidItems
+      summary: List linked institutions
+      responses:
+        '200':
+          description: Linked institutions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaidItemList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/PlaidNotConfigured'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/plaid/items/{itemId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    delete:
+      tags: [plaid]
+      operationId: deletePlaidItem
+      summary: Unlink an institution
+      description: |
+        Revokes the Item at Plaid (which stops billing for it), then unlinks and
+        archives its accounts. Accounts and their history are kept.
+      responses:
+        '204':
+          description: Unlinked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/PlaidNotConfigured'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/plaid/sandbox/items:
+    post:
+      tags: [plaid]
+      operationId: createSandboxItem
+      summary: Link a Plaid Sandbox institution without Plaid Link (Sandbox only)
+      description: |
+        Creates a Sandbox Item with 730 days of transaction history and imports
+        its accounts. Returns 404 outside the Sandbox environment. Linking the
+        same institution twice returns 409, because each Item is billed.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxItemCreate'
+      responses:
+        '201':
+          description: Linked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaidItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/PlaidNotConfigured'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -268,6 +355,10 @@ components:
         - archived_at
         - created_at
         - updated_at
+        - linked
+        - plaid_item_id
+        - mask
+        - balance
       properties:
         id:
           type: integer
@@ -296,6 +387,85 @@ components:
         updated_at:
           type: string
           format: date-time
+        linked:
+          type: boolean
+          description: True when the account is linked to a bank through Plaid. Type and opening balance are then read-only.
+        plaid_item_id:
+          type: [integer, 'null']
+          format: int64
+          description: The linked institution (PlaidItem.id), if any.
+        mask:
+          type: [string, 'null']
+          description: Last 2-4 characters of the account number, as reported by the bank.
+        balance:
+          oneOf:
+            - $ref: '#/components/schemas/Balance'
+            - type: 'null'
+
+    Balance:
+      type: object
+      description: Latest balance reported by the bank. Liability balances owed are negative.
+      required: [current_cents, available_cents, limit_cents, as_of]
+      properties:
+        current_cents:
+          type: [integer, 'null']
+          format: int64
+        available_cents:
+          type: [integer, 'null']
+          format: int64
+          description: For credit cards, the remaining available credit (positive).
+        limit_cents:
+          type: [integer, 'null']
+          format: int64
+        as_of:
+          type: string
+          format: date-time
+          description: When this server last fetched the balance from Plaid.
+
+    PlaidItem:
+      type: object
+      description: A linked institution. The Plaid access token is never returned.
+      required: [id, institution_id, institution_name, status, last_error_code, last_synced_at, created_at, account_count]
+      properties:
+        id:
+          type: integer
+          format: int64
+        institution_id:
+          type: [string, 'null']
+        institution_name:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [ok, login_required, error]
+        last_error_code:
+          type: [string, 'null']
+          description: Plaid error code from the last failed sync, if any.
+        last_synced_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        account_count:
+          type: integer
+          format: int64
+
+    PlaidItemList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaidItem'
+
+    SandboxItemCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        institution_id:
+          type: string
+          description: Plaid Sandbox institution. Defaults to ins_109508 (First Platypus Bank).
 
     AccountList:
       type: object
@@ -371,8 +541,11 @@ components:
                 - unauthorized
                 - not_found
                 - method_not_allowed
+                - conflict
                 - rate_limited
                 - internal
+                - upstream_error
+                - plaid_not_configured
             message:
               type: string
               description: Human-readable message. Never contains internal details or financial data.
@@ -403,6 +576,24 @@ components:
           description: Seconds to wait before retrying
           schema:
             type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with existing state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UpstreamError:
+      description: Plaid returned an error. The message includes only the Plaid error code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PlaidNotConfigured:
+      description: Plaid credentials are not configured on the server
       content:
         application/json:
           schema:

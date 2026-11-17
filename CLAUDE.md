@@ -15,7 +15,7 @@ Owner works on Windows. Use PowerShell-compatible commands in instructions, keep
 - **API contract:** OpenAPI spec in `docs/openapi.yaml` is the source of truth. Generate the TypeScript client for `web/` and the Kotlin client for `android/` from it.
 - **Web:** React, Vite, TypeScript, TanStack Query, Recharts
 - **Android:** Kotlin, Jetpack Compose, Ktor or Retrofit, Hilt, `BiometricPrompt`, Android Keystore
-- **Bank sync:** Plaid (Trial plan, personal use). CSV import is the fallback.
+- **Bank sync:** Plaid (pay-as-you-go plan, personal use) through a minimal hand-written client in `backend/internal/plaid` (no `plaid-go`; amounts are decoded as exact decimals). CSV import is the fallback.
 - **Deploy:** Docker Compose (backend and web as containers) on personal hardware, reachable only over Tailscale
 
 ## Repository layout
@@ -84,8 +84,12 @@ docker compose up --build
 Mark items as they are completed.
 
 - [x] 1. Schema, auth, and accounts in Go, with the OpenAPI spec (TS/Kotlin client generation deferred to steps 5/6)
-- [ ] 2. CSV import, transactions, categories, and rules
-- [ ] 3. Plaid sync (Sandbox first)
+- [ ] 2. Plaid sync, Sandbox first (moved ahead of CSV by owner)
+  - [x] 2a. Plaid client, encrypted tokens, link/unlink Items, linked accounts with balances
+  - [ ] 2b. Transactions, categories (Plaid PFC v2), shared ingestion pipeline, `/transactions/sync` with cursor, 24h polling + manual sync
+  - [ ] 2c. Transfer and credit-card-payment handling
+  - [ ] 2d. Plaid Link UI and real institutions (needs owner approval and the OAuth redirect decision)
+- [ ] 3. CSV import and categorization rules (through the same ingestion pipeline)
 - [ ] 4. Budgets and monthly report endpoints
 - [ ] 5. React web app
 - [ ] 6. Kotlin Android app (read-heavy first)
@@ -99,4 +103,10 @@ Mark items as they are completed.
 - **Auth:** single password hashed with argon2id (`golang.org/x/crypto`, approved). Opaque bearer session tokens for both web and Android; only the SHA-256 of a token is stored.
 - **2FA:** deferred to step 7 (hardening). Tailscale-only access is the primary perimeter for now.
 - **Plaid networking:** production OAuth redirects need HTTPS and webhooks need a public endpoint. The server is Tailscale-only, so use polling for sync and settle the OAuth redirect approach (HTTPS hostname or Tailscale Funnel) before wiring real accounts. Verify against Plaid's current docs.
-- **Plaid Trial plan:** confirm Transactions is in the bundle and note the 10-Item cap.
+- **Plaid plan:** pay-as-you-go. Transactions is billed per Item, so one Item per institution is enforced, and Items are removed at Plaid (`/item/remove`) when unlinked. Do not call `/transactions/refresh` (separately billed) without asking.
+- **Institutions:** Bank of America, American Express, Chase. All use OAuth through Plaid; Chase may need extra registration in the Plaid Dashboard. Verify before 2d.
+- **Transactions:** read-only from the bank. Users may edit only category, display name, notes, and a hide-from-reports flag. No split transactions (the app is a dashboard).
+- **Categories:** Plaid personal finance categories, taxonomy v2.
+- **History:** request the maximum 730 days when an Item is created (cannot be changed later).
+- **Sync:** poll every 24h (`PF_PLAID_SYNC_INTERVAL`) plus a manual sync endpoint. No webhooks.
+- **Token encryption key:** `PF_TOKEN_ENCRYPTION_KEY`, generated and held by the owner. Losing it means re-linking banks; include it in backups (step 7).

@@ -17,7 +17,7 @@ INSERT INTO accounts (
     ?1, ?2, ?3, ?4,
     ?5, ?6, ?6
 )
-RETURNING id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at
+RETURNING id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at
 `
 
 type CreateAccountParams struct {
@@ -49,12 +49,19 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (A
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlaidItemID,
+		&i.PlaidAccountID,
+		&i.Mask,
+		&i.CurrentBalanceCents,
+		&i.AvailableBalanceCents,
+		&i.CreditLimitCents,
+		&i.BalanceUpdatedAt,
 	)
 	return i, err
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at FROM accounts WHERE id = ?1
+SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at FROM accounts WHERE id = ?1
 `
 
 func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
@@ -70,12 +77,19 @@ func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlaidItemID,
+		&i.PlaidAccountID,
+		&i.Mask,
+		&i.CurrentBalanceCents,
+		&i.AvailableBalanceCents,
+		&i.CreditLimitCents,
+		&i.BalanceUpdatedAt,
 	)
 	return i, err
 }
 
 const listActiveAccounts = `-- name: ListActiveAccounts :many
-SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at FROM accounts WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE, id
+SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at FROM accounts WHERE archived_at IS NULL ORDER BY name COLLATE NOCASE, id
 `
 
 func (q *Queries) ListActiveAccounts(ctx context.Context) ([]Account, error) {
@@ -97,6 +111,13 @@ func (q *Queries) ListActiveAccounts(ctx context.Context) ([]Account, error) {
 			&i.ArchivedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PlaidItemID,
+			&i.PlaidAccountID,
+			&i.Mask,
+			&i.CurrentBalanceCents,
+			&i.AvailableBalanceCents,
+			&i.CreditLimitCents,
+			&i.BalanceUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -112,7 +133,7 @@ func (q *Queries) ListActiveAccounts(ctx context.Context) ([]Account, error) {
 }
 
 const listAllAccounts = `-- name: ListAllAccounts :many
-SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at FROM accounts ORDER BY name COLLATE NOCASE, id
+SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at FROM accounts ORDER BY name COLLATE NOCASE, id
 `
 
 func (q *Queries) ListAllAccounts(ctx context.Context) ([]Account, error) {
@@ -134,6 +155,13 @@ func (q *Queries) ListAllAccounts(ctx context.Context) ([]Account, error) {
 			&i.ArchivedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PlaidItemID,
+			&i.PlaidAccountID,
+			&i.Mask,
+			&i.CurrentBalanceCents,
+			&i.AvailableBalanceCents,
+			&i.CreditLimitCents,
+			&i.BalanceUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -158,7 +186,7 @@ SET name                  = ?1,
     archived_at           = ?6,
     updated_at            = ?7
 WHERE id = ?8
-RETURNING id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at
+RETURNING id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at
 `
 
 type UpdateAccountParams struct {
@@ -194,6 +222,13 @@ func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) (A
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlaidItemID,
+		&i.PlaidAccountID,
+		&i.Mask,
+		&i.CurrentBalanceCents,
+		&i.AvailableBalanceCents,
+		&i.CreditLimitCents,
+		&i.BalanceUpdatedAt,
 	)
 	return i, err
 }

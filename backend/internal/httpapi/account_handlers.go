@@ -25,10 +25,35 @@ type accountJSON struct {
 	ArchivedAt          *time.Time `json:"archived_at"`
 	CreatedAt           time.Time  `json:"created_at"`
 	UpdatedAt           time.Time  `json:"updated_at"`
+
+	Linked      bool         `json:"linked"`
+	PlaidItemID *int64       `json:"plaid_item_id"`
+	Mask        *string      `json:"mask"`
+	Balance     *balanceJSON `json:"balance"`
+}
+
+type balanceJSON struct {
+	CurrentCents   *int64    `json:"current_cents"`
+	AvailableCents *int64    `json:"available_cents"`
+	LimitCents     *int64    `json:"limit_cents"`
+	AsOf           time.Time `json:"as_of"`
 }
 
 func toAccountJSON(a accounts.Account) accountJSON {
+	var bal *balanceJSON
+	if a.Balance != nil {
+		bal = &balanceJSON{
+			CurrentCents:   a.Balance.CurrentCents,
+			AvailableCents: a.Balance.AvailableCents,
+			LimitCents:     a.Balance.LimitCents,
+			AsOf:           a.Balance.AsOf,
+		}
+	}
 	return accountJSON{
+		Linked:              a.Linked(),
+		PlaidItemID:         a.PlaidItemID,
+		Mask:                a.Mask,
+		Balance:             bal,
 		ID:                  a.ID,
 		Name:                a.Name,
 		Type:                string(a.Type),
