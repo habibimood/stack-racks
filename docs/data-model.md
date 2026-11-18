@@ -89,13 +89,73 @@ database allows at most one Item per institution.
 | `plaid_item_id` | TEXT | Plaid's `item_id`. Unique |
 | `access_token_enc` | BLOB | AES-256-GCM ciphertext (`version | nonce | ciphertext`), bound to `plaid_item_id` as associated data. Key: `PF_TOKEN_ENCRYPTION_KEY` |
 | `institution_id`, `institution_name` | TEXT | From Plaid |
-| `transactions_cursor` | TEXT | `/transactions/sync` cursor (step 3b) |
+| `transactions_cursor` | TEXT | `/transactions/sync` cursor; advances only after a sync is fully stored |
 | `status` | TEXT | `ok`, `login_required`, `error` |
 | `last_error_code` | TEXT | Plaid error code from the last failure |
 | `last_synced_at`, `created_at`, `updated_at` | TEXT | Timestamps |
 
 Unlinking an institution calls Plaid `/item/remove` (stops billing), then archives its accounts
 and clears their `plaid_item_id`. Account rows and history are kept.
+
+### `categories` (migration 4)
+
+Seeded with the 18 Plaid personal finance category (PFC v2) **primaries** (e.g. `FOOD_AND_DRINK`
+→ "Food & Drink"). Only primaries are selectable; Plaid's detailed categories are stored on each
+transaction for information and for transfer detection (2c).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | INTEGER | |
+| `name` | TEXT | Unique display name |
+| `plaid_primary` | TEXT | Unique PFC v2 primary, or null for future custom categories |
+| `created_at` | TEXT | Timestamp |
+
+### `transactions` (migration 4)
+
+One table for every source. All writes go through `internal/ingest` (one pipeline).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | INTEGER | |
+| `account_id` | INTEGER | FK to `accounts.id` |
+| `source` | TEXT | `plaid` or `csv` |
+| `external_id` | TEXT | Plaid `transaction_id` (or a CSV-derived id). **Unique with `source`**: duplicate detection |
+| `date` | TEXT | Posted date (transaction date while pending) |
+| `authorized_date` | TEXT | Nullable |
+| `amount_cents` | INTEGER | Signed: negative = money out. Plaid amounts are negated on ingest |
+| `description` | TEXT | Bank's original description |
+| `merchant_name`, `merchant_logo_url` | TEXT | From Plaid, nullable |
+| `pending` | INTEGER | 0/1 |
+| `pending_external_id` | TEXT | For a posted transaction: the pending one it replaces |
+| `plaid_category_primary`, `plaid_category_detailed` | TEXT | Raw PFC v2 values |
+| `bank_category_id` | INTEGER | Category mapped from the primary (unknown primaries → Other) |
+| `category_id` | INTEGER | **User edit.** Overrides `bank_category_id`; null = use the bank's |
+| `display_name` | TEXT | **User edit.** Shown instead of merchant/description |
+| `notes` | TEXT | **User edit** |
+| `hidden` | INTEGER | **User edit.** 0/1; hidden from lists and reports |
+| `removed_at` | TEXT | Set when the bank withdraws the transaction |
+| `created_at`, `updated_at` | TEXT | Timestamps |
+
+Rules:
+
+- **Read-only from the bank.** Only the four user-edit columns can be changed through the API, and
+  bank re-syncs never overwrite them. No split transactions.
+- **Effective category** = `category_id` if set, else `bank_category_id`.
+- **Pending → posted.** When a posted transaction arrives with `pending_external_id`, it inherits
+  the pending transaction's user edits.
+- **Removed transactions are kept**, flagged with `removed_at`, and excluded from lists and
+  reports by default. They are never deleted.
+- **Refunds** are positive amounts in a spending category. They offset spending in reports
+  (a $100 purchase and its $100 refund net to $0). They are not hidden.
+
+## Plaid sync
+
+- `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then
+  applied with fresh balances in one database transaction; the cursor only advances on success.
+  On `TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION` the read restarts from the saved cursor.
+- Runs every `PF_PLAID_SYNC_INTERVAL` (default 24h; checked hourly, and at startup) and on demand
+  via `POST /api/v1/plaid/items/{id}/sync`. Items in `login_required` are skipped by the schedule.
+- Never calls `/transactions/refresh` (billed separately).
 
 ## Plaid conventions
 

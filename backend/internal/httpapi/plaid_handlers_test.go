@@ -18,6 +18,7 @@ import (
 	"personalfinance/backend/internal/plaid"
 	"personalfinance/backend/internal/plaid/plaidtest"
 	"personalfinance/backend/internal/secretbox"
+	"personalfinance/backend/internal/transactions"
 )
 
 func newPlaidAPI(t *testing.T) (*testAPI, *plaidtest.Fake) {
@@ -32,11 +33,12 @@ func newPlaidAPI(t *testing.T) (*testAPI, *plaidtest.Fake) {
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	h := httpapi.NewRouter(httpapi.Deps{
-		Auth:     authSvc,
-		Limiter:  auth.NewLoginLimiter(),
-		Accounts: accounts.NewService(conn),
-		BankSync: banksync.NewService(conn, client, box, logger),
-		Logger:   logger,
+		Auth:         authSvc,
+		Limiter:      auth.NewLoginLimiter(),
+		Accounts:     accounts.NewService(conn),
+		Transactions: transactions.NewService(conn),
+		BankSync:     banksync.NewService(conn, client, box, logger),
+		Logger:       logger,
 	})
 	return &testAPI{t: t, handler: h, logs: logs}, fake
 }

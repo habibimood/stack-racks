@@ -29,12 +29,17 @@ func TestMigrateFreshFileDatabaseIsIdempotent(t *testing.T) {
 		t.Fatalf("second migrate should be a no-op: %v", err)
 	}
 
-	for _, table := range []string{"user_credentials", "sessions", "accounts", "plaid_items"} {
+	for _, table := range []string{"user_credentials", "sessions", "accounts", "plaid_items", "categories", "transactions"} {
 		var name string
 		err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&name)
 		if err != nil {
 			t.Errorf("table %s missing: %v", table, err)
 		}
+	}
+	// PFC v2 primaries are seeded once, not again on the no-op second migrate.
+	var cats int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM categories WHERE plaid_primary IS NOT NULL").Scan(&cats); err != nil || cats != 18 {
+		t.Errorf("seeded categories = %d (err %v), want 18", cats, err)
 	}
 
 	var fk int
@@ -94,6 +99,14 @@ func TestSchemaRejectsBadMoneyAndTypes(t *testing.T) {
 	}
 
 	const ts = "2026-01-01T00:00:00Z"
+	// A real account so transaction rows fail on the constraint under test,
+	// not on the foreign key.
+	if _, err := db.ExecContext(ctx, "INSERT INTO accounts (id, name, type, created_at, updated_at) VALUES (1, 'a', 'cash', ?, ?)", ts, ts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO transactions (account_id, source, external_id, date, amount_cents, description, created_at, updated_at) VALUES (1, 'plaid', 'ok', '2026-01-01', -150, 'd', ?, ?)", ts, ts); err != nil {
+		t.Fatalf("valid transaction rejected: %v", err)
+	}
 	tests := []struct {
 		name  string
 		query string
@@ -103,6 +116,8 @@ func TestSchemaRejectsBadMoneyAndTypes(t *testing.T) {
 		{"unknown type", "INSERT INTO accounts (name, type, created_at, updated_at) VALUES ('a', 'crypto', ?, ?)", []any{ts, ts}},
 		{"blank name", "INSERT INTO accounts (name, type, created_at, updated_at) VALUES ('   ', 'checking', ?, ?)", []any{ts, ts}},
 		{"balance without date", "INSERT INTO accounts (name, type, opening_balance_cents, created_at, updated_at) VALUES ('a', 'checking', 100, ?, ?)", []any{ts, ts}},
+		{"float transaction amount", "INSERT INTO transactions (account_id, source, external_id, date, amount_cents, description, created_at, updated_at) VALUES (1, 'plaid', 'x', '2026-01-01', 1.5, 'd', ?, ?)", []any{ts, ts}},
+		{"unknown transaction source", "INSERT INTO transactions (account_id, source, external_id, date, amount_cents, description, created_at, updated_at) VALUES (1, 'ofx', 'x', '2026-01-01', 1, 'd', ?, ?)", []any{ts, ts}},
 		{"second credentials row", "INSERT INTO user_credentials (id, password_hash, updated_at) VALUES (2, 'x', ?)", []any{ts}},
 	}
 	for _, tt := range tests {

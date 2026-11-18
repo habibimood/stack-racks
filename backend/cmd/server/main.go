@@ -28,6 +28,7 @@ import (
 	"personalfinance/backend/internal/httpapi"
 	"personalfinance/backend/internal/plaid"
 	"personalfinance/backend/internal/secretbox"
+	"personalfinance/backend/internal/transactions"
 )
 
 func main() {
@@ -94,12 +95,30 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sq
 	}
 
 	handler := httpapi.NewRouter(httpapi.Deps{
-		Auth:     authSvc,
-		Limiter:  auth.NewLoginLimiter(),
-		Accounts: accounts.NewService(conn),
-		BankSync: bankSync,
-		Logger:   logger,
+		Auth:         authSvc,
+		Limiter:      auth.NewLoginLimiter(),
+		Accounts:     accounts.NewService(conn),
+		Transactions: transactions.NewService(conn),
+		BankSync:     bankSync,
+		Logger:       logger,
 	})
+
+	// Background sync: due Items at startup, then every PF_PLAID_SYNC_INTERVAL.
+	// The scheduler is stopped (and awaited) on every return path.
+	schedCtx, stopScheduler := context.WithCancel(ctx)
+	schedulerDone := make(chan struct{})
+	if bankSync != nil {
+		go func() {
+			defer close(schedulerDone)
+			bankSync.RunScheduler(schedCtx, cfg.Plaid.SyncInterval)
+		}()
+	} else {
+		close(schedulerDone)
+	}
+	defer func() {
+		stopScheduler()
+		<-schedulerDone
+	}()
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

@@ -1,0 +1,272 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"personalfinance/backend/internal/transactions"
+)
+
+type categoryJSON struct {
+	ID           int64   `json:"id"`
+	Name         string  `json:"name"`
+	PlaidPrimary *string `json:"plaid_primary"`
+}
+
+func toCategoryJSON(c *transactions.Category) *categoryJSON {
+	if c == nil {
+		return nil
+	}
+	return &categoryJSON{ID: c.ID, Name: c.Name, PlaidPrimary: c.PlaidPrimary}
+}
+
+type transactionJSON struct {
+	ID                    int64         `json:"id"`
+	AccountID             int64         `json:"account_id"`
+	Date                  string        `json:"date"`
+	AuthorizedDate        *string       `json:"authorized_date"`
+	AmountCents           int64         `json:"amount_cents"`
+	Name                  string        `json:"name"`
+	Description           string        `json:"description"`
+	MerchantName          *string       `json:"merchant_name"`
+	MerchantLogoURL       *string       `json:"merchant_logo_url"`
+	DisplayName           *string       `json:"display_name"`
+	Category              *categoryJSON `json:"category"`
+	CategoryOverridden    bool          `json:"category_overridden"`
+	BankCategory          *categoryJSON `json:"bank_category"`
+	PlaidCategoryDetailed *string       `json:"plaid_category_detailed"`
+	Notes                 *string       `json:"notes"`
+	Hidden                bool          `json:"hidden"`
+	Pending               bool          `json:"pending"`
+	Removed               bool          `json:"removed"`
+	RemovedAt             *time.Time    `json:"removed_at"`
+	Source                string        `json:"source"`
+	CreatedAt             time.Time     `json:"created_at"`
+	UpdatedAt             time.Time     `json:"updated_at"`
+}
+
+func toTransactionJSON(t transactions.Transaction) transactionJSON {
+	return transactionJSON{
+		ID:                    t.ID,
+		AccountID:             t.AccountID,
+		Date:                  t.Date,
+		AuthorizedDate:        t.AuthorizedDate,
+		AmountCents:           t.AmountCents,
+		Name:                  t.Name,
+		Description:           t.Description,
+		MerchantName:          t.MerchantName,
+		MerchantLogoURL:       t.MerchantLogoURL,
+		DisplayName:           t.DisplayName,
+		Category:              toCategoryJSON(t.Category),
+		CategoryOverridden:    t.CategoryOverridden,
+		BankCategory:          toCategoryJSON(t.BankCategory),
+		PlaidCategoryDetailed: t.PlaidCategoryDetailed,
+		Notes:                 t.Notes,
+		Hidden:                t.Hidden,
+		Pending:               t.Pending,
+		Removed:               t.RemovedAt != nil,
+		RemovedAt:             t.RemovedAt,
+		Source:                t.Source,
+		CreatedAt:             t.CreatedAt,
+		UpdatedAt:             t.UpdatedAt,
+	}
+}
+
+func (s *server) listCategories(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Transactions.Categories(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	out := struct {
+		Categories []*categoryJSON `json:"categories"`
+	}{Categories: make([]*categoryJSON, 0, len(list))}
+	for i := range list {
+		out.Categories = append(out.Categories, toCategoryJSON(&list[i]))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) listTransactions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var f transactions.ListFilter
+	var msg string
+
+	parseID := func(name string) *int64 {
+		v := q.Get(name)
+		if v == "" || msg != "" {
+			return nil
+		}
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id < 1 {
+			msg = name + " must be a positive integer"
+			return nil
+		}
+		return &id
+	}
+	parseBool := func(name string) bool {
+		v := q.Get(name)
+		if v == "" || msg != "" {
+			return false
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			msg = name + " must be true or false"
+		}
+		return b
+	}
+	optional := func(name string) *string {
+		if v := q.Get(name); v != "" {
+			return &v
+		}
+		return nil
+	}
+
+	f.AccountID = parseID("account_id")
+	f.CategoryID = parseID("category_id")
+	f.IncludeHidden = parseBool("include_hidden")
+	f.IncludeRemoved = parseBool("include_removed")
+	f.From, f.To = optional("from"), optional("to")
+	f.Cursor = q.Get("cursor")
+	if v := q.Get("limit"); v != "" && msg == "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			msg = "limit must be a positive integer"
+		}
+		f.Limit = n
+	}
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, msg)
+		return
+	}
+
+	page, err := s.Transactions.List(r.Context(), f)
+	if err != nil {
+		s.transactionError(w, r, err)
+		return
+	}
+	out := struct {
+		Transactions []transactionJSON `json:"transactions"`
+		NextCursor   *string           `json:"next_cursor"`
+	}{Transactions: make([]transactionJSON, 0, len(page.Transactions))}
+	for _, t := range page.Transactions {
+		out.Transactions = append(out.Transactions, toTransactionJSON(t))
+	}
+	if page.NextCursor != "" {
+		out.NextCursor = &page.NextCursor
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) getTransaction(w http.ResponseWriter, r *http.Request) {
+	id, ok := transactionID(w, r)
+	if !ok {
+		return
+	}
+	t, err := s.Transactions.Get(r.Context(), id)
+	if err != nil {
+		s.transactionError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toTransactionJSON(t))
+}
+
+func (s *server) updateTransaction(w http.ResponseWriter, r *http.Request) {
+	id, ok := transactionID(w, r)
+	if !ok {
+		return
+	}
+	var raw map[string]json.RawMessage
+	if err := decodeJSON(w, r, &raw); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
+		return
+	}
+	in, msg := parseTransactionUpdate(raw)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, msg)
+		return
+	}
+	t, err := s.Transactions.Update(r.Context(), id, in)
+	if err != nil {
+		s.transactionError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toTransactionJSON(t))
+}
+
+// parseTransactionUpdate accepts only the user-editable fields. Bank fields
+// (amount, date, description, ...) are read-only and rejected by name.
+func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.UpdateInput, string) {
+	var in transactions.UpdateInput
+	if len(raw) == 0 {
+		return in, "request body must contain at least one of category_id, display_name, notes, hidden"
+	}
+	keys := make([]string, 0, len(raw))
+	for k := range raw {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		v := raw[k]
+		isNull := bytes.Equal(bytes.TrimSpace(v), []byte("null"))
+		switch k {
+		case "category_id":
+			in.SetCategory = true
+			if !isNull {
+				var id int64
+				if json.Unmarshal(v, &id) != nil || id < 1 {
+					return in, "category_id must be a category id or null (null reverts to the bank's category)"
+				}
+				in.CategoryID = &id
+			}
+		case "display_name":
+			in.SetDisplayName = true
+			if !isNull && json.Unmarshal(v, &in.DisplayName) != nil {
+				return in, "display_name must be a string or null"
+			}
+		case "notes":
+			in.SetNotes = true
+			if !isNull && json.Unmarshal(v, &in.Notes) != nil {
+				return in, "notes must be a string or null"
+			}
+		case "hidden":
+			var b bool
+			if isNull || json.Unmarshal(v, &b) != nil {
+				return in, "hidden must be a boolean"
+			}
+			in.Hidden = &b
+		default:
+			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, and hidden are editable"
+		}
+	}
+	return in, ""
+}
+
+func (s *server) transactionError(w http.ResponseWriter, r *http.Request, err error) {
+	var ve *transactions.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, ve.Error())
+	case errors.Is(err, transactions.ErrNotFound):
+		writeError(w, http.StatusNotFound, codeNotFound, "transaction not found")
+	default:
+		s.internalError(w, r, err)
+	}
+}
+
+func transactionID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "transactionId"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, codeNotFound, "transaction not found")
+		return 0, false
+	}
+	return id, true
+}

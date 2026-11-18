@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"personalfinance/backend/internal/accounts"
@@ -40,6 +41,8 @@ type Service struct {
 	box    *secretbox.Box
 	logger *slog.Logger
 	now    func() time.Time
+
+	syncMu sync.Mutex // one sync at a time (scheduler and manual sync)
 }
 
 func NewService(conn *sql.DB, client *plaid.Client, box *secretbox.Box, logger *slog.Logger) *Service {

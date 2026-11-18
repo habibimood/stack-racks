@@ -3,6 +3,7 @@ package banksync
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"log/slog"
@@ -21,6 +22,7 @@ const fakeAccessToken = plaidtest.AccessToken
 
 type harness struct {
 	svc      *Service
+	conn     *sql.DB
 	accounts *accounts.Service
 	fake     *plaidtest.Fake
 	logs     *bytes.Buffer
@@ -39,7 +41,7 @@ func newHarness(t *testing.T, env string) *harness {
 	logs := &bytes.Buffer{}
 	svc := NewService(conn, client, box, slog.New(slog.NewJSONHandler(logs, nil)))
 	svc.SetNow(func() time.Time { return time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC) })
-	return &harness{svc: svc, accounts: accounts.NewService(conn), fake: fake, logs: logs, ctx: context.Background()}
+	return &harness{svc: svc, conn: conn, accounts: accounts.NewService(conn), fake: fake, logs: logs, ctx: context.Background()}
 }
 
 func TestLinkSandboxItemImportsAccounts(t *testing.T) {
