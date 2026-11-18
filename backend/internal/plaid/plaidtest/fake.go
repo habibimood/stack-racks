@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -45,8 +46,29 @@ type Fake struct {
 	RemovedOK bool              // /item/remove called with AccessToken
 
 	// SyncPages, if set, is served in order by /transactions/sync, one per
-	// call; each entry is a full JSON response body.
+	// call; each entry is a full JSON response body, or "ERROR:<CODE>" to
+	// return that Plaid error once.
 	SyncPages []string
+	// SyncCursors records the cursor sent with each /transactions/sync call
+	// ("" when none was sent).
+	SyncCursors []string
+}
+
+// SyncPage builds a /transactions/sync response body. added, modified,
+// removed, and accounts are JSON arrays ("" means []).
+func SyncPage(added, modified, removed, accounts, nextCursor string, hasMore bool) string {
+	or := func(s string) string {
+		if s == "" {
+			return "[]"
+		}
+		return s
+	}
+	more := "false"
+	if hasMore {
+		more = "true"
+	}
+	return `{"added":` + or(added) + `,"modified":` + or(modified) + `,"removed":` + or(removed) +
+		`,"accounts":` + or(accounts) + `,"next_cursor":"` + nextCursor + `","has_more":` + more + `,"request_id":"r"}`
 }
 
 // New starts a fake server and returns it with a sandbox client pointed at it.
@@ -88,12 +110,21 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.RemovedOK = body["access_token"] == AccessToken
 		io.WriteString(w, `{"request_id":"r"}`)
 	case "/transactions/sync":
+		cursor, _ := body["cursor"].(string)
+		f.SyncCursors = append(f.SyncCursors, cursor)
 		if len(f.SyncPages) == 0 {
-			io.WriteString(w, `{"added":[],"modified":[],"removed":[],"next_cursor":"","has_more":false,"accounts":[],"request_id":"r"}`)
+			io.WriteString(w, `{"added":[],"modified":[],"removed":[],"next_cursor":"`+cursor+`","has_more":false,"accounts":[],"request_id":"r"}`)
 			return
 		}
 		page := f.SyncPages[0]
 		f.SyncPages = f.SyncPages[1:]
+		if code, ok := strings.CutPrefix(page, "ERROR:"); ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error_type": "TRANSACTIONS_ERROR", "error_code": code, "error_message": "fake error", "request_id": "req-fake",
+			})
+			return
+		}
 		io.WriteString(w, page)
 	default:
 		http.NotFound(w, r)

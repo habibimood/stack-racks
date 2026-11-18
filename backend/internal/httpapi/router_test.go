@@ -17,6 +17,7 @@ import (
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/dbtest"
 	"personalfinance/backend/internal/httpapi"
+	"personalfinance/backend/internal/transactions"
 )
 
 const password = "correct horse battery staple"
@@ -40,10 +41,11 @@ func newAPI(t *testing.T, setPassword bool) *testAPI {
 	logs := &bytes.Buffer{}
 	limiter := auth.NewLoginLimiter()
 	h := httpapi.NewRouter(httpapi.Deps{
-		Auth:     authSvc,
-		Limiter:  limiter,
-		Accounts: accounts.NewService(conn),
-		Logger:   slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Auth:         authSvc,
+		Limiter:      limiter,
+		Accounts:     accounts.NewService(conn),
+		Transactions: transactions.NewService(conn),
+		Logger:       slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	return &testAPI{t: t, handler: h, logs: logs, limiter: limiter}
 }

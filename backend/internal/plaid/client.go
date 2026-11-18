@@ -218,6 +218,66 @@ func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]Account
 	return resp.Accounts, resp.Item, nil
 }
 
+// ---- Transactions ----------------------------------------------------------
+
+// Transaction is one Plaid transaction. Amount is positive for money leaving
+// the account (Plaid's convention); callers negate it.
+type Transaction struct {
+	TransactionID           string                   `json:"transaction_id"`
+	AccountID               string                   `json:"account_id"`
+	Amount                  json.Number              `json:"amount"`
+	ISOCurrencyCode         *string                  `json:"iso_currency_code"`
+	Date                    string                   `json:"date"`
+	AuthorizedDate          *string                  `json:"authorized_date"`
+	Name                    string                   `json:"name"`
+	MerchantName            *string                  `json:"merchant_name"`
+	LogoURL                 *string                  `json:"logo_url"`
+	Pending                 bool                     `json:"pending"`
+	PendingTransactionID    *string                  `json:"pending_transaction_id"`
+	PersonalFinanceCategory *PersonalFinanceCategory `json:"personal_finance_category"`
+}
+
+type PersonalFinanceCategory struct {
+	Primary  string `json:"primary"`
+	Detailed string `json:"detailed"`
+}
+
+type RemovedTransaction struct {
+	TransactionID string `json:"transaction_id"`
+	AccountID     string `json:"account_id"`
+}
+
+// SyncPage is one /transactions/sync response.
+type SyncPage struct {
+	Added      []Transaction        `json:"added"`
+	Modified   []Transaction        `json:"modified"`
+	Removed    []RemovedTransaction `json:"removed"`
+	Accounts   []Account            `json:"accounts"`
+	NextCursor string               `json:"next_cursor"`
+	HasMore    bool                 `json:"has_more"`
+}
+
+// SyncPageSize is Plaid's maximum page size for /transactions/sync.
+const SyncPageSize = 500
+
+// TransactionsSync fetches one page of changes after cursor ("" = from the
+// beginning). Categories use the PFC v2 taxonomy.
+func (c *Client) TransactionsSync(ctx context.Context, accessToken, cursor string) (SyncPage, error) {
+	req := map[string]any{
+		"access_token": accessToken,
+		"count":        SyncPageSize,
+		"options":      map[string]any{"personal_finance_category_version": "v2"},
+	}
+	if cursor != "" {
+		req["cursor"] = cursor
+	}
+	var page SyncPage
+	if err := c.post(ctx, "/transactions/sync", req, &page); err != nil {
+		return SyncPage{}, err
+	}
+	return page, nil
+}
+
 // ---- Institutions ----------------------------------------------------------
 
 // InstitutionName looks up an institution's display name.

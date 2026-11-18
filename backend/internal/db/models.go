@@ -27,6 +27,13 @@ type Account struct {
 	BalanceUpdatedAt      sql.NullString
 }
 
+type Category struct {
+	ID           int64
+	Name         string
+	PlaidPrimary sql.NullString
+	CreatedAt    string
+}
+
 type PlaidItem struct {
 	ID                 int64
 	PlaidItemID        string
@@ -47,6 +54,31 @@ type Session struct {
 	CreatedAt  string
 	ExpiresAt  string
 	LastUsedAt string
+}
+
+type Transaction struct {
+	ID                    int64
+	AccountID             int64
+	Source                string
+	ExternalID            string
+	Date                  string
+	AuthorizedDate        sql.NullString
+	AmountCents           int64
+	Description           string
+	MerchantName          sql.NullString
+	MerchantLogoUrl       sql.NullString
+	Pending               int64
+	PendingExternalID     sql.NullString
+	PlaidCategoryPrimary  sql.NullString
+	PlaidCategoryDetailed sql.NullString
+	BankCategoryID        sql.NullInt64
+	CategoryID            sql.NullInt64
+	DisplayName           sql.NullString
+	Notes                 sql.NullString
+	Hidden                int64
+	RemovedAt             sql.NullString
+	CreatedAt             string
+	UpdatedAt             string
 }
 
 type UserCredential struct {

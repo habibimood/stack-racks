@@ -18,14 +18,16 @@ import (
 	"personalfinance/backend/internal/accounts"
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/banksync"
+	"personalfinance/backend/internal/transactions"
 )
 
 type Deps struct {
-	Auth     *auth.Service
-	Limiter  *auth.LoginLimiter
-	Accounts *accounts.Service
-	BankSync *banksync.Service // nil when Plaid is not configured
-	Logger   *slog.Logger
+	Auth         *auth.Service
+	Limiter      *auth.LoginLimiter
+	Accounts     *accounts.Service
+	Transactions *transactions.Service
+	BankSync     *banksync.Service // nil when Plaid is not configured
+	Logger       *slog.Logger
 }
 
 type server struct{ Deps }
@@ -57,10 +59,16 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/accounts/{accountId}", s.getAccount)
 			r.Patch("/accounts/{accountId}", s.updateAccount)
 
+			r.Get("/categories", s.listCategories)
+			r.Get("/transactions", s.listTransactions)
+			r.Get("/transactions/{transactionId}", s.getTransaction)
+			r.Patch("/transactions/{transactionId}", s.updateTransaction)
+
 			r.Route("/plaid", func(r chi.Router) {
 				r.Use(s.requirePlaid)
 				r.Get("/items", s.listPlaidItems)
 				r.Delete("/items/{itemId}", s.deletePlaidItem)
+				r.Post("/items/{itemId}/sync", s.syncPlaidItem)
 				r.Post("/sandbox/items", s.createSandboxItem)
 			})
 		})

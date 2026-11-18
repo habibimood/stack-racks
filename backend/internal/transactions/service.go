@@ -1,0 +1,385 @@
+// Package transactions reads transactions and applies the user's edits.
+// Transactions are created only by package ingest; the user may change only
+// the category, display name, notes, and hidden flag.
+package transactions
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"personalfinance/backend/internal/database"
+	"personalfinance/backend/internal/db"
+)
+
+const (
+	DefaultLimit      = 100
+	MaxLimit          = 500
+	maxDisplayNameLen = 100
+	maxNotesLen       = 2000
+)
+
+var ErrNotFound = errors.New("transaction not found")
+
+// ValidationError is safe to show to the client.
+type ValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
+
+type Category struct {
+	ID           int64
+	Name         string
+	PlaidPrimary *string
+}
+
+type Transaction struct {
+	ID             int64
+	AccountID      int64
+	Source         string
+	Date           string
+	AuthorizedDate *string
+	AmountCents    int64 // negative = money out
+	// Name is what to display: the user's display name, else the merchant,
+	// else the bank's description.
+	Name                  string
+	Description           string
+	MerchantName          *string
+	MerchantLogoURL       *string
+	DisplayName           *string
+	Category              *Category // effective: the user's choice, else the bank's
+	BankCategory          *Category
+	CategoryOverridden    bool
+	PlaidCategoryDetailed *string
+	Notes                 *string
+	Hidden                bool
+	Pending               bool
+	RemovedAt             *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+}
+
+type Service struct {
+	db  *sql.DB
+	q   *db.Queries
+	now func() time.Time
+}
+
+func NewService(conn *sql.DB) *Service {
+	return &Service{db: conn, q: db.New(conn), now: time.Now}
+}
+
+func (s *Service) Categories(ctx context.Context) ([]Category, error) {
+	return listCategories(ctx, s.q)
+}
+
+// listCategories reads through q, which may be bound to a transaction. The
+// database has a single connection, so code inside a transaction must never
+// use s.q directly (it would wait forever for the connection).
+func listCategories(ctx context.Context, q *db.Queries) ([]Category, error) {
+	rows, err := q.ListCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list categories: %w", err)
+	}
+	out := make([]Category, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Category{ID: r.ID, Name: r.Name, PlaidPrimary: strPtr(r.PlaidPrimary)})
+	}
+	return out, nil
+}
+
+func categoryMap(ctx context.Context, q *db.Queries) (map[int64]Category, error) {
+	list, err := listCategories(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[int64]Category, len(list))
+	for _, c := range list {
+		m[c.ID] = c
+	}
+	return m, nil
+}
+
+// ListFilter selects transactions. Zero values mean "no filter".
+type ListFilter struct {
+	AccountID      *int64
+	CategoryID     *int64
+	From, To       *string // YYYY-MM-DD, inclusive
+	IncludeHidden  bool
+	IncludeRemoved bool
+	Limit          int
+	Cursor         string // NextCursor from the previous page
+}
+
+type Page struct {
+	Transactions []Transaction
+	NextCursor   string // "" when there are no more
+}
+
+// List returns transactions newest first.
+func (s *Service) List(ctx context.Context, f ListFilter) (Page, error) {
+	limit := f.Limit
+	switch {
+	case limit == 0:
+		limit = DefaultLimit
+	case limit < 1 || limit > MaxLimit:
+		return Page{}, &ValidationError{"limit", fmt.Sprintf("must be between 1 and %d", MaxLimit)}
+	}
+	for field, d := range map[string]*string{"from": f.From, "to": f.To} {
+		if d != nil && !validDate(*d) {
+			return Page{}, &ValidationError{field, "must be a date in YYYY-MM-DD format"}
+		}
+	}
+	if f.From != nil && f.To != nil && *f.From > *f.To {
+		return Page{}, &ValidationError{"from", "must not be after to"}
+	}
+
+	p := db.ListTransactionsParams{
+		IncludeHidden:  boolInt(f.IncludeHidden),
+		IncludeRemoved: boolInt(f.IncludeRemoved),
+		RowLimit:       int64(limit + 1),
+	}
+	if f.AccountID != nil {
+		p.AccountID = *f.AccountID
+	}
+	if f.CategoryID != nil {
+		p.CategoryID = *f.CategoryID
+	}
+	if f.From != nil {
+		p.FromDate = *f.From
+	}
+	if f.To != nil {
+		p.ToDate = *f.To
+	}
+	if f.Cursor != "" {
+		date, id, ok := decodeCursor(f.Cursor)
+		if !ok {
+			return Page{}, &ValidationError{"cursor", "is invalid; use next_cursor from the previous page"}
+		}
+		p.BeforeDate = date
+		p.BeforeID = sql.NullInt64{Int64: id, Valid: true}
+	}
+
+	rows, err := s.q.ListTransactions(ctx, p)
+	if err != nil {
+		return Page{}, fmt.Errorf("list transactions: %w", err)
+	}
+	cats, err := categoryMap(ctx, s.q)
+	if err != nil {
+		return Page{}, err
+	}
+	var page Page
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		page.NextCursor = encodeCursor(last.Date, last.ID)
+	}
+	page.Transactions = make([]Transaction, 0, len(rows))
+	for _, r := range rows {
+		t, err := fromRow(r, cats)
+		if err != nil {
+			return Page{}, err
+		}
+		page.Transactions = append(page.Transactions, t)
+	}
+	return page, nil
+}
+
+func (s *Service) Get(ctx context.Context, id int64) (Transaction, error) {
+	row, err := s.q.GetTransaction(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Transaction{}, ErrNotFound
+	}
+	if err != nil {
+		return Transaction{}, fmt.Errorf("get transaction: %w", err)
+	}
+	cats, err := categoryMap(ctx, s.q)
+	if err != nil {
+		return Transaction{}, err
+	}
+	return fromRow(row, cats)
+}
+
+// UpdateInput is a partial update. Set* flags distinguish "clear" (nil) from
+// "leave unchanged"; clearing the category reverts to the bank's category.
+type UpdateInput struct {
+	SetCategory    bool
+	CategoryID     *int64
+	SetDisplayName bool
+	DisplayName    *string
+	SetNotes       bool
+	Notes          *string
+	Hidden         *bool
+}
+
+func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transaction, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Transaction{}, fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback()
+	q := s.q.WithTx(tx)
+
+	row, err := q.GetTransaction(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Transaction{}, ErrNotFound
+	}
+	if err != nil {
+		return Transaction{}, fmt.Errorf("get transaction: %w", err)
+	}
+
+	p := db.UpdateTransactionUserFieldsParams{
+		CategoryID:  row.CategoryID,
+		DisplayName: row.DisplayName,
+		Notes:       row.Notes,
+		Hidden:      row.Hidden,
+		Now:         database.FormatTimestamp(s.now()),
+		ID:          id,
+	}
+	if in.SetCategory {
+		p.CategoryID = sql.NullInt64{}
+		if in.CategoryID != nil {
+			cats, err := categoryMap(ctx, q)
+			if err != nil {
+				return Transaction{}, err
+			}
+			if _, ok := cats[*in.CategoryID]; !ok {
+				return Transaction{}, &ValidationError{"category_id", "is not a known category; see GET /api/v1/categories"}
+			}
+			p.CategoryID = sql.NullInt64{Int64: *in.CategoryID, Valid: true}
+		}
+	}
+	if in.SetDisplayName {
+		p.DisplayName = sql.NullString{}
+		if in.DisplayName != nil {
+			name := strings.TrimSpace(*in.DisplayName)
+			if utf8.RuneCountInString(name) > maxDisplayNameLen {
+				return Transaction{}, &ValidationError{"display_name", fmt.Sprintf("must be at most %d characters", maxDisplayNameLen)}
+			}
+			p.DisplayName = sql.NullString{String: name, Valid: name != ""}
+		}
+	}
+	if in.SetNotes {
+		p.Notes = sql.NullString{}
+		if in.Notes != nil {
+			if utf8.RuneCountInString(*in.Notes) > maxNotesLen {
+				return Transaction{}, &ValidationError{"notes", fmt.Sprintf("must be at most %d characters", maxNotesLen)}
+			}
+			p.Notes = sql.NullString{String: *in.Notes, Valid: strings.TrimSpace(*in.Notes) != ""}
+		}
+	}
+	if in.Hidden != nil {
+		p.Hidden = boolInt(*in.Hidden)
+	}
+
+	if err := q.UpdateTransactionUserFields(ctx, p); err != nil {
+		return Transaction{}, fmt.Errorf("update transaction: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Transaction{}, fmt.Errorf("commit: %w", err)
+	}
+	return s.Get(ctx, id)
+}
+
+func fromRow(r db.Transaction, cats map[int64]Category) (Transaction, error) {
+	t := Transaction{
+		ID:                    r.ID,
+		AccountID:             r.AccountID,
+		Source:                r.Source,
+		Date:                  r.Date,
+		AuthorizedDate:        strPtr(r.AuthorizedDate),
+		AmountCents:           r.AmountCents,
+		Description:           r.Description,
+		MerchantName:          strPtr(r.MerchantName),
+		MerchantLogoURL:       strPtr(r.MerchantLogoUrl),
+		DisplayName:           strPtr(r.DisplayName),
+		PlaidCategoryDetailed: strPtr(r.PlaidCategoryDetailed),
+		Notes:                 strPtr(r.Notes),
+		Hidden:                r.Hidden == 1,
+		Pending:               r.Pending == 1,
+		CategoryOverridden:    r.CategoryID.Valid,
+	}
+	switch {
+	case t.DisplayName != nil:
+		t.Name = *t.DisplayName
+	case t.MerchantName != nil && *t.MerchantName != "":
+		t.Name = *t.MerchantName
+	default:
+		t.Name = t.Description
+	}
+	if r.BankCategoryID.Valid {
+		if c, ok := cats[r.BankCategoryID.Int64]; ok {
+			t.BankCategory = &c
+		}
+	}
+	t.Category = t.BankCategory
+	if r.CategoryID.Valid {
+		if c, ok := cats[r.CategoryID.Int64]; ok {
+			t.Category = &c
+		}
+	}
+	var err error
+	if t.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
+		return Transaction{}, err
+	}
+	if t.UpdatedAt, err = database.ParseTimestamp(r.UpdatedAt); err != nil {
+		return Transaction{}, err
+	}
+	if r.RemovedAt.Valid {
+		ts, err := database.ParseTimestamp(r.RemovedAt.String)
+		if err != nil {
+			return Transaction{}, err
+		}
+		t.RemovedAt = &ts
+	}
+	return t, nil
+}
+
+// Cursors are opaque to clients: base64url("YYYY-MM-DD|id").
+func encodeCursor(date string, id int64) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(date + "|" + strconv.FormatInt(id, 10)))
+}
+
+func decodeCursor(c string) (string, int64, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return "", 0, false
+	}
+	date, idStr, ok := strings.Cut(string(raw), "|")
+	if !ok || !validDate(date) {
+		return "", 0, false
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id < 1 {
+		return "", 0, false
+	}
+	return date, id, true
+}
+
+func validDate(s string) bool {
+	_, err := time.Parse(database.DateLayout, s)
+	return err == nil
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func strPtr(n sql.NullString) *string {
+	if !n.Valid {
+		return nil
+	}
+	v := n.String
+	return &v
+}

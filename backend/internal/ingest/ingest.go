@@ -1,0 +1,179 @@
+// Package ingest is the single write path for transactions from every source
+// (Plaid sync now, CSV import later). See CLAUDE.md rule 8.
+//
+// Duplicate detection is by (source, external_id): re-delivering a
+// transaction updates the existing row instead of adding a second one.
+// Bank-side fields are refreshed; user edits (category, display name, notes,
+// hidden) are never overwritten.
+package ingest
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"personalfinance/backend/internal/db"
+)
+
+// Sources.
+const (
+	SourcePlaid = "plaid"
+	SourceCSV   = "csv"
+)
+
+// Txn is one transaction as reported by a source, already converted to our
+// conventions: AmountCents is negative for money out.
+type Txn struct {
+	AccountID             int64
+	ExternalID            string
+	Date                  string // YYYY-MM-DD
+	AuthorizedDate        *string
+	AmountCents           int64
+	Description           string
+	MerchantName          *string
+	MerchantLogoURL       *string
+	Pending               bool
+	PendingExternalID     *string // for a posted txn: the pending txn it replaces
+	PlaidCategoryPrimary  *string
+	PlaidCategoryDetailed *string
+}
+
+// Result counts what a batch changed.
+type Result struct {
+	Added    int
+	Modified int
+	Removed  int
+}
+
+// Apply writes a batch from one source inside the caller's transaction (q must
+// be bound to it). Upserts are applied before removals so a posted transaction
+// can inherit edits from the pending one it replaces.
+func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn, removedIDs []string) (Result, error) {
+	var res Result
+	cats, err := categoryIDsByPrimary(ctx, q)
+	if err != nil {
+		return res, err
+	}
+
+	for _, t := range upserts {
+		if t.ExternalID == "" {
+			return res, errors.New("ingest: transaction without external id")
+		}
+		bankCat := bankCategory(cats, t.PlaidCategoryPrimary)
+
+		existing, err := q.GetTransactionByExternalID(ctx, db.GetTransactionByExternalIDParams{Source: source, ExternalID: t.ExternalID})
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			params := db.InsertTransactionParams{
+				AccountID:             t.AccountID,
+				Source:                source,
+				ExternalID:            t.ExternalID,
+				Date:                  t.Date,
+				AuthorizedDate:        nullStr(t.AuthorizedDate),
+				AmountCents:           t.AmountCents,
+				Description:           t.Description,
+				MerchantName:          nullStr(t.MerchantName),
+				MerchantLogoUrl:       nullStr(t.MerchantLogoURL),
+				Pending:               boolInt(t.Pending),
+				PendingExternalID:     nullStr(t.PendingExternalID),
+				PlaidCategoryPrimary:  nullStr(t.PlaidCategoryPrimary),
+				PlaidCategoryDetailed: nullStr(t.PlaidCategoryDetailed),
+				BankCategoryID:        bankCat,
+				Now:                   now,
+			}
+			// A posted transaction replacing a pending one keeps the user's edits.
+			if t.PendingExternalID != nil && *t.PendingExternalID != "" {
+				prev, err := q.GetTransactionByExternalID(ctx, db.GetTransactionByExternalIDParams{Source: source, ExternalID: *t.PendingExternalID})
+				switch {
+				case err == nil:
+					params.CategoryID = prev.CategoryID
+					params.DisplayName = prev.DisplayName
+					params.Notes = prev.Notes
+					params.Hidden = prev.Hidden
+				case !errors.Is(err, sql.ErrNoRows):
+					return res, fmt.Errorf("ingest: load pending transaction: %w", err)
+				}
+			}
+			if _, err := q.InsertTransaction(ctx, params); err != nil {
+				return res, fmt.Errorf("ingest: insert transaction: %w", err)
+			}
+			res.Added++
+		case err != nil:
+			return res, fmt.Errorf("ingest: load transaction: %w", err)
+		default:
+			if err := q.UpdateTransactionFromBank(ctx, db.UpdateTransactionFromBankParams{
+				AccountID:             t.AccountID,
+				Date:                  t.Date,
+				AuthorizedDate:        nullStr(t.AuthorizedDate),
+				AmountCents:           t.AmountCents,
+				Description:           t.Description,
+				MerchantName:          nullStr(t.MerchantName),
+				MerchantLogoUrl:       nullStr(t.MerchantLogoURL),
+				Pending:               boolInt(t.Pending),
+				PendingExternalID:     nullStr(t.PendingExternalID),
+				PlaidCategoryPrimary:  nullStr(t.PlaidCategoryPrimary),
+				PlaidCategoryDetailed: nullStr(t.PlaidCategoryDetailed),
+				BankCategoryID:        bankCat,
+				Now:                   now,
+				ID:                    existing.ID,
+			}); err != nil {
+				return res, fmt.Errorf("ingest: update transaction: %w", err)
+			}
+			res.Modified++
+		}
+	}
+
+	// Removed transactions are kept and flagged, never deleted.
+	for _, id := range removedIDs {
+		n, err := q.MarkTransactionRemoved(ctx, db.MarkTransactionRemovedParams{Now: now, Source: source, ExternalID: id})
+		if err != nil {
+			return res, fmt.Errorf("ingest: mark removed: %w", err)
+		}
+		res.Removed += int(n)
+	}
+	return res, nil
+}
+
+func categoryIDsByPrimary(ctx context.Context, q *db.Queries) (map[string]int64, error) {
+	rows, err := q.ListCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ingest: load categories: %w", err)
+	}
+	m := make(map[string]int64, len(rows))
+	for _, c := range rows {
+		if c.PlaidPrimary.Valid {
+			m[c.PlaidPrimary.String] = c.ID
+		}
+	}
+	return m, nil
+}
+
+// bankCategory maps a Plaid primary to a category id. Unknown primaries fall
+// back to Other so every bank transaction has a category.
+func bankCategory(cats map[string]int64, primary *string) sql.NullInt64 {
+	if primary == nil || *primary == "" {
+		return sql.NullInt64{}
+	}
+	if id, ok := cats[*primary]; ok {
+		return sql.NullInt64{Int64: id, Valid: true}
+	}
+	if id, ok := cats["OTHER"]; ok {
+		return sql.NullInt64{Int64: id, Valid: true}
+	}
+	return sql.NullInt64{}
+}
+
+func nullStr(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}

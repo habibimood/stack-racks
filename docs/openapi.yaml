@@ -25,6 +25,7 @@ tags:
   - name: auth
   - name: accounts
   - name: plaid
+  - name: transactions
 
 paths:
   /healthz:
@@ -282,6 +283,174 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/plaid/items/{itemId}/sync:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      tags: [plaid]
+      operationId: syncPlaidItem
+      summary: Pull new transactions and balances for one institution now
+      description: |
+        Reads all changes since the last sync (`/transactions/sync`) and applies
+        them with fresh balances in one database transaction. The server also
+        does this automatically every `PF_PLAID_SYNC_INTERVAL` (default 24h).
+        Does not call `/transactions/refresh`, so it adds no Plaid charges.
+        On failure the Item's `status` becomes `login_required` or `error`.
+      responses:
+        '200':
+          description: Synced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          description: |
+            Plaid is not configured (`plaid_not_configured`), or the bank's data
+            is not ready yet / kept changing during the sync (`upstream_error`).
+            Retry later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/categories:
+    get:
+      tags: [transactions]
+      operationId: listCategories
+      summary: List categories (Plaid personal finance category primaries)
+      responses:
+        '200':
+          description: All categories, sorted by name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/transactions:
+    get:
+      tags: [transactions]
+      operationId: listTransactions
+      summary: List transactions, newest first
+      description: |
+        Paginated by an opaque cursor: pass `next_cursor` from the previous page
+        as `cursor`. Hidden and bank-removed transactions are excluded unless
+        requested.
+      parameters:
+        - name: account_id
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: category_id
+          in: query
+          description: Matches the effective category (the user's choice, else the bank's).
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: from
+          in: query
+          description: Inclusive start date.
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          description: Inclusive end date.
+          schema: {type: string, format: date}
+        - name: include_hidden
+          in: query
+          schema: {type: boolean, default: false}
+        - name: include_removed
+          in: query
+          description: Include transactions the bank withdrew (e.g. cancelled pending charges).
+          schema: {type: boolean, default: false}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page of transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/transactions/{transactionId}:
+    parameters:
+      - name: transactionId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      tags: [transactions]
+      operationId: getTransaction
+      summary: Get a transaction
+      responses:
+        '200':
+          description: The transaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [transactions]
+      operationId: updateTransaction
+      summary: Edit a transaction's category, display name, notes, or hidden flag
+      description: |
+        Transactions come from the bank and are otherwise read-only. Sending any
+        other field returns 400. Bank re-syncs never overwrite these edits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -524,6 +693,125 @@ components:
         archived:
           type: boolean
           description: true archives the account; false unarchives it.
+
+    SyncResult:
+      type: object
+      required: [added, modified, removed, skipped, item]
+      properties:
+        added: {type: integer}
+        modified: {type: integer}
+        removed:
+          type: integer
+          description: Transactions the bank withdrew; kept and flagged, not deleted.
+        skipped:
+          type: integer
+          description: Transactions for accounts that are not imported (e.g. non-USD).
+        item:
+          $ref: '#/components/schemas/PlaidItem'
+
+    Category:
+      type: object
+      required: [id, name, plaid_primary]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string, examples: ['Food & Drink']}
+        plaid_primary:
+          type: [string, 'null']
+          description: Plaid PFC v2 primary, e.g. FOOD_AND_DRINK.
+
+    CategoryList:
+      type: object
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+
+    Transaction:
+      type: object
+      required: [id, account_id, date, amount_cents, name, description, category, category_overridden, hidden, pending, removed, source, created_at, updated_at]
+      properties:
+        id: {type: integer, format: int64}
+        account_id: {type: integer, format: int64}
+        date:
+          type: string
+          format: date
+          description: Posted date (or transaction date while pending).
+        authorized_date: {type: [string, 'null'], format: date}
+        amount_cents:
+          type: integer
+          format: int64
+          description: Negative = money out of the account, positive = money in (refunds, income).
+        name:
+          type: string
+          description: What to display. The user's display_name, else the merchant, else the bank description.
+        description:
+          type: string
+          description: The bank's original description.
+        merchant_name: {type: [string, 'null']}
+        merchant_logo_url: {type: [string, 'null'], format: uri}
+        display_name:
+          type: [string, 'null']
+          description: The user's override for name.
+        category:
+          description: Effective category (the user's choice, else the bank's).
+          oneOf:
+            - $ref: '#/components/schemas/Category'
+            - type: 'null'
+        category_overridden:
+          type: boolean
+          description: True when the user chose the category.
+        bank_category:
+          oneOf:
+            - $ref: '#/components/schemas/Category'
+            - type: 'null'
+        plaid_category_detailed:
+          type: [string, 'null']
+          description: Plaid's detailed category (informational, not selectable).
+        notes: {type: [string, 'null']}
+        hidden:
+          type: boolean
+          description: Hidden from lists and reports.
+        pending: {type: boolean}
+        removed:
+          type: boolean
+          description: The bank withdrew this transaction. Excluded from lists and reports.
+        removed_at: {type: [string, 'null'], format: date-time}
+        source: {type: string, enum: [plaid, csv]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    TransactionList:
+      type: object
+      required: [transactions, next_cursor]
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
+        next_cursor:
+          type: [string, 'null']
+          description: Pass as `cursor` to get the next page; null on the last page.
+
+    TransactionUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        category_id:
+          type: [integer, 'null']
+          format: int64
+          description: null reverts to the bank's category.
+        display_name:
+          type: [string, 'null']
+          maxLength: 100
+          description: null or blank clears it.
+        notes:
+          type: [string, 'null']
+          maxLength: 2000
+        hidden:
+          type: boolean
 
     Error:
       type: object

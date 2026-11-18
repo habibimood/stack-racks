@@ -86,7 +86,7 @@ Mark items as they are completed.
 - [x] 1. Schema, auth, and accounts in Go, with the OpenAPI spec (TS/Kotlin client generation deferred to steps 5/6)
 - [ ] 2. Plaid sync, Sandbox first (moved ahead of CSV by owner)
   - [x] 2a. Plaid client, encrypted tokens, link/unlink Items, linked accounts with balances
-  - [ ] 2b. Transactions, categories (Plaid PFC v2), shared ingestion pipeline, `/transactions/sync` with cursor, 24h polling + manual sync
+  - [x] 2b. Transactions, categories (Plaid PFC v2), shared ingestion pipeline, `/transactions/sync` with cursor, 24h polling + manual sync
   - [ ] 2c. Transfer and credit-card-payment handling
   - [ ] 2d. Plaid Link UI and real institutions (needs owner approval and the OAuth redirect decision)
 - [ ] 3. CSV import and categorization rules (through the same ingestion pipeline)
@@ -106,7 +106,10 @@ Mark items as they are completed.
 - **Plaid plan:** pay-as-you-go. Transactions is billed per Item, so one Item per institution is enforced, and Items are removed at Plaid (`/item/remove`) when unlinked. Do not call `/transactions/refresh` (separately billed) without asking.
 - **Institutions:** Bank of America, American Express, Chase. All use OAuth through Plaid; Chase may need extra registration in the Plaid Dashboard. Verify before 2d.
 - **Transactions:** read-only from the bank. Users may edit only category, display name, notes, and a hide-from-reports flag. No split transactions (the app is a dashboard).
-- **Categories:** Plaid personal finance categories, taxonomy v2.
+- **Categories:** Plaid personal finance categories, taxonomy v2. Only the 18 primaries are selectable ("Food & Drink"); detailed categories are stored but not selectable. Show the merchant on each transaction.
+- **Pending → posted:** the posted transaction inherits the user's edits from the pending one.
+- **Removed by the bank:** keep the transaction, flag it (`removed_at`), and hide it from lists and reports. Never delete.
+- **Refunds:** positive amounts that offset spending in their category (not hidden, not income).
 - **History:** request the maximum 730 days when an Item is created (cannot be changed later).
 - **Sync:** poll every 24h (`PF_PLAID_SYNC_INTERVAL`) plus a manual sync endpoint. No webhooks.
 - **Token encryption key:** `PF_TOKEN_ENCRYPTION_KEY`, generated and held by the owner. Losing it means re-linking banks; include it in backups (step 7).
