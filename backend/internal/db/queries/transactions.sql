@@ -72,6 +72,34 @@ SET category_id  = sqlc.narg(category_id),
     updated_at   = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
+-- Transactions that may take part in transfer matching: every currently
+-- matched one (to re-check the pair) plus every posted, non-removed one whose
+-- effective category is a transfer or a loan payment.
+-- name: ListTransferCandidates :many
+SELECT t.id, t.account_id, t.date, t.amount_cents, t.pending, t.removed_at, t.transfer_match_id,
+       a.type AS account_type,
+       c.kind AS category_kind,
+       c.plaid_primary AS category_plaid_primary
+FROM transactions t
+JOIN accounts a ON a.id = t.account_id
+LEFT JOIN categories c ON c.id = COALESCE(t.category_id, t.bank_category_id)
+WHERE t.transfer_match_id IS NOT NULL
+   OR (t.removed_at IS NULL AND t.pending = 0
+       AND (c.kind = 'transfer' OR c.plaid_primary = 'LOAN_PAYMENTS'))
+ORDER BY t.date, t.id;
+
+-- name: SetTransferMatch :exec
+UPDATE transactions
+SET transfer_match_id = sqlc.narg(transfer_match_id),
+    updated_at        = sqlc.arg(now)
+WHERE id = sqlc.arg(id);
+
+-- name: ListTransactionAccounts :many
+SELECT id, account_id FROM transactions WHERE id IN (sqlc.slice(ids));
+
+-- name: ListAccountTypes :many
+SELECT id, type FROM accounts;
+
 -- name: SetPlaidItemSynced :exec
 UPDATE plaid_items
 SET transactions_cursor = sqlc.narg(transactions_cursor),

@@ -14,6 +14,7 @@ import (
 	"fmt"
 
 	"personalfinance/backend/internal/db"
+	"personalfinance/backend/internal/transfers"
 )
 
 // Sources.
@@ -48,10 +49,11 @@ type Result struct {
 
 // Apply writes a batch from one source inside the caller's transaction (q must
 // be bound to it). Upserts are applied before removals so a posted transaction
-// can inherit edits from the pending one it replaces.
+// can inherit edits from the pending one it replaces. Transfer pairs are
+// re-checked afterwards (see package transfers).
 func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn, removedIDs []string) (Result, error) {
 	var res Result
-	cats, err := categoryIDsByPrimary(ctx, q)
+	cats, err := loadCategoryMap(ctx, q)
 	if err != nil {
 		return res, err
 	}
@@ -60,7 +62,7 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 		if t.ExternalID == "" {
 			return res, errors.New("ingest: transaction without external id")
 		}
-		bankCat := bankCategory(cats, t.PlaidCategoryPrimary)
+		bankCat := cats.bankCategory(t.PlaidCategoryPrimary, t.PlaidCategoryDetailed)
 
 		existing, err := q.GetTransactionByExternalID(ctx, db.GetTransactionByExternalIDParams{Source: source, ExternalID: t.ExternalID})
 		switch {
@@ -132,33 +134,51 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 		}
 		res.Removed += int(n)
 	}
+
+	if err := transfers.Reconcile(ctx, q, now); err != nil {
+		return res, err
+	}
 	return res, nil
 }
 
-func categoryIDsByPrimary(ctx context.Context, q *db.Queries) (map[string]int64, error) {
+type categoryMap struct {
+	byPrimary  map[string]int64
+	byDetailed map[string]int64
+}
+
+func loadCategoryMap(ctx context.Context, q *db.Queries) (categoryMap, error) {
 	rows, err := q.ListCategories(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("ingest: load categories: %w", err)
+		return categoryMap{}, fmt.Errorf("ingest: load categories: %w", err)
 	}
-	m := make(map[string]int64, len(rows))
+	m := categoryMap{byPrimary: map[string]int64{}, byDetailed: map[string]int64{}}
 	for _, c := range rows {
 		if c.PlaidPrimary.Valid {
-			m[c.PlaidPrimary.String] = c.ID
+			m.byPrimary[c.PlaidPrimary.String] = c.ID
+		}
+		if c.PlaidDetailed.Valid {
+			m.byDetailed[c.PlaidDetailed.String] = c.ID
 		}
 	}
 	return m, nil
 }
 
-// bankCategory maps a Plaid primary to a category id. Unknown primaries fall
+// bankCategory maps Plaid's category to ours: a detailed-category mapping
+// (e.g. credit-card payments) wins, then the primary. Unknown primaries fall
 // back to Other so every bank transaction has a category.
-func bankCategory(cats map[string]int64, primary *string) sql.NullInt64 {
+func (m categoryMap) bankCategory(primary, detailed *string) sql.NullInt64 {
+	if detailed != nil {
+		if id, ok := m.byDetailed[*detailed]; ok {
+			return sql.NullInt64{Int64: id, Valid: true}
+		}
+	}
 	if primary == nil || *primary == "" {
 		return sql.NullInt64{}
 	}
-	if id, ok := cats[*primary]; ok {
+	if id, ok := m.byPrimary[*primary]; ok {
 		return sql.NullInt64{Int64: id, Valid: true}
 	}
-	if id, ok := cats["OTHER"]; ok {
+	if id, ok := m.byPrimary["OTHER"]; ok {
 		return sql.NullInt64{Int64: id, Valid: true}
 	}
 	return sql.NullInt64{}

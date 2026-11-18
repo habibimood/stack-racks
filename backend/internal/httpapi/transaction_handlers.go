@@ -17,6 +17,7 @@ import (
 type categoryJSON struct {
 	ID           int64   `json:"id"`
 	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
 	PlaidPrimary *string `json:"plaid_primary"`
 }
 
@@ -24,7 +25,7 @@ func toCategoryJSON(c *transactions.Category) *categoryJSON {
 	if c == nil {
 		return nil
 	}
-	return &categoryJSON{ID: c.ID, Name: c.Name, PlaidPrimary: c.PlaidPrimary}
+	return &categoryJSON{ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary}
 }
 
 type transactionJSON struct {
@@ -45,6 +46,8 @@ type transactionJSON struct {
 	Notes                 *string       `json:"notes"`
 	Hidden                bool          `json:"hidden"`
 	Pending               bool          `json:"pending"`
+	Flow                  string        `json:"flow"`
+	TransferMatchID       *int64        `json:"transfer_match_id"`
 	Removed               bool          `json:"removed"`
 	RemovedAt             *time.Time    `json:"removed_at"`
 	Source                string        `json:"source"`
@@ -71,6 +74,8 @@ func toTransactionJSON(t transactions.Transaction) transactionJSON {
 		Notes:                 t.Notes,
 		Hidden:                t.Hidden,
 		Pending:               t.Pending,
+		Flow:                  t.Flow,
+		TransferMatchID:       t.TransferMatchID,
 		Removed:               t.RemovedAt != nil,
 		RemovedAt:             t.RemovedAt,
 		Source:                t.Source,

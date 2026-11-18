@@ -711,13 +711,20 @@ components:
 
     Category:
       type: object
-      required: [id, name, plaid_primary]
+      required: [id, name, kind, plaid_primary]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
+        kind:
+          type: string
+          enum: [expense, income, transfer]
+          description: >-
+            How transactions in this category count. `expense` is spending (refunds offset it);
+            loan payments are expenses. `transfer` covers Transfer In/Out, Loan Disbursements,
+            and Credit Card Payment.
         plaid_primary:
           type: [string, 'null']
-          description: Plaid PFC v2 primary, e.g. FOOD_AND_DRINK.
+          description: Plaid PFC v2 primary, e.g. FOOD_AND_DRINK. Null for Credit Card Payment.
 
     CategoryList:
       type: object
@@ -730,7 +737,7 @@ components:
 
     Transaction:
       type: object
-      required: [id, account_id, date, amount_cents, name, description, category, category_overridden, hidden, pending, removed, source, created_at, updated_at]
+      required: [id, account_id, date, amount_cents, name, description, category, category_overridden, hidden, pending, flow, transfer_match_id, removed, source, created_at, updated_at]
       properties:
         id: {type: integer, format: int64}
         account_id: {type: integer, format: int64}
@@ -774,6 +781,25 @@ components:
           type: boolean
           description: Hidden from lists and reports.
         pending: {type: boolean}
+        flow:
+          type: string
+          enum: [spending, income, transfer_internal, transfer_external, excluded]
+          description: >-
+            How this transaction counts in reports, decided by the server.
+            `spending`: counts toward spending (positive amounts are refunds and offset it).
+            `income`: counts as income.
+            `transfer_internal`: money between your own accounts, including credit-card payments
+            (the card purchases are the spending); not counted.
+            `transfer_external`: money sent to or received from other people (e.g. Zelle); not
+            spending or income, but shown in monthly statements and counted in net cash flow.
+            `excluded`: hidden or removed.
+        transfer_match_id:
+          type: [integer, 'null']
+          format: int64
+          description: >-
+            The other side of an internal transfer (same amount, opposite sign, another account,
+            within 5 days). Set by the server; changing a side's category to a non-transfer
+            category unpairs it.
         removed:
           type: boolean
           description: The bank withdrew this transaction. Excluded from lists and reports.
