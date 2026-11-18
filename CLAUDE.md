@@ -35,7 +35,7 @@ Create directories as they are needed. Do not scaffold parts that are not in the
 2. **Never commit secrets.** Plaid keys, tokens, passwords, and the database file stay out of git. Use `.env` (gitignored) and keep `.env.example` current.
 3. **Never log secrets or financial data.** No tokens, passwords, account numbers, or transaction details in logs or error messages.
 4. **Encrypt Plaid access tokens at rest.** Never return them from the API.
-5. **Plaid Sandbox only** until the owner explicitly says to use real accounts.
+5. **Plaid Production approved** by the owner (2026-11-18, step 2d). Keep Sandbox and Production data in separate database files (enforced at startup).
 6. **The server owns the logic.** Transfer detection, budget math, and report aggregation live in Go. Clients only render JSON.
 7. **Transfers and credit-card payments are not spending.** Counting both a purchase and its card payment double-counts spending.
 8. **One ingestion pipeline.** Plaid sync and CSV import write through the same code path, with duplicate detection.
@@ -88,7 +88,7 @@ Mark items as they are completed.
   - [x] 2a. Plaid client, encrypted tokens, link/unlink Items, linked accounts with balances
   - [x] 2b. Transactions, categories (Plaid PFC v2), shared ingestion pipeline, `/transactions/sync` with cursor, 24h polling + manual sync
   - [x] 2c. Transfer and credit-card-payment handling
-  - [ ] 2d. Plaid Link UI and real institutions (needs owner approval and the OAuth redirect decision)
+  - [x] 2d. Plaid Hosted Link (add + update mode) and real institutions (Production approved)
 - [ ] 3. CSV import and categorization rules (through the same ingestion pipeline)
 - [ ] 4. Budgets and monthly report endpoints
 - [ ] 5. React web app
@@ -102,9 +102,9 @@ Mark items as they are completed.
 - **Balance signs:** liability accounts (credit cards, loans) carry negative balances. See `docs/data-model.md`.
 - **Auth:** single password hashed with argon2id (`golang.org/x/crypto`, approved). Opaque bearer session tokens for both web and Android; only the SHA-256 of a token is stored.
 - **2FA:** deferred to step 7 (hardening). Tailscale-only access is the primary perimeter for now.
-- **Plaid networking:** production OAuth redirects need HTTPS and webhooks need a public endpoint. The server is Tailscale-only, so use polling for sync and settle the OAuth redirect approach (HTTPS hostname or Tailscale Funnel) before wiring real accounts. Verify against Plaid's current docs.
+- **Plaid networking:** the server is Tailscale-only, so no webhooks and no OAuth redirect URI. Linking uses Plaid **Hosted Link**: Plaid hosts the bank login (including OAuth), and the server polls `/link/token/get` when the client calls complete. Sync is polled.
 - **Plaid plan:** pay-as-you-go. Transactions is billed per Item, so one Item per institution is enforced, and Items are removed at Plaid (`/item/remove`) when unlinked. Do not call `/transactions/refresh` (separately billed) without asking.
-- **Institutions:** Bank of America, American Express, Chase. All use OAuth through Plaid; Chase may need extra registration in the Plaid Dashboard. Verify before 2d.
+- **Institutions:** Bank of America, American Express, Chase. All use OAuth through Plaid. Chase requires the Plaid security questionnaire on paid plans; check registration status on the Dashboard's OAuth institutions page.
 - **Transactions:** read-only from the bank. Users may edit only category, display name, notes, and a hide-from-reports flag. No split transactions (the app is a dashboard).
 - **Categories:** Plaid personal finance categories, taxonomy v2. Only the 18 primaries are selectable ("Food & Drink"); detailed categories are stored but not selectable. Show the merchant on each transaction.
 - **Pending → posted:** the posted transaction inherits the user's edits from the pending one.

@@ -327,6 +327,99 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/plaid/link:
+    post:
+      tags: [plaid]
+      operationId: startPlaidLink
+      summary: Start linking a bank (Plaid Hosted Link)
+      description: |
+        Returns a Plaid-hosted `url`. Open it in a browser and log into the bank
+        on Plaid's page (OAuth banks such as Chase, Bank of America, and American
+        Express are handled there too). Then call
+        `POST /api/v1/plaid/link/{sessionId}/complete`. The URL is valid for
+        30 minutes. Requests 730 days of transaction history. Each linked
+        institution is billed by Plaid; only one link per institution is allowed.
+      responses:
+        '201':
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/PlaidNotConfigured'
+
+  /api/v1/plaid/items/{itemId}/link:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      tags: [plaid]
+      operationId: startPlaidRelink
+      summary: Log in again to a linked bank (update mode)
+      description: |
+        For an institution with `status: login_required` (changed password,
+        expired consent). Same flow as starting a link, but the existing
+        connection is repaired: no new Item, no extra billing. On completion
+        the status returns to `ok` and transactions are synced.
+      responses:
+        '201':
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+
+  /api/v1/plaid/link/{sessionId}/complete:
+    parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    post:
+      tags: [plaid]
+      operationId: completePlaidLink
+      summary: Check a link session and store the result
+      description: |
+        Asks Plaid how the session went. Returns `status: pending` until you
+        finish in the browser; call again after finishing. On success the new
+        institution and its accounts are stored and a first sync runs (Plaid
+        may still be fetching older history; later syncs fill it in). Safe to
+        call repeatedly. Plaid keeps a session's result for six hours after it
+        ends, so complete promptly.
+      responses:
+        '200':
+          description: Current state of the session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
   /api/v1/categories:
     get:
       tags: [transactions]
@@ -636,6 +729,35 @@ components:
           type: string
           description: Plaid Sandbox institution. Defaults to ins_109508 (First Platypus Bank).
 
+    LinkSession:
+      type: object
+      required: [id, mode, status, url, expires_at, error_code, item]
+      properties:
+        id: {type: integer, format: int64}
+        mode:
+          type: string
+          enum: [add, update]
+        status:
+          type: string
+          enum: [pending, completed, failed, expired]
+        url:
+          type: string
+          format: uri
+          description: Plaid Hosted Link page to open in a browser.
+        expires_at:
+          type: string
+          format: date-time
+          description: The URL must be opened before this time.
+        error_code:
+          type: [string, 'null']
+          description: >-
+            Why the session failed: a Plaid error code, `USER_EXITED`,
+            `ALREADY_LINKED`, `ITEM_NOT_FOUND`, or `INTERNAL_ERROR`.
+        item:
+          description: The linked institution (set when completed, and for update mode).
+          oneOf:
+            - $ref: '#/components/schemas/PlaidItem'
+            - type: 'null'
     AccountList:
       type: object
       required: [accounts]

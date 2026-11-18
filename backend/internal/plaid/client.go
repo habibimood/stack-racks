@@ -159,6 +159,141 @@ func (c *Client) SandboxPublicTokenCreate(ctx context.Context, institutionID str
 	return resp.PublicToken, nil
 }
 
+// ---- Link ------------------------------------------------------------------
+
+// ClientName is shown to the user inside Plaid Link (max 30 characters).
+const ClientName = "Personal Finance"
+
+// clientUserID identifies the (single) end user to Plaid. Must not be PII.
+const clientUserID = "owner"
+
+// LinkTokenRequest configures a Hosted Link session.
+type LinkTokenRequest struct {
+	// AccessToken switches to update mode (re-login for an existing Item).
+	AccessToken string
+	// DaysRequested is the Transactions history for a new Item (max 730).
+	DaysRequested int
+	// URLLifetime is how long hosted_link_url stays valid.
+	URLLifetime time.Duration
+}
+
+type LinkToken struct {
+	LinkToken     string
+	HostedLinkURL string
+	Expiration    *time.Time
+}
+
+// LinkTokenCreate starts a Hosted Link session: the user opens HostedLinkURL
+// in a browser, and Plaid runs the whole flow, including OAuth redirects.
+func (c *Client) LinkTokenCreate(ctx context.Context, r LinkTokenRequest) (LinkToken, error) {
+	hosted := map[string]any{}
+	if r.URLLifetime > 0 {
+		hosted["url_lifetime_seconds"] = int(r.URLLifetime / time.Second)
+	}
+	req := map[string]any{
+		"client_name":   ClientName,
+		"language":      "en",
+		"country_codes": []string{"US"},
+		"user":          map[string]any{"client_user_id": clientUserID},
+		"hosted_link":   hosted,
+	}
+	if r.AccessToken != "" {
+		req["access_token"] = r.AccessToken // update mode: products must be omitted
+	} else {
+		req["products"] = []string{"transactions"}
+		req["transactions"] = map[string]any{"days_requested": r.DaysRequested}
+	}
+	var resp struct {
+		LinkToken     string     `json:"link_token"`
+		HostedLinkURL string     `json:"hosted_link_url"`
+		Expiration    *time.Time `json:"expiration"`
+	}
+	if err := c.post(ctx, "/link/token/create", req, &resp); err != nil {
+		return LinkToken{}, err
+	}
+	if resp.LinkToken == "" || resp.HostedLinkURL == "" {
+		return LinkToken{}, errors.New("plaid /link/token/create: missing link token or hosted link URL")
+	}
+	return LinkToken{LinkToken: resp.LinkToken, HostedLinkURL: resp.HostedLinkURL, Expiration: resp.Expiration}, nil
+}
+
+// LinkError is the error a user hit before exiting Link.
+type LinkError struct {
+	ErrorType string `json:"error_type"`
+	ErrorCode string `json:"error_code"`
+}
+
+type LinkInstitution struct {
+	Name          string `json:"name"`
+	InstitutionID string `json:"institution_id"`
+}
+
+type ItemAddResult struct {
+	PublicToken string           `json:"public_token"`
+	Institution *LinkInstitution `json:"institution"`
+}
+
+type LinkSession struct {
+	LinkSessionID string     `json:"link_session_id"`
+	StartedAt     *time.Time `json:"started_at"`
+	FinishedAt    *time.Time `json:"finished_at"`
+	Exit          *struct {
+		Error    *LinkError `json:"error"`
+		Metadata *struct {
+			Status string `json:"status"`
+		} `json:"metadata"`
+	} `json:"exit"`
+	Results *struct {
+		ItemAddResults []ItemAddResult `json:"item_add_results"`
+	} `json:"results"`
+	// OnSuccess is deprecated by Plaid in favor of Results; read as a fallback.
+	OnSuccess *struct {
+		PublicToken string `json:"public_token"`
+		Metadata    *struct {
+			Institution *LinkInstitution `json:"institution"`
+		} `json:"metadata"`
+	} `json:"on_success"`
+}
+
+// ItemAdds returns the Items added in this session.
+func (s LinkSession) ItemAdds() []ItemAddResult {
+	if s.Results != nil && len(s.Results.ItemAddResults) > 0 {
+		return s.Results.ItemAddResults
+	}
+	if s.OnSuccess != nil && s.OnSuccess.PublicToken != "" {
+		r := ItemAddResult{PublicToken: s.OnSuccess.PublicToken}
+		if s.OnSuccess.Metadata != nil {
+			r.Institution = s.OnSuccess.Metadata.Institution
+		}
+		return []ItemAddResult{r}
+	}
+	return nil
+}
+
+// ExitCode describes why the user left Link without finishing: the Plaid
+// error code if there was one, else the exit status, else "USER_EXITED".
+func (s LinkSession) ExitCode() string {
+	if s.Exit == nil {
+		return ""
+	}
+	if s.Exit.Error != nil && s.Exit.Error.ErrorCode != "" {
+		return s.Exit.Error.ErrorCode
+	}
+	return "USER_EXITED"
+}
+
+// LinkTokenGet returns the sessions started with a link token. Plaid keeps
+// session results for six hours after a session ends.
+func (c *Client) LinkTokenGet(ctx context.Context, linkToken string) ([]LinkSession, error) {
+	var resp struct {
+		LinkSessions []LinkSession `json:"link_sessions"`
+	}
+	if err := c.post(ctx, "/link/token/get", map[string]any{"link_token": linkToken}, &resp); err != nil {
+		return nil, err
+	}
+	return resp.LinkSessions, nil
+}
+
 // ---- Items -----------------------------------------------------------------
 
 // ExchangePublicToken trades a short-lived public token for an access token.

@@ -89,7 +89,7 @@ func openDB(ctx context.Context, path string) (*sql.DB, error) {
 }
 
 func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sql.DB, authSvc *auth.Service) error {
-	bankSync, err := newBankSync(cfg.Plaid, conn, logger)
+	bankSync, err := newBankSync(ctx, cfg.Plaid, conn, logger)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sq
 }
 
 // newBankSync returns nil (Plaid endpoints disabled) when Plaid is not configured.
-func newBankSync(cfg config.PlaidConfig, conn *sql.DB, logger *slog.Logger) (*banksync.Service, error) {
+func newBankSync(ctx context.Context, cfg config.PlaidConfig, conn *sql.DB, logger *slog.Logger) (*banksync.Service, error) {
 	if !cfg.Enabled() {
 		logger.Info("plaid not configured; bank sync disabled")
 		return nil, nil
@@ -168,8 +168,12 @@ func newBankSync(cfg config.PlaidConfig, conn *sql.DB, logger *slog.Logger) (*ba
 	if err != nil {
 		return nil, err
 	}
+	svc := banksync.NewService(conn, client, box, logger)
+	if err := svc.CheckEnvironment(ctx); err != nil {
+		return nil, err
+	}
 	logger.Info("plaid enabled", "env", cfg.Env)
-	return banksync.NewService(conn, client, box, logger), nil
+	return svc, nil
 }
 
 // utf8BOM is U+FEFF, written as a rune so no invisible character lives in source.

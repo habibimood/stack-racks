@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -52,7 +53,30 @@ type Fake struct {
 	// SyncCursors records the cursor sent with each /transactions/sync call
 	// ("" when none was sent).
 	SyncCursors []string
+
+	// LinkTokens counts /link/token/create calls; tokens are "link-fake-<n>".
+	LinkTokens int
+	// LinkSessions is the JSON array served as link_sessions by
+	// /link/token/get ("" means []).
+	LinkSessions string
 }
+
+// LinkSessionSucceeded is a finished Hosted Link session that added an Item.
+func LinkSessionSucceeded(publicToken string) string {
+	return `[{"link_session_id":"ls-1","started_at":"2026-11-18T10:00:00Z","finished_at":"2026-11-18T10:02:00Z",` +
+		`"exit":null,"results":{"item_add_results":[{"public_token":"` + publicToken +
+		`","institution":{"name":"First Platypus Bank","institution_id":"` + InstitutionID + `"},"accounts":[]}]}}]`
+}
+
+// LinkSessionFinished is a finished session with no Item added (update mode).
+const LinkSessionFinished = `[{"link_session_id":"ls-1","started_at":"2026-11-18T10:00:00Z","finished_at":"2026-11-18T10:02:00Z","exit":null,"results":{"item_add_results":[]}}]`
+
+// LinkSessionInProgress is a session the user has opened but not finished.
+const LinkSessionInProgress = `[{"link_session_id":"ls-1","started_at":"2026-11-18T10:00:00Z","finished_at":null,"exit":null,"results":null}]`
+
+// LinkSessionExited is a session the user abandoned.
+const LinkSessionExited = `[{"link_session_id":"ls-1","started_at":"2026-11-18T10:00:00Z","finished_at":"2026-11-18T10:01:00Z",` +
+	`"exit":{"error":null,"metadata":{"status":"requires_credentials"}},"results":null}]`
 
 // SyncPage builds a /transactions/sync response body. added, modified,
 // removed, and accounts are JSON arrays ("" means []).
@@ -100,6 +124,17 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/sandbox/public_token/create":
 		io.WriteString(w, `{"public_token":"public-sandbox-fake","request_id":"r"}`)
+	case "/link/token/create":
+		f.LinkTokens++
+		n := strconv.Itoa(f.LinkTokens)
+		io.WriteString(w, `{"link_token":"link-fake-`+n+`","hosted_link_url":"https://secure.plaid.example/hl/`+n+
+			`","expiration":"2099-01-01T00:00:00Z","request_id":"r"}`)
+	case "/link/token/get":
+		sessions := f.LinkSessions
+		if sessions == "" {
+			sessions = "[]"
+		}
+		io.WriteString(w, `{"link_token":"x","link_sessions":`+sessions+`,"request_id":"r"}`)
 	case "/item/public_token/exchange":
 		io.WriteString(w, `{"access_token":"`+AccessToken+`","item_id":"`+ItemID+`","request_id":"r"}`)
 	case "/accounts/get":
