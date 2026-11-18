@@ -1,7 +1,26 @@
 -- name: CreatePlaidItem :one
-INSERT INTO plaid_items (plaid_item_id, access_token_enc, institution_id, institution_name, created_at, updated_at)
-VALUES (sqlc.arg(plaid_item_id), sqlc.arg(access_token_enc), sqlc.narg(institution_id), sqlc.narg(institution_name), sqlc.arg(now), sqlc.arg(now))
+INSERT INTO plaid_items (plaid_item_id, access_token_enc, institution_id, institution_name, plaid_env, created_at, updated_at)
+VALUES (sqlc.arg(plaid_item_id), sqlc.arg(access_token_enc), sqlc.narg(institution_id), sqlc.narg(institution_name), sqlc.arg(plaid_env), sqlc.arg(now), sqlc.arg(now))
 RETURNING *;
+
+-- name: CountPlaidItemsOutsideEnv :one
+SELECT count(*) FROM plaid_items WHERE plaid_env <> sqlc.arg(plaid_env);
+
+-- name: CreateLinkSession :one
+INSERT INTO plaid_link_sessions (link_token, hosted_link_url, mode, plaid_item_id, expires_at, created_at, updated_at)
+VALUES (sqlc.arg(link_token), sqlc.arg(hosted_link_url), sqlc.arg(mode), sqlc.narg(plaid_item_id), sqlc.arg(expires_at), sqlc.arg(now), sqlc.arg(now))
+RETURNING *;
+
+-- name: GetLinkSession :one
+SELECT * FROM plaid_link_sessions WHERE id = sqlc.arg(id);
+
+-- name: FinishLinkSession :exec
+UPDATE plaid_link_sessions
+SET status        = sqlc.arg(status),
+    error_code    = sqlc.narg(error_code),
+    plaid_item_id = COALESCE(sqlc.narg(plaid_item_id), plaid_item_id),
+    updated_at    = sqlc.arg(now)
+WHERE id = sqlc.arg(id);
 
 -- name: GetPlaidItem :one
 SELECT * FROM plaid_items WHERE id = sqlc.arg(id);

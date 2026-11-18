@@ -48,6 +48,20 @@ type PlaidItem struct {
 	LastSyncedAt       sql.NullString
 	CreatedAt          string
 	UpdatedAt          string
+	PlaidEnv           string
+}
+
+type PlaidLinkSession struct {
+	ID            int64
+	LinkToken     string
+	HostedLinkUrl string
+	Mode          string
+	PlaidItemID   sql.NullInt64
+	Status        string
+	ErrorCode     sql.NullString
+	ExpiresAt     string
+	CreatedAt     string
+	UpdatedAt     string
 }
 
 type Session struct {

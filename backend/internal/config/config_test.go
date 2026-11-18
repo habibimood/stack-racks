@@ -37,7 +37,8 @@ func TestLoadPlaidValidation(t *testing.T) {
 		{"complete sandbox", map[string]string{"PF_PLAID_CLIENT_ID": "id", "PF_PLAID_SECRET": "s", "PF_TOKEN_ENCRYPTION_KEY": "k"}, ""},
 		{"secret without id", map[string]string{"PF_PLAID_SECRET": "s", "PF_TOKEN_ENCRYPTION_KEY": "k"}, "both"},
 		{"missing key", map[string]string{"PF_PLAID_CLIENT_ID": "id", "PF_PLAID_SECRET": "s"}, "PF_TOKEN_ENCRYPTION_KEY"},
-		{"production blocked", map[string]string{"PF_PLAID_CLIENT_ID": "id", "PF_PLAID_SECRET": "s", "PF_TOKEN_ENCRYPTION_KEY": "k", "PF_PLAID_ENV": "production"}, "sandbox"},
+		{"production", map[string]string{"PF_PLAID_CLIENT_ID": "id", "PF_PLAID_SECRET": "s", "PF_TOKEN_ENCRYPTION_KEY": "k", "PF_PLAID_ENV": "production"}, ""},
+		{"unknown environment", map[string]string{"PF_PLAID_CLIENT_ID": "id", "PF_PLAID_SECRET": "s", "PF_TOKEN_ENCRYPTION_KEY": "k", "PF_PLAID_ENV": "development"}, "sandbox\" or \"production"},
 		{"sync too frequent", map[string]string{"PF_PLAID_SYNC_INTERVAL": "5m"}, "at least 1h"},
 	}
 	for _, tt := range tests {

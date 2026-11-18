@@ -10,6 +10,57 @@ import (
 	"database/sql"
 )
 
+const countPlaidItemsOutsideEnv = `-- name: CountPlaidItemsOutsideEnv :one
+SELECT count(*) FROM plaid_items WHERE plaid_env <> ?1
+`
+
+func (q *Queries) CountPlaidItemsOutsideEnv(ctx context.Context, plaidEnv string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPlaidItemsOutsideEnv, plaidEnv)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createLinkSession = `-- name: CreateLinkSession :one
+INSERT INTO plaid_link_sessions (link_token, hosted_link_url, mode, plaid_item_id, expires_at, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+RETURNING id, link_token, hosted_link_url, mode, plaid_item_id, status, error_code, expires_at, created_at, updated_at
+`
+
+type CreateLinkSessionParams struct {
+	LinkToken     string
+	HostedLinkUrl string
+	Mode          string
+	PlaidItemID   sql.NullInt64
+	ExpiresAt     string
+	Now           string
+}
+
+func (q *Queries) CreateLinkSession(ctx context.Context, arg CreateLinkSessionParams) (PlaidLinkSession, error) {
+	row := q.db.QueryRowContext(ctx, createLinkSession,
+		arg.LinkToken,
+		arg.HostedLinkUrl,
+		arg.Mode,
+		arg.PlaidItemID,
+		arg.ExpiresAt,
+		arg.Now,
+	)
+	var i PlaidLinkSession
+	err := row.Scan(
+		&i.ID,
+		&i.LinkToken,
+		&i.HostedLinkUrl,
+		&i.Mode,
+		&i.PlaidItemID,
+		&i.Status,
+		&i.ErrorCode,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createPlaidAccount = `-- name: CreatePlaidAccount :one
 INSERT INTO accounts (
     name, type, institution, opening_balance_cents, plaid_item_id, plaid_account_id, mask,
@@ -70,9 +121,9 @@ func (q *Queries) CreatePlaidAccount(ctx context.Context, arg CreatePlaidAccount
 }
 
 const createPlaidItem = `-- name: CreatePlaidItem :one
-INSERT INTO plaid_items (plaid_item_id, access_token_enc, institution_id, institution_name, created_at, updated_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-RETURNING id, plaid_item_id, access_token_enc, institution_id, institution_name, transactions_cursor, status, last_error_code, last_synced_at, created_at, updated_at
+INSERT INTO plaid_items (plaid_item_id, access_token_enc, institution_id, institution_name, plaid_env, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+RETURNING id, plaid_item_id, access_token_enc, institution_id, institution_name, transactions_cursor, status, last_error_code, last_synced_at, created_at, updated_at, plaid_env
 `
 
 type CreatePlaidItemParams struct {
@@ -80,6 +131,7 @@ type CreatePlaidItemParams struct {
 	AccessTokenEnc  []byte
 	InstitutionID   sql.NullString
 	InstitutionName sql.NullString
+	PlaidEnv        string
 	Now             string
 }
 
@@ -89,6 +141,7 @@ func (q *Queries) CreatePlaidItem(ctx context.Context, arg CreatePlaidItemParams
 		arg.AccessTokenEnc,
 		arg.InstitutionID,
 		arg.InstitutionName,
+		arg.PlaidEnv,
 		arg.Now,
 	)
 	var i PlaidItem
@@ -104,6 +157,7 @@ func (q *Queries) CreatePlaidItem(ctx context.Context, arg CreatePlaidItemParams
 		&i.LastSyncedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlaidEnv,
 	)
 	return i, err
 }
@@ -114,6 +168,34 @@ DELETE FROM plaid_items WHERE id = ?1
 
 func (q *Queries) DeletePlaidItem(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deletePlaidItem, id)
+	return err
+}
+
+const finishLinkSession = `-- name: FinishLinkSession :exec
+UPDATE plaid_link_sessions
+SET status        = ?1,
+    error_code    = ?2,
+    plaid_item_id = COALESCE(?3, plaid_item_id),
+    updated_at    = ?4
+WHERE id = ?5
+`
+
+type FinishLinkSessionParams struct {
+	Status      string
+	ErrorCode   sql.NullString
+	PlaidItemID sql.NullInt64
+	Now         string
+	ID          int64
+}
+
+func (q *Queries) FinishLinkSession(ctx context.Context, arg FinishLinkSessionParams) error {
+	_, err := q.db.ExecContext(ctx, finishLinkSession,
+		arg.Status,
+		arg.ErrorCode,
+		arg.PlaidItemID,
+		arg.Now,
+		arg.ID,
+	)
 	return err
 }
 
@@ -145,8 +227,30 @@ func (q *Queries) GetAccountByPlaidAccountID(ctx context.Context, plaidAccountID
 	return i, err
 }
 
+const getLinkSession = `-- name: GetLinkSession :one
+SELECT id, link_token, hosted_link_url, mode, plaid_item_id, status, error_code, expires_at, created_at, updated_at FROM plaid_link_sessions WHERE id = ?1
+`
+
+func (q *Queries) GetLinkSession(ctx context.Context, id int64) (PlaidLinkSession, error) {
+	row := q.db.QueryRowContext(ctx, getLinkSession, id)
+	var i PlaidLinkSession
+	err := row.Scan(
+		&i.ID,
+		&i.LinkToken,
+		&i.HostedLinkUrl,
+		&i.Mode,
+		&i.PlaidItemID,
+		&i.Status,
+		&i.ErrorCode,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPlaidItem = `-- name: GetPlaidItem :one
-SELECT id, plaid_item_id, access_token_enc, institution_id, institution_name, transactions_cursor, status, last_error_code, last_synced_at, created_at, updated_at FROM plaid_items WHERE id = ?1
+SELECT id, plaid_item_id, access_token_enc, institution_id, institution_name, transactions_cursor, status, last_error_code, last_synced_at, created_at, updated_at, plaid_env FROM plaid_items WHERE id = ?1
 `
 
 func (q *Queries) GetPlaidItem(ctx context.Context, id int64) (PlaidItem, error) {
@@ -164,12 +268,13 @@ func (q *Queries) GetPlaidItem(ctx context.Context, id int64) (PlaidItem, error)
 		&i.LastSyncedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlaidEnv,
 	)
 	return i, err
 }
 
 const getPlaidItemByInstitution = `-- name: GetPlaidItemByInstitution :one
-SELECT id, plaid_item_id, access_token_enc, institution_id, institution_name, transactions_cursor, status, last_error_code, last_synced_at, created_at, updated_at FROM plaid_items WHERE institution_id = ?1
+SELECT id, plaid_item_id, access_token_enc, institution_id, institution_name, transactions_cursor, status, last_error_code, last_synced_at, created_at, updated_at, plaid_env FROM plaid_items WHERE institution_id = ?1
 `
 
 func (q *Queries) GetPlaidItemByInstitution(ctx context.Context, institutionID sql.NullString) (PlaidItem, error) {
@@ -187,6 +292,7 @@ func (q *Queries) GetPlaidItemByInstitution(ctx context.Context, institutionID s
 		&i.LastSyncedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PlaidEnv,
 	)
 	return i, err
 }

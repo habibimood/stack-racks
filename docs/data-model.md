@@ -97,6 +97,35 @@ database allows at most one Item per institution.
 Unlinking an institution calls Plaid `/item/remove` (stops billing), then archives its accounts
 and clears their `plaid_item_id`. Account rows and history are kept.
 
+Migration 6 adds `plaid_env` (`sandbox` or `production`; existing rows are `sandbox`). The server
+refuses to start when the database holds Items from a different environment than `PF_PLAID_ENV`:
+use one database file per environment.
+
+### `plaid_link_sessions` (migration 6)
+
+Plaid **Hosted Link** sessions. Plaid hosts the whole bank login, including OAuth redirects, so
+the server needs no public URL and no webhooks. The user opens `hosted_link_url`; the server then
+calls `/link/token/get` when asked to complete the session.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | INTEGER | |
+| `link_token` | TEXT | Plaid link token. Unique. Never returned by the API or logged |
+| `hosted_link_url` | TEXT | Page the user opens (valid 30 minutes) |
+| `mode` | TEXT | `add` (new institution) or `update` (re-login to an existing Item) |
+| `plaid_item_id` | INTEGER | FK to `plaid_items.id` (`ON DELETE SET NULL`). Target for update; result for add |
+| `status` | TEXT | `pending`, `completed`, `failed`, `expired` |
+| `error_code` | TEXT | Plaid error code, `USER_EXITED`, `ALREADY_LINKED`, ... |
+| `expires_at`, `created_at`, `updated_at` | TEXT | Timestamps |
+
+- **Add:** on success the public token is exchanged once (completions are serialized and final
+  states are never re-processed), the Item and accounts are stored, and a first sync runs. A
+  duplicate institution is removed at Plaid so it is not billed.
+- **Update:** Plaid documents no server-side success signal, so a finished session is confirmed
+  with `/accounts/get` (free) before the Item's status returns to `ok`.
+- **Expired:** never opened before `expires_at`, or no result six hours after that (Plaid keeps
+  session results for six hours).
+
 ### `categories` (migration 4)
 
 Seeded with the 18 Plaid personal finance category (PFC v2) **primaries** (e.g. `FOOD_AND_DRINK`

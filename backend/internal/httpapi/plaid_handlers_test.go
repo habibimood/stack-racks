@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"log/slog"
 	"net/http"
@@ -23,24 +24,38 @@ import (
 
 func newPlaidAPI(t *testing.T) (*testAPI, *plaidtest.Fake) {
 	t.Helper()
+	env := newPlaidEnv(t, plaid.EnvSandbox)
+	return env.api, env.fake
+}
+
+type plaidEnv struct {
+	api      *testAPI
+	fake     *plaidtest.Fake
+	bankSync *banksync.Service
+	conn     *sql.DB
+}
+
+func newPlaidEnv(t *testing.T, plaidEnvName string) plaidEnv {
+	t.Helper()
 	conn := dbtest.New(t)
 	authSvc := auth.NewService(conn, time.Hour)
 	if err := authSvc.SetPassword(context.Background(), password); err != nil {
 		t.Fatal(err)
 	}
-	fake, client := plaidtest.New(t, plaid.EnvSandbox)
+	fake, client := plaidtest.New(t, plaidEnvName)
 	box, _ := secretbox.New(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)))
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	bs := banksync.NewService(conn, client, box, logger)
 	h := httpapi.NewRouter(httpapi.Deps{
 		Auth:         authSvc,
 		Limiter:      auth.NewLoginLimiter(),
 		Accounts:     accounts.NewService(conn),
 		Transactions: transactions.NewService(conn),
-		BankSync:     banksync.NewService(conn, client, box, logger),
+		BankSync:     bs,
 		Logger:       logger,
 	})
-	return &testAPI{t: t, handler: h, logs: logs}, fake
+	return plaidEnv{api: &testAPI{t: t, handler: h, logs: logs}, fake: fake, bankSync: bs, conn: conn}
 }
 
 func TestPlaidNotConfigured(t *testing.T) {

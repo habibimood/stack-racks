@@ -43,6 +43,7 @@ type Service struct {
 	now    func() time.Time
 
 	syncMu sync.Mutex // one sync at a time (scheduler and manual sync)
+	linkMu sync.Mutex // one link completion at a time (public tokens are single-use)
 }
 
 func NewService(conn *sql.DB, client *plaid.Client, box *secretbox.Box, logger *slog.Logger) *Service {
@@ -65,7 +66,8 @@ type Item struct {
 }
 
 // LinkSandboxItem creates a Sandbox Item for institutionID without Plaid Link,
-// stores it, and imports its accounts. Real institutions will go through Link.
+// stores it, and imports its accounts. Real institutions go through Hosted
+// Link (StartLink / CompleteLink).
 func (s *Service) LinkSandboxItem(ctx context.Context, institutionID string) (Item, error) {
 	if s.plaid.Env() != plaid.EnvSandbox {
 		return Item{}, ErrSandboxOnly
@@ -136,6 +138,7 @@ func (s *Service) completeLink(ctx context.Context, publicToken, institutionID s
 		AccessTokenEnc:  enc,
 		InstitutionID:   nullStrPtr(nonEmpty(institutionID)),
 		InstitutionName: nullStrPtr(institutionName),
+		PlaidEnv:        s.plaid.Env(),
 		Now:             now,
 	})
 	if err != nil {

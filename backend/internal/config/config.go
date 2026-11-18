@@ -18,7 +18,7 @@ type Config struct {
 }
 
 type PlaidConfig struct {
-	Env      string // "sandbox" only, until the owner approves production
+	Env      string // "sandbox" or "production"; use a separate PF_DB_PATH for each
 	ClientID string
 	Secret   string
 	// TokenKey is the base64 32-byte key that encrypts Plaid access tokens.
@@ -68,9 +68,8 @@ func Load() (Config, error) {
 		if cfg.Plaid.TokenKey == "" {
 			return Config{}, errors.New("PF_TOKEN_ENCRYPTION_KEY is required when Plaid is configured")
 		}
-		// Hard rule 5: Sandbox only until the owner explicitly approves real accounts.
-		if cfg.Plaid.Env != "sandbox" {
-			return Config{}, errors.New("PF_PLAID_ENV must be \"sandbox\"; production is disabled until explicitly approved")
+		if cfg.Plaid.Env != "sandbox" && cfg.Plaid.Env != "production" {
+			return Config{}, errors.New(`PF_PLAID_ENV must be "sandbox" or "production"`)
 		}
 	}
 	return cfg, nil
