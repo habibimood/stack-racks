@@ -16,6 +16,7 @@ import (
 
 	"personalfinance/backend/internal/database"
 	"personalfinance/backend/internal/db"
+	"personalfinance/backend/internal/transfers"
 )
 
 const (
@@ -36,9 +37,11 @@ type ValidationError struct {
 func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 
 type Category struct {
-	ID           int64
-	Name         string
-	PlaidPrimary *string
+	ID            int64
+	Name          string
+	Kind          string // expense, income, or transfer
+	PlaidPrimary  *string
+	PlaidDetailed *string
 }
 
 type Transaction struct {
@@ -62,9 +65,13 @@ type Transaction struct {
 	Notes                 *string
 	Hidden                bool
 	Pending               bool
-	RemovedAt             *time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// TransferMatchID is the other side of an internal transfer, if paired.
+	TransferMatchID *int64
+	// Flow is how this transaction counts in reports (transfers.Flow*).
+	Flow      string
+	RemovedAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type Service struct {
@@ -91,7 +98,7 @@ func listCategories(ctx context.Context, q *db.Queries) ([]Category, error) {
 	}
 	out := make([]Category, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Category{ID: r.ID, Name: r.Name, PlaidPrimary: strPtr(r.PlaidPrimary)})
+		out = append(out, Category{ID: r.ID, Name: r.Name, Kind: r.Kind, PlaidPrimary: strPtr(r.PlaidPrimary), PlaidDetailed: strPtr(r.PlaidDetailed)})
 	}
 	return out, nil
 }
@@ -172,23 +179,14 @@ func (s *Service) List(ctx context.Context, f ListFilter) (Page, error) {
 	if err != nil {
 		return Page{}, fmt.Errorf("list transactions: %w", err)
 	}
-	cats, err := categoryMap(ctx, s.q)
-	if err != nil {
-		return Page{}, err
-	}
 	var page Page
 	if len(rows) > limit {
 		rows = rows[:limit]
 		last := rows[len(rows)-1]
 		page.NextCursor = encodeCursor(last.Date, last.ID)
 	}
-	page.Transactions = make([]Transaction, 0, len(rows))
-	for _, r := range rows {
-		t, err := fromRow(r, cats)
-		if err != nil {
-			return Page{}, err
-		}
-		page.Transactions = append(page.Transactions, t)
+	if page.Transactions, err = convertRows(ctx, s.q, rows); err != nil {
+		return Page{}, err
 	}
 	return page, nil
 }
@@ -201,11 +199,11 @@ func (s *Service) Get(ctx context.Context, id int64) (Transaction, error) {
 	if err != nil {
 		return Transaction{}, fmt.Errorf("get transaction: %w", err)
 	}
-	cats, err := categoryMap(ctx, s.q)
+	out, err := convertRows(ctx, s.q, []db.Transaction{row})
 	if err != nil {
 		return Transaction{}, err
 	}
-	return fromRow(row, cats)
+	return out[0], nil
 }
 
 // UpdateInput is a partial update. Set* flags distinguish "clear" (nil) from
@@ -283,10 +281,77 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 	if err := q.UpdateTransactionUserFields(ctx, p); err != nil {
 		return Transaction{}, fmt.Errorf("update transaction: %w", err)
 	}
+	// A category change can make or break a transfer pair: moving one side
+	// out of a transfer category is how the user says "this is real spending".
+	if in.SetCategory {
+		if err := transfers.Reconcile(ctx, q, p.Now); err != nil {
+			return Transaction{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return Transaction{}, fmt.Errorf("commit: %w", err)
 	}
 	return s.Get(ctx, id)
+}
+
+// convertRows loads what fromRow needs (categories, account types, the
+// accounts of transfer partners) once for the whole batch.
+func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]Transaction, error) {
+	cats, err := categoryMap(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	typeRows, err := q.ListAccountTypes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list account types: %w", err)
+	}
+	accountTypes := make(map[int64]string, len(typeRows))
+	for _, a := range typeRows {
+		accountTypes[a.ID] = a.Type
+	}
+	var partnerIDs []int64
+	for _, r := range rows {
+		if r.TransferMatchID.Valid {
+			partnerIDs = append(partnerIDs, r.TransferMatchID.Int64)
+		}
+	}
+	partnerAccount := map[int64]int64{}
+	if len(partnerIDs) > 0 {
+		pr, err := q.ListTransactionAccounts(ctx, partnerIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list transfer partners: %w", err)
+		}
+		for _, p := range pr {
+			partnerAccount[p.ID] = p.AccountID
+		}
+	}
+
+	out := make([]Transaction, 0, len(rows))
+	for _, r := range rows {
+		t, err := fromRow(r, cats)
+		if err != nil {
+			return nil, err
+		}
+		in := transfers.FlowInput{
+			AmountCents: r.AmountCents,
+			Hidden:      t.Hidden,
+			Removed:     r.RemovedAt.Valid,
+			Matched:     r.TransferMatchID.Valid,
+			AccountType: accountTypes[r.AccountID],
+		}
+		if t.Category != nil {
+			in.CategoryKind = t.Category.Kind
+			if t.Category.PlaidDetailed != nil {
+				in.CategoryPlaidDetailed = *t.Category.PlaidDetailed
+			}
+		}
+		if r.TransferMatchID.Valid {
+			in.MatchAccountType = accountTypes[partnerAccount[r.TransferMatchID.Int64]]
+		}
+		t.Flow = transfers.Flow(in)
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 func fromRow(r db.Transaction, cats map[int64]Category) (Transaction, error) {
@@ -306,6 +371,10 @@ func fromRow(r db.Transaction, cats map[int64]Category) (Transaction, error) {
 		Hidden:                r.Hidden == 1,
 		Pending:               r.Pending == 1,
 		CategoryOverridden:    r.CategoryID.Valid,
+	}
+	if r.TransferMatchID.Valid {
+		id := r.TransferMatchID.Int64
+		t.TransferMatchID = &id
 	}
 	switch {
 	case t.DisplayName != nil:

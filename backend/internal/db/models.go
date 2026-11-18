@@ -28,10 +28,12 @@ type Account struct {
 }
 
 type Category struct {
-	ID           int64
-	Name         string
-	PlaidPrimary sql.NullString
-	CreatedAt    string
+	ID            int64
+	Name          string
+	PlaidPrimary  sql.NullString
+	CreatedAt     string
+	Kind          string
+	PlaidDetailed sql.NullString
 }
 
 type PlaidItem struct {
@@ -79,6 +81,7 @@ type Transaction struct {
 	RemovedAt             sql.NullString
 	CreatedAt             string
 	UpdatedAt             string
+	TransferMatchID       sql.NullInt64
 }
 
 type UserCredential struct {

@@ -8,10 +8,11 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const getTransaction = `-- name: GetTransaction :one
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at FROM transactions WHERE id = ?1
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id FROM transactions WHERE id = ?1
 `
 
 func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
@@ -40,12 +41,13 @@ func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, er
 		&i.RemovedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TransferMatchID,
 	)
 	return i, err
 }
 
 const getTransactionByExternalID = `-- name: GetTransactionByExternalID :one
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at FROM transactions WHERE source = ?1 AND external_id = ?2
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id FROM transactions WHERE source = ?1 AND external_id = ?2
 `
 
 type GetTransactionByExternalIDParams struct {
@@ -79,6 +81,7 @@ func (q *Queries) GetTransactionByExternalID(ctx context.Context, arg GetTransac
 		&i.RemovedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TransferMatchID,
 	)
 	return i, err
 }
@@ -148,8 +151,40 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 	return id, err
 }
 
+const listAccountTypes = `-- name: ListAccountTypes :many
+SELECT id, type FROM accounts
+`
+
+type ListAccountTypesRow struct {
+	ID   int64
+	Type string
+}
+
+func (q *Queries) ListAccountTypes(ctx context.Context) ([]ListAccountTypesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountTypesRow{}
+	for rows.Next() {
+		var i ListAccountTypesRow
+		if err := rows.Scan(&i.ID, &i.Type); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCategories = `-- name: ListCategories :many
-SELECT id, name, plaid_primary, created_at FROM categories ORDER BY name COLLATE NOCASE
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed FROM categories ORDER BY name COLLATE NOCASE
 `
 
 func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
@@ -166,6 +201,8 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 			&i.Name,
 			&i.PlaidPrimary,
 			&i.CreatedAt,
+			&i.Kind,
+			&i.PlaidDetailed,
 		); err != nil {
 			return nil, err
 		}
@@ -210,8 +247,50 @@ func (q *Queries) ListPlaidItemsDueForSync(ctx context.Context, syncedBefore sql
 	return items, nil
 }
 
+const listTransactionAccounts = `-- name: ListTransactionAccounts :many
+SELECT id, account_id FROM transactions WHERE id IN (/*SLICE:ids*/?)
+`
+
+type ListTransactionAccountsRow struct {
+	ID        int64
+	AccountID int64
+}
+
+func (q *Queries) ListTransactionAccounts(ctx context.Context, ids []int64) ([]ListTransactionAccountsRow, error) {
+	query := listTransactionAccounts
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTransactionAccountsRow{}
+	for rows.Next() {
+		var i ListTransactionAccountsRow
+		if err := rows.Scan(&i.ID, &i.AccountID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTransactions = `-- name: ListTransactions :many
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at FROM transactions
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id FROM transactions
 WHERE (?1 IS NULL OR account_id = ?1)
   AND (?2 IS NULL OR date >= ?2)
   AND (?3 IS NULL OR date <= ?3)
@@ -281,6 +360,71 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 			&i.RemovedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TransferMatchID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTransferCandidates = `-- name: ListTransferCandidates :many
+SELECT t.id, t.account_id, t.date, t.amount_cents, t.pending, t.removed_at, t.transfer_match_id,
+       a.type AS account_type,
+       c.kind AS category_kind,
+       c.plaid_primary AS category_plaid_primary
+FROM transactions t
+JOIN accounts a ON a.id = t.account_id
+LEFT JOIN categories c ON c.id = COALESCE(t.category_id, t.bank_category_id)
+WHERE t.transfer_match_id IS NOT NULL
+   OR (t.removed_at IS NULL AND t.pending = 0
+       AND (c.kind = 'transfer' OR c.plaid_primary = 'LOAN_PAYMENTS'))
+ORDER BY t.date, t.id
+`
+
+type ListTransferCandidatesRow struct {
+	ID                   int64
+	AccountID            int64
+	Date                 string
+	AmountCents          int64
+	Pending              int64
+	RemovedAt            sql.NullString
+	TransferMatchID      sql.NullInt64
+	AccountType          string
+	CategoryKind         sql.NullString
+	CategoryPlaidPrimary sql.NullString
+}
+
+// Transactions that may take part in transfer matching: every currently
+// matched one (to re-check the pair) plus every posted, non-removed one whose
+// effective category is a transfer or a loan payment.
+func (q *Queries) ListTransferCandidates(ctx context.Context) ([]ListTransferCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTransferCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTransferCandidatesRow{}
+	for rows.Next() {
+		var i ListTransferCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Date,
+			&i.AmountCents,
+			&i.Pending,
+			&i.RemovedAt,
+			&i.TransferMatchID,
+			&i.AccountType,
+			&i.CategoryKind,
+			&i.CategoryPlaidPrimary,
 		); err != nil {
 			return nil, err
 		}
@@ -359,6 +503,24 @@ type SetPlaidItemSyncedParams struct {
 
 func (q *Queries) SetPlaidItemSynced(ctx context.Context, arg SetPlaidItemSyncedParams) error {
 	_, err := q.db.ExecContext(ctx, setPlaidItemSynced, arg.TransactionsCursor, arg.Now, arg.ID)
+	return err
+}
+
+const setTransferMatch = `-- name: SetTransferMatch :exec
+UPDATE transactions
+SET transfer_match_id = ?1,
+    updated_at        = ?2
+WHERE id = ?3
+`
+
+type SetTransferMatchParams struct {
+	TransferMatchID sql.NullInt64
+	Now             string
+	ID              int64
+}
+
+func (q *Queries) SetTransferMatch(ctx context.Context, arg SetTransferMatchParams) error {
+	_, err := q.db.ExecContext(ctx, setTransferMatch, arg.TransferMatchID, arg.Now, arg.ID)
 	return err
 }
 

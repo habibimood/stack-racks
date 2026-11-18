@@ -148,6 +148,41 @@ Rules:
 - **Refunds** are positive amounts in a spending category. They offset spending in reports
   (a $100 purchase and its $100 refund net to $0). They are not hidden.
 
+### Transfers (migration 5)
+
+Columns added:
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `categories` | `kind` | TEXT | `expense`, `income`, `transfer` (CHECK). Default `expense` |
+| `categories` | `plaid_detailed` | TEXT | Plaid detailed category mapped to this category, overriding the primary. Unique when set |
+| `transactions` | `transfer_match_id` | INTEGER | FK to the other side of an internal transfer. Set on both rows by the server |
+
+Category kinds: Income → `income`; Transfer In, Transfer Out, Loan Disbursements, and the added
+**Credit Card Payment** category (Plaid detailed `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`) → `transfer`;
+everything else, **including Loan Payments** (car, mortgage, student loan), → `expense`.
+
+**Matching** (`internal/transfers`, run by the ingestion pipeline after every batch and after a
+category edit): an outflow and an inflow pair when they are posted, not removed, in different
+accounts, exactly opposite amounts, and dated at most 5 days apart, and both have a `transfer`
+category, or one side is a Loan Payment and the inflow lands on a loan or credit-card account.
+Oldest outflow first, closest date, lowest id. Pairs that stop qualifying (recategorized, removed,
+amount or date changed) are unpaired on the next run. The user's override is the category: moving
+a side to a non-transfer category unpairs it.
+
+**Flow** (how each transaction counts in reports, exposed as `flow` in the API):
+
+| Flow | When |
+| --- | --- |
+| `excluded` | Hidden or removed |
+| `spending` | Expense category (refunds offset). Also the paying side of a paired loan payment |
+| `income` | Income category on an asset account |
+| `transfer_internal` | Both sides of a paired transfer or card payment; the loan-account side of a loan payment; an unpaired transfer on a card or loan account; any Credit Card Payment; income or a credit landing on a liability account |
+| `transfer_external` | Unpaired transfer on an asset account, e.g. Zelle to or from a person. Not spending or income, but listed in monthly statements and counted in net cash flow |
+
+Credit-card spending is counted at purchase time, by category. The card payment is never spending
+(it would count the same dollars twice).
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then
