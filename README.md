@@ -6,7 +6,7 @@ Self-hosted on my own hardware and reachable only over Tailscale. Clients: a Rea
 
 ## Status
 
-Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories, merchant rules, budgets, and monthly reports. The React web app is in progress: the app shell, login, and Accounts page are done. See [Roadmap](#roadmap) for the build order.
+Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories, merchant rules, budgets, and monthly reports. The React web app is in progress: the app shell, login, Accounts, and the monthly Reports page (pie and treemap views) are done. See [Roadmap](#roadmap) for the build order.
 
 ## Features (MVP)
 

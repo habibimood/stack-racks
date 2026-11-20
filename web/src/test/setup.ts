@@ -30,3 +30,13 @@ afterEach(() => {
   window.localStorage.clear()
   vi.useRealTimers()
 })
+
+// jsdom has no ResizeObserver; Recharts' ResponsiveContainer uses it. Charts
+// render at zero size in tests, so assertions use the category list instead.
+if (!('ResizeObserver' in globalThis)) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+}

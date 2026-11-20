@@ -59,7 +59,8 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 4. Build from shadcn/ui components (`npx shadcn@latest add <name>`). Keep files in `src/components/ui/` as shadcn ships them; put app-specific components in `src/components/`.
 5. Register the page in `web/src/routes.tsx` with a `handle: { title }` (the top bar and browser tab use it), and in `web/src/components/nav.ts` if it belongs in the sidebar.
 6. Keep components small; keep state close to where it is used. Works at phone width (the sidebar becomes a drawer).
-7. Add a test for non-trivial logic. Tests mock the network with `serve()` from `web/src/test/fetch-mock.ts`.
+7. Charts use Recharts. Turning report JSON into chart data (colors, shares, labels) lives in `web/src/lib/report-chart.ts`, never money math. Lazy-load chart-heavy pages in `routes.tsx` to keep the first bundle small.
+8. Add a test for non-trivial logic. Tests mock the network with `serve()` from `web/src/test/fetch-mock.ts`.
 
 ## Recipe: add an Android screen
 
@@ -96,5 +97,5 @@ Add rules here as I give them. Examples to replace:
 
 - Code style: (e.g. error handling pattern, naming, comment style)
 - Folder conventions: (e.g. package layout inside `backend/`)
-- UI preferences: (e.g. layout, color, charts)
+- UI preferences (2026-11-20): grey surfaces, never flat white (soft grey light theme, charcoal dark theme); green and red are the accent pair (`text-positive` / `text-negative`: income or under budget vs. spending or over budget). Category charts use each category's own `color`. Monthly reports toggle between a donut (total in the center, category list beside or below) and a treemap heatmap (size = amount, color = vs. budget); the default view is the server `report_view` setting. Inspiration: a donut expense-tracker layout and a market treemap heatmap.
 - Anything I do not want Claude to do:
