@@ -6,7 +6,7 @@ Self-hosted on my own hardware and reachable only over Tailscale. Clients: a Rea
 
 ## Status
 
-Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done. CSV import is next. See [Roadmap](#roadmap) for the build order.
+Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories and merchant rules. Budgets and monthly reports are next. See [Roadmap](#roadmap) for the build order.
 
 ## Features (MVP)
 
@@ -14,7 +14,7 @@ Backend in progress: auth, accounts, and Plaid sync (including transfer handling
 - Accounts (checking, savings, credit card) with balances
 - Bank sync through Plaid, with CSV import as a fallback
 - Unified, searchable transaction list across all accounts
-- Categories with rule-based auto-categorization and bulk recategorize
+- Custom categories, and merchant rules that categorize past and future transactions
 - Transfer and credit-card-payment handling, so spending is never double-counted
 - Monthly budgets per category (budgeted vs. actual)
 - Monthly reports across all accounts: income, spending, net savings, by category, by account, top merchants, month-over-month trend
@@ -70,7 +70,7 @@ Copy `.env.example` to `.env` and fill in values once it exists. Never commit `.
 
 1. ~~Schema, auth, and accounts in Go, with the OpenAPI spec~~ (done)
 2. ~~Plaid sync: transactions, categories, transfer handling, Hosted Link for real institutions~~ (done)
-3. CSV import and categorization rules (through the same ingestion pipeline)
+3. ~~Custom categories and merchant categorization rules~~ (done; CSV import deferred)
 4. Budgets and monthly report endpoints
 5. React web app
 6. Kotlin Android app (read-heavy to start)

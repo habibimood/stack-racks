@@ -16,6 +16,7 @@ import (
 
 	"personalfinance/backend/internal/database"
 	"personalfinance/backend/internal/db"
+	"personalfinance/backend/internal/rules"
 	"personalfinance/backend/internal/transfers"
 )
 
@@ -42,6 +43,9 @@ type Category struct {
 	Kind          string // expense, income, or transfer
 	PlaidPrimary  *string
 	PlaidDetailed *string
+	// Custom categories are created by the owner; built-in ones (Plaid
+	// primaries, Credit Card Payment) cannot be renamed or deleted.
+	Custom bool
 }
 
 type Transaction struct {
@@ -53,14 +57,20 @@ type Transaction struct {
 	AmountCents    int64 // negative = money out
 	// Name is what to display: the user's display name, else the merchant,
 	// else the bank's description.
-	Name                  string
-	Description           string
-	MerchantName          *string
-	MerchantLogoURL       *string
-	DisplayName           *string
-	Category              *Category // effective: the user's choice, else the bank's
-	BankCategory          *Category
-	CategoryOverridden    bool
+	Name            string
+	Description     string
+	MerchantName    *string
+	MerchantLogoURL *string
+	DisplayName     *string
+	// Category is the effective category: the manual choice, else the
+	// matching rule's, else the bank's. CategorySource says which.
+	Category           *Category
+	CategorySource     string // CategorySource*
+	BankCategory       *Category
+	CategoryOverridden bool // a manual category is set
+	// RuleID is the merchant rule matching this transaction, if any (it may be
+	// overridden by a manual category).
+	RuleID                *int64
 	PlaidCategoryDetailed *string
 	Notes                 *string
 	Hidden                bool
@@ -98,7 +108,7 @@ func listCategories(ctx context.Context, q *db.Queries) ([]Category, error) {
 	}
 	out := make([]Category, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Category{ID: r.ID, Name: r.Name, Kind: r.Kind, PlaidPrimary: strPtr(r.PlaidPrimary), PlaidDetailed: strPtr(r.PlaidDetailed)})
+		out = append(out, categoryFromRow(r))
 	}
 	return out, nil
 }
@@ -207,10 +217,16 @@ func (s *Service) Get(ctx context.Context, id int64) (Transaction, error) {
 }
 
 // UpdateInput is a partial update. Set* flags distinguish "clear" (nil) from
-// "leave unchanged"; clearing the category reverts to the bank's category.
+// "leave unchanged"; clearing the category reverts to the matching rule's
+// category, else the bank's.
 type UpdateInput struct {
-	SetCategory    bool
-	CategoryID     *int64
+	SetCategory bool
+	CategoryID  *int64
+	// CreateRule turns the category choice into a merchant rule: every
+	// transaction from the same merchant, past and future, gets CategoryID
+	// unless it has a manual category. This transaction then follows the rule
+	// (no manual category), so later rule changes apply to it too.
+	CreateRule     bool
 	SetDisplayName bool
 	DisplayName    *string
 	SetNotes       bool
@@ -242,18 +258,32 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 		Now:         database.FormatTimestamp(s.now()),
 		ID:          id,
 	}
+	if in.CreateRule && (!in.SetCategory || in.CategoryID == nil) {
+		return Transaction{}, &ValidationError{"create_rule", "requires a category_id"}
+	}
 	if in.SetCategory {
 		p.CategoryID = sql.NullInt64{}
 		if in.CategoryID != nil {
-			cats, err := categoryMap(ctx, q)
-			if err != nil {
+			if err := checkCategoryExists(ctx, q, *in.CategoryID); err != nil {
 				return Transaction{}, err
-			}
-			if _, ok := cats[*in.CategoryID]; !ok {
-				return Transaction{}, &ValidationError{"category_id", "is not a known category; see GET /api/v1/categories"}
 			}
 			p.CategoryID = sql.NullInt64{Int64: *in.CategoryID, Valid: true}
 		}
+	}
+	if in.CreateRule {
+		key := rules.MatchKey(strPtr(row.MerchantName), row.Description)
+		if key == "" {
+			return Transaction{}, &ValidationError{"create_rule", "this transaction has no merchant or description to match other transactions on"}
+		}
+		if _, err := q.UpsertRule(ctx, db.UpsertRuleParams{
+			MatchKey:   key,
+			Label:      rules.Label(strPtr(row.MerchantName), row.Description),
+			CategoryID: *in.CategoryID,
+			Now:        p.Now,
+		}); err != nil {
+			return Transaction{}, fmt.Errorf("upsert rule: %w", err)
+		}
+		p.CategoryID = sql.NullInt64{} // follow the rule
 	}
 	if in.SetDisplayName {
 		p.DisplayName = sql.NullString{}
@@ -283,6 +313,11 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 	}
 	// A category change can make or break a transfer pair: moving one side
 	// out of a transfer category is how the user says "this is real spending".
+	if in.CreateRule {
+		if err := rules.Apply(ctx, q, p.Now); err != nil {
+			return Transaction{}, err
+		}
+	}
 	if in.SetCategory {
 		if err := transfers.Reconcile(ctx, q, p.Now); err != nil {
 			return Transaction{}, err
@@ -315,6 +350,14 @@ func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]T
 			partnerIDs = append(partnerIDs, r.TransferMatchID.Int64)
 		}
 	}
+	ruleRows, err := q.ListRuleIDsByMatchKey(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list rules: %w", err)
+	}
+	ruleByKey := make(map[string]int64, len(ruleRows))
+	for _, r := range ruleRows {
+		ruleByKey[r.MatchKey] = r.ID
+	}
 	partnerAccount := map[int64]int64{}
 	if len(partnerIDs) > 0 {
 		pr, err := q.ListTransactionAccounts(ctx, partnerIDs)
@@ -331,6 +374,9 @@ func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]T
 		t, err := fromRow(r, cats)
 		if err != nil {
 			return nil, err
+		}
+		if id, ok := ruleByKey[r.MatchKey.String]; ok && r.MatchKey.String != "" {
+			t.RuleID = &id
 		}
 		in := transfers.FlowInput{
 			AmountCents: r.AmountCents,
@@ -389,11 +435,21 @@ func fromRow(r db.Transaction, cats map[int64]Category) (Transaction, error) {
 			t.BankCategory = &c
 		}
 	}
-	t.Category = t.BankCategory
-	if r.CategoryID.Valid {
-		if c, ok := cats[r.CategoryID.Int64]; ok {
-			t.Category = &c
+	// Precedence: manual > rule > bank. Must match the COALESCE in the SQL.
+	t.Category, t.CategorySource = t.BankCategory, CategorySourceBank
+	for _, layer := range []struct {
+		id     sql.NullInt64
+		source string
+	}{{r.RuleCategoryID, CategorySourceRule}, {r.CategoryID, CategorySourceManual}} {
+		if !layer.id.Valid {
+			continue
 		}
+		if c, ok := cats[layer.id.Int64]; ok {
+			t.Category, t.CategorySource = &c, layer.source
+		}
+	}
+	if t.Category == nil {
+		t.CategorySource = ""
 	}
 	var err error
 	if t.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {

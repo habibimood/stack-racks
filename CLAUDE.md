@@ -89,7 +89,7 @@ Mark items as they are completed.
   - [x] 2b. Transactions, categories (Plaid PFC v2), shared ingestion pipeline, `/transactions/sync` with cursor, 24h polling + manual sync
   - [x] 2c. Transfer and credit-card-payment handling
   - [x] 2d. Plaid Hosted Link (add + update mode) and real institutions (Production approved)
-- [ ] 3. CSV import and categorization rules (through the same ingestion pipeline)
+- [x] 3. Custom categories and merchant categorization rules (CSV import deferred by owner, 2026-11-20)
 - [ ] 4. Budgets and monthly report endpoints
 - [ ] 5. React web app
 - [ ] 6. Kotlin Android app (read-heavy first)
@@ -106,7 +106,9 @@ Mark items as they are completed.
 - **Plaid plan:** pay-as-you-go. Transactions is billed per Item, so one Item per institution is enforced, and Items are removed at Plaid (`/item/remove`) when unlinked. Do not call `/transactions/refresh` (separately billed) without asking.
 - **Institutions:** Bank of America, American Express, Chase. All use OAuth through Plaid. Chase requires the Plaid security questionnaire on paid plans; check registration status on the Dashboard's OAuth institutions page.
 - **Transactions:** read-only from the bank. Users may edit only category, display name, notes, and a hide-from-reports flag. No split transactions (the app is a dashboard).
-- **Categories:** Plaid personal finance categories, taxonomy v2. Only the 18 primaries are selectable ("Food & Drink"); detailed categories are stored but not selectable. Show the merchant on each transaction.
+- **Categories:** Plaid personal finance categories, taxonomy v2. The 18 primaries ("Food & Drink") plus owner-created custom categories are selectable; detailed categories are stored but not selectable. Built-in categories cannot be renamed or deleted; a custom category can be deleted only once no transactions or rules use it. Show the merchant on each transaction.
+- **Categorization rules:** merchant rules, opt-in per edit (`create_rule` on a transaction edit). A rule matches the same merchant (or, without one, the cleaned bank description) and applies to past and future transactions. Precedence: manual category > rule > bank category. No "contains", amount, or account conditions.
+- **CSV import:** deferred by owner (2026-11-20). All accounts (BofA checking, Amex Blue Cash Preferred, Chase Freedom Unlimited) are within Plaid's 730-day history.
 - **Pending → posted:** the posted transaction inherits the user's edits from the pending one.
 - **Removed by the bank:** keep the transaction, flag it (`removed_at`), and hide it from lists and reports. Never delete.
 - **Refunds:** positive amounts that offset spending in their category (not hidden, not income).

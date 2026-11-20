@@ -34,6 +34,16 @@ type Category struct {
 	CreatedAt     string
 	Kind          string
 	PlaidDetailed sql.NullString
+	Custom        int64
+}
+
+type CategoryRule struct {
+	ID         int64
+	MatchKey   string
+	Label      string
+	CategoryID int64
+	CreatedAt  string
+	UpdatedAt  string
 }
 
 type PlaidItem struct {
@@ -96,6 +106,8 @@ type Transaction struct {
 	CreatedAt             string
 	UpdatedAt             string
 	TransferMatchID       sql.NullInt64
+	MatchKey              sql.NullString
+	RuleCategoryID        sql.NullInt64
 }
 
 type UserCredential struct {
