@@ -6,7 +6,7 @@ Self-hosted on my own hardware and reachable only over Tailscale. Clients: a Rea
 
 ## Status
 
-Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories, merchant rules, budgets, and monthly reports. The React web app is next. See [Roadmap](#roadmap) for the build order.
+Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories, merchant rules, budgets, and monthly reports. The React web app is in progress: the app shell, login, and Accounts page are done. See [Roadmap](#roadmap) for the build order.
 
 ## Features (MVP)
 
@@ -29,10 +29,10 @@ Out of scope for the MVP: net worth, investments, goals, subscription detection,
 | Backend | Go (`chi`, `sqlc`, `goose`) |
 | Database | SQLite via `modernc.org/sqlite` (pure Go) by default; Postgres is the alternative |
 | API contract | OpenAPI, with generated TypeScript and Kotlin clients |
-| Web | React, Vite, TypeScript, TanStack Query, Recharts |
+| Web | React, Vite, TypeScript, TanStack Query, React Router, shadcn/ui (Tailwind CSS), Recharts |
 | Android | Kotlin, Jetpack Compose, Hilt, `BiometricPrompt` |
 | Bank sync | Plaid (pay-as-you-go plan, personal use) via Hosted Link, polled sync; CSV import as fallback |
-| Deploy | Docker Compose on personal hardware, behind Tailscale |
+| Deploy | Docker Compose on personal hardware, Tailscale-only (web and API on one origin, HTTPS via `tailscale serve`) |
 
 ## Repository layout
 

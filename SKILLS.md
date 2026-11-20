@@ -53,11 +53,13 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 
 ## Recipe: add a web screen
 
-1. Use the generated TypeScript client and TanStack Query for data. No hand-written fetch calls.
-2. Handle loading, empty, and error states.
-3. Money is formatted from cents at the display edge only.
-4. Keep components small; keep state close to where it is used.
-5. Add a test for non-trivial logic.
+1. Use the generated TypeScript client and TanStack Query for data. No hand-written fetch calls. Add a query hook in `web/src/api/queries.ts` (`useQuery` around `unwrap(api.GET(...))`). If the endpoint changed, update `docs/openapi.yaml` and run `npm run generate:api`.
+2. Handle loading, empty, and error states with `LoadingState`, `EmptyState`, and `ErrorState` from `web/src/components/states.tsx`.
+3. Money is formatted from cents at the display edge only, with `formatCents` from `web/src/lib/money.ts`. Never divide cents in components.
+4. Build from shadcn/ui components (`npx shadcn@latest add <name>`). Keep files in `src/components/ui/` as shadcn ships them; put app-specific components in `src/components/`.
+5. Register the page in `web/src/routes.tsx` with a `handle: { title }` (the top bar and browser tab use it), and in `web/src/components/nav.ts` if it belongs in the sidebar.
+6. Keep components small; keep state close to where it is used. Works at phone width (the sidebar becomes a drawer).
+7. Add a test for non-trivial logic. Tests mock the network with `serve()` from `web/src/test/fetch-mock.ts`.
 
 ## Recipe: add an Android screen
 
