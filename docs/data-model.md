@@ -250,6 +250,44 @@ cleared.
   bank's category.
 - Matching is exact on the key. No "contains" rules, amount or account conditions.
 
+## Reports (step 4)
+
+Computed on the server (`internal/reports`) from each transaction's flow; nothing is stored.
+
+- **Month** = the month of the transaction's `date` (posted date, or transaction date while
+  pending). **Pending transactions count.**
+- **Report amounts are positive cents** ("spent `123456`" = $1,234.56 out). Transactions keep
+  their stored sign (negative = money out).
+- **Spending** = `spending` flow, net of refunds. A category can be negative in a month whose
+  refunds exceed its purchases. **Income** = `income` flow. **Sent to / received from people** =
+  `transfer_external` out / in. `transfer_internal` and `excluded` count nowhere.
+- **Net savings** = income − spending. **Net cash flow** = net savings + received − sent.
+- Breakdowns: spending and income by category, spending and income by account (card purchases
+  count on the card), top 10 merchants (grouped by the rules' merchant key, net spending, only
+  positive), and a trend of the last N months (default 6, max 24). Optional account filter.
+- Known gap: a pending transfer between own accounts can't be paired until it posts (pairing uses
+  posted transactions only), so it shows as sent to / received from people for a day or two.
+  It never counts as spending.
+
+## Budgets (migration 8)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `budget_defaults` | `category_id` | INTEGER | Primary key. FK to `categories.id`, `ON DELETE CASCADE` |
+| | `amount_cents` | INTEGER | ≥ 0. Recurring monthly budget |
+| | `updated_at` | TEXT | Timestamp |
+| `budget_overrides` | `category_id`, `month` | INTEGER, TEXT | Primary key. `month` is `YYYY-MM`. FK cascades like above |
+| | `amount_cents` | INTEGER | ≥ 0. Replaces the default for that month |
+| | `updated_at` | TEXT | Timestamp |
+
+- A month's budget for a category = its override, else its default, else none. **No rollover.**
+- **Expense categories only** (built-in or custom). Budgets on a category whose kind later changes
+  away from `expense` are kept but ignored. `0` is a valid budget. Maximum $10,000,000.
+- Budgets are deleted with their (custom) category; they don't block deleting it.
+- `GET /budgets?month=` returns every expense category with default, override, effective budget,
+  spent, and remaining (negative when over), plus totals including spending outside budgeted
+  categories. Spending is computed exactly as in the monthly report.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

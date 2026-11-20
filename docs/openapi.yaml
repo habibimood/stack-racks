@@ -26,6 +26,8 @@ tags:
   - name: accounts
   - name: plaid
   - name: transactions
+  - name: reports
+  - name: budgets
 
 paths:
   /healthz:
@@ -707,6 +709,160 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/reports/monthly:
+    get:
+      tags: [reports]
+      operationId: getMonthlyReport
+      summary: Monthly report across all accounts, or one account
+      description: |
+        Every amount is a **positive** number of cents ("spent 123456" = $1,234.56 out), unlike
+        transactions, where negative = money out. Each transaction counts by its `flow`:
+        `spending` (refunds reduce it, so a category can be negative), `income`,
+        `transfer_external` (sent to / received from people); internal transfers, card payments,
+        and hidden or removed transactions count nowhere. Pending transactions count. A
+        transaction belongs to the month of its `date`.
+      parameters:
+        - $ref: '#/components/parameters/MonthQuery'
+        - name: account_id
+          in: query
+          description: Only this account.
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: months
+          in: query
+          description: Number of months in `trend`, ending at `month`.
+          schema: {type: integer, minimum: 1, maximum: 24, default: 6}
+      responses:
+        '200':
+          description: The report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonthlyReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/budgets:
+    get:
+      tags: [budgets]
+      operationId: getMonthBudget
+      summary: Budget vs. actual for every expense category in a month
+      description: >-
+        A category's budget for the month is its override, else its recurring default, else
+        none. No rollover. Spending is net of refunds and includes pending transactions, as in
+        the monthly report.
+      parameters:
+        - $ref: '#/components/parameters/MonthQuery'
+      responses:
+        '200':
+          description: The month's budgets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonthBudget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/budgets/{categoryId}:
+    parameters:
+      - $ref: '#/components/parameters/BudgetCategoryId'
+    put:
+      tags: [budgets]
+      operationId: setBudgetDefault
+      summary: Set a category's recurring monthly budget
+      description: Applies to every month without an override. Expense categories only (400 otherwise).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetAmount'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [budgets]
+      operationId: clearBudgetDefault
+      summary: Remove a category's recurring budget (overrides are kept)
+      responses:
+        '204':
+          description: Removed (or there was none)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/budgets/{categoryId}/months/{month}:
+    parameters:
+      - $ref: '#/components/parameters/BudgetCategoryId'
+      - name: month
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$', examples: ['2026-12']}
+    put:
+      tags: [budgets]
+      operationId: setBudgetOverride
+      summary: Set a category's budget for one month, replacing the recurring amount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetAmount'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [budgets]
+      operationId: clearBudgetOverride
+      summary: Remove a month's override; the recurring budget applies again
+      responses:
+        '204':
+          description: Removed (or there was none)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -715,6 +871,18 @@ components:
       description: Opaque session token returned by `login`.
 
   parameters:
+    MonthQuery:
+      name: month
+      in: query
+      required: true
+      description: Calendar month, YYYY-MM.
+      schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$', examples: ['2026-11']}
+    BudgetCategoryId:
+      name: categoryId
+      in: path
+      required: true
+      description: An expense category.
+      schema: {type: integer, format: int64, minimum: 1}
     AccountId:
       name: accountId
       in: path
@@ -1210,6 +1378,170 @@ components:
           maxLength: 2000
         hidden:
           type: boolean
+
+    ReportTotals:
+      type: object
+      description: Positive cents. Net savings = income - spending; net cash flow = net savings + received - sent.
+      required: [income_cents, spending_cents, net_savings_cents, sent_to_people_cents, received_from_people_cents, net_cash_flow_cents]
+      properties:
+        income_cents: {type: integer, format: int64}
+        spending_cents:
+          type: integer
+          format: int64
+          description: Net of refunds; can be negative in a month of large refunds.
+        net_savings_cents: {type: integer, format: int64}
+        sent_to_people_cents:
+          type: integer
+          format: int64
+          description: Money sent to other people (transfer_external out), e.g. Zelle.
+        received_from_people_cents: {type: integer, format: int64}
+        net_cash_flow_cents: {type: integer, format: int64}
+
+    CategoryTotal:
+      type: object
+      required: [category, amount_cents, transaction_count]
+      properties:
+        category:
+          description: Null for transactions without a category.
+          oneOf:
+            - $ref: '#/components/schemas/Category'
+            - type: 'null'
+        amount_cents:
+          type: integer
+          format: int64
+          description: Positive cents; spending is net of refunds and can be negative.
+        transaction_count: {type: integer}
+
+    MonthlyReport:
+      type: object
+      required: [month, account_id, totals, spending_by_category, income_by_category, accounts, top_merchants, trend]
+      properties:
+        month: {type: string, examples: ['2026-11']}
+        account_id:
+          type: [integer, 'null']
+          format: int64
+          description: The account filter, if any.
+        totals:
+          $ref: '#/components/schemas/ReportTotals'
+        spending_by_category:
+          type: array
+          description: Largest first.
+          items:
+            $ref: '#/components/schemas/CategoryTotal'
+        income_by_category:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryTotal'
+        accounts:
+          type: array
+          description: Accounts with spending or income this month. Card purchases count on the card.
+          items:
+            type: object
+            required: [account_id, name, type, spending_cents, income_cents]
+            properties:
+              account_id: {type: integer, format: int64}
+              name: {type: string}
+              type: {$ref: '#/components/schemas/AccountType'}
+              spending_cents: {type: integer, format: int64}
+              income_cents: {type: integer, format: int64}
+        top_merchants:
+          type: array
+          description: >-
+            Up to 10 merchants by net spending. Grouped like merchant rules; name is the most
+            recent transaction's display name.
+          items:
+            type: object
+            required: [name, spending_cents, transaction_count]
+            properties:
+              name: {type: string}
+              spending_cents: {type: integer, format: int64}
+              transaction_count: {type: integer}
+        trend:
+          type: array
+          description: One entry per month, oldest first, ending at `month`.
+          items:
+            allOf:
+              - type: object
+                required: [month]
+                properties:
+                  month: {type: string}
+              - $ref: '#/components/schemas/ReportTotals'
+
+    MonthBudget:
+      type: object
+      required: [month, categories, totals]
+      properties:
+        month: {type: string}
+        categories:
+          type: array
+          description: Every expense category (built-in and custom), by name.
+          items:
+            type: object
+            required: [category, default_cents, override_cents, budgeted_cents, spent_cents, remaining_cents, transaction_count]
+            properties:
+              category:
+                $ref: '#/components/schemas/Category'
+              default_cents:
+                type: [integer, 'null']
+                format: int64
+                description: Recurring monthly budget.
+              override_cents:
+                type: [integer, 'null']
+                format: int64
+                description: This month only.
+              budgeted_cents:
+                type: [integer, 'null']
+                format: int64
+                description: Override, else default, else null (no budget).
+              spent_cents:
+                type: integer
+                format: int64
+                description: Net of refunds; pending included.
+              remaining_cents:
+                type: [integer, 'null']
+                format: int64
+                description: budgeted - spent; negative when over budget. Null without a budget.
+              transaction_count: {type: integer}
+        totals:
+          type: object
+          required: [budgeted_cents, spent_cents, spent_in_budgeted_cents, remaining_cents, unbudgeted_spending_cents]
+          properties:
+            budgeted_cents: {type: integer, format: int64}
+            spent_cents:
+              type: integer
+              format: int64
+              description: All spending this month (same as the monthly report).
+            spent_in_budgeted_cents: {type: integer, format: int64}
+            remaining_cents:
+              type: integer
+              format: int64
+              description: budgeted - spent in budgeted categories.
+            unbudgeted_spending_cents:
+              type: integer
+              format: int64
+              description: Spending in categories without a budget, uncategorized, or outside expense categories.
+
+    BudgetAmount:
+      type: object
+      additionalProperties: false
+      required: [amount_cents]
+      properties:
+        amount_cents:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000000
+          description: Whole cents. 0 is a valid budget ("don't spend here").
+
+    BudgetSaved:
+      type: object
+      required: [category_id, month, amount_cents]
+      properties:
+        category_id: {type: integer, format: int64}
+        month:
+          type: [string, 'null']
+          description: Null for the recurring budget.
+        amount_cents: {type: integer, format: int64}
 
     Error:
       type: object

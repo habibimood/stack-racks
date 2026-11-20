@@ -55,6 +55,9 @@ type Transaction struct {
 	Date           string
 	AuthorizedDate *string
 	AmountCents    int64 // negative = money out
+	// MerchantKey groups transactions from the same merchant (see package
+	// rules). "" when there is nothing to group on. Not exposed by the API.
+	MerchantKey string
 	// Name is what to display: the user's display name, else the merchant,
 	// else the bank's description.
 	Name            string
@@ -199,6 +202,17 @@ func (s *Service) List(ctx context.Context, f ListFilter) (Page, error) {
 		return Page{}, err
 	}
 	return page, nil
+}
+
+// Range returns every transaction dated from..to (YYYY-MM-DD, inclusive),
+// oldest first, with its flow. Hidden and removed ones are included; their
+// flow is excluded. For reports, which need the whole range at once.
+func (s *Service) Range(ctx context.Context, from, to string) ([]Transaction, error) {
+	rows, err := s.q.ListTransactionsInRange(ctx, db.ListTransactionsInRangeParams{FromDate: from, ToDate: to})
+	if err != nil {
+		return nil, fmt.Errorf("list transactions in range: %w", err)
+	}
+	return convertRows(ctx, s.q, rows)
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Transaction, error) {
@@ -413,6 +427,7 @@ func fromRow(r db.Transaction, cats map[int64]Category) (Transaction, error) {
 		MerchantLogoURL:       strPtr(r.MerchantLogoUrl),
 		DisplayName:           strPtr(r.DisplayName),
 		PlaidCategoryDetailed: strPtr(r.PlaidCategoryDetailed),
+		MerchantKey:           r.MatchKey.String,
 		Notes:                 strPtr(r.Notes),
 		Hidden:                r.Hidden == 1,
 		Pending:               r.Pending == 1,
