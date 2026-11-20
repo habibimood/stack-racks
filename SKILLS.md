@@ -21,7 +21,7 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 ## Recipe: add a database migration
 
 1. Create a new `goose` migration with a descriptive name. Never edit one that has already run.
-2. Money columns are `INTEGER` cents. Dates are stored in a single consistent format (decide once, document in `docs/`).
+2. Money columns are `INTEGER` cents. Dates and timestamps follow the conventions in `docs/data-model.md` (`YYYY-MM-DD` dates, RFC 3339 UTC timestamps).
 3. Add indexes for the filters the app actually uses (account, date, category).
 4. Provide a Down migration only if it is safe; note it if it is not.
 5. Run migrations against a fresh database and against a copy with data.
@@ -37,8 +37,8 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 
 ## Recipe: Plaid work
 
-1. Sandbox only unless I say otherwise.
-2. Use the transactions sync flow with a stored cursor; poll on a schedule.
+1. Develop and test against Sandbox. Production is approved for real accounts; Sandbox and Production use separate database files (enforced at startup). Never call billed endpoints such as `/transactions/refresh` without asking.
+2. Use the transactions sync flow with a stored cursor; poll on a schedule (no webhooks; linking uses Hosted Link).
 3. Map Plaid transactions into the same shared shape as CSV and send them through the same pipeline.
 4. Handle added, modified, and removed transactions.
 5. Store access tokens encrypted; never log them or return them from the API.
@@ -48,7 +48,7 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 
 1. Define the report in the OpenAPI spec (inputs: month and optional account filter).
 2. Compute it in SQL or Go on the server. Exclude transfers and credit-card payments from spending.
-3. Test with a small fixture that includes a transfer, a card payment, a refund, and a split transaction.
+3. Test with a small fixture that includes a transfer, a card payment, a refund, a hidden transaction, and a removed transaction. (Split transactions are not supported.)
 4. Clients render the response; no calculation in the UI.
 
 ## Recipe: add a web screen
@@ -70,13 +70,14 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 ## Testing
 
 - Backend: table-driven tests for logic, `httptest` for handlers, a real in-memory SQLite database for queries rather than mocks.
-- Money logic (budgets, reports, transfer detection) needs thorough tests. Include edge cases: zero, negative, refunds, rounding in splits.
+- Money logic (budgets, reports, transfer detection) needs thorough tests. Include edge cases: zero, negative, refunds, rounding.
 - Run the full relevant test suite before saying a task is done, and report what was run.
 
 ## Commits and branches
 
 - Small commits, one logical change each.
-- Message format: short imperative subject (`Add account balance endpoint`), a body only when the why is not obvious.
+- One branch per feature, named `feat/`, `fix/`, or `chore/` plus 3 words or fewer. `main` is protected; changes land through PRs.
+- Message format: `feat:`, `fix:`, or `chore:` plus a short imperative subject (`feat: add account balance endpoint`), a body only when the why is not obvious.
 - Do not commit generated build output, `.env`, database files, or real financial data.
 
 ## Definition of done
