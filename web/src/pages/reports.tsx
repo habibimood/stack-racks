@@ -6,6 +6,7 @@ import type { Schemas } from '@/api/client'
 import { useMonthBudget, useMonthlyReport, useSettings, useUpdateSettings } from '@/api/queries'
 import { CategoryList } from '@/components/reports/category-list'
 import { CategoryPie } from '@/components/reports/category-pie'
+import { CategoryTransactionsDialog } from '@/components/reports/category-transactions-dialog'
 import { CategoryTreemap, type Tile } from '@/components/reports/category-treemap'
 import { MonthPicker } from '@/components/reports/month-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
@@ -161,6 +162,12 @@ function ChartCard({
   const totals = flow === 'spending' ? report.spending_by_category : report.income_by_category
   const totalCents = flow === 'spending' ? report.totals.spending_cents : report.totals.income_cents
   const slices = useMemo(() => toSlices(totals), [totals])
+  // The category whose transactions are open; tied to this month and flow so
+  // switching either closes it.
+  const [open, setOpen] = useState<{ key: string; month: string; flow: Flow } | null>(null)
+  const selected =
+    open && open.month === month && open.flow === flow ? (slices.find((s) => s.key === open.key) ?? null) : null
+  const select = (key: string) => setOpen({ key, month, flow })
 
   // Budget status per category (spending only); also shown in the list.
   const heat = useMemo(() => {
@@ -195,17 +202,19 @@ function ChartCard({
               slices={slices}
               totalCents={totalCents}
               label={flow === 'spending' ? 'Total expenses' : 'Total income'}
+              onSelect={select}
             />
-            <CategoryList slices={slices} details={details} />
+            <CategoryList slices={slices} details={details} onSelect={select} />
           </div>
         ) : (
           <>
-            <CategoryTreemap tiles={toTiles(slices, flow, heat)} />
+            <CategoryTreemap tiles={toTiles(slices, flow, heat)} onSelect={select} />
             {flow === 'spending' && <HeatLegend />}
-            <CategoryList slices={slices} details={details} />
+            <CategoryList slices={slices} details={details} onSelect={select} />
           </>
         )}
       </CardContent>
+      <CategoryTransactionsDialog month={month} flow={flow} slice={selected} onClose={() => setOpen(null)} />
     </Card>
   )
 }
@@ -216,7 +225,7 @@ function toTiles(slices: Slice[], flow: Flow, heat: Map<string, ReturnType<typeo
   return drawn.map((s) => {
     const h = heat.get(s.key)
     return {
-      key: s.key,
+      tileKey: s.key,
       name: s.name,
       amountCents: s.amountCents,
       color: s.color,

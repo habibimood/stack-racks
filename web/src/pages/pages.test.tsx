@@ -36,7 +36,12 @@ const budget = (month: string) => ({
   totals: { budgeted_cents: 50000, spent_cents: 145000, spent_in_budgeted_cents: 72500, remaining_cents: -22500, unbudgeted_spending_cents: 72500 },
 })
 
-function api(reportView: 'pie' | 'treemap', patches: unknown[] = [], months: string[] = []) {
+function api(
+  reportView: 'pie' | 'treemap',
+  patches: unknown[] = [],
+  months: string[] = [],
+  extra: Parameters<typeof serve>[0] = {},
+) {
   let view = reportView
   serve({
     'GET /api/v1/settings': () => json(200, { report_view: view, updated_at: future }),
@@ -51,6 +56,7 @@ function api(reportView: 'pie' | 'treemap', patches: unknown[] = [], months: str
       return json(200, report(m))
     },
     'GET /api/v1/budgets': (req) => json(200, budget(new URL(req.url).searchParams.get('month')!)),
+    ...extra,
   })
 }
 
@@ -109,6 +115,79 @@ describe('reports page', () => {
     const prev = shiftMonth(currentMonth(), -1)
     await waitFor(() => expect(months).toContain(prev))
     expect(router.state.location.search).toBe(`?month=${prev}`)
+  })
+
+  it("opens a category's transactions in a popup with its total on top", async () => {
+    const requests: string[] = []
+    const txn = (over: Record<string, unknown>) => ({
+      id: 1, account_id: 3, date: '2026-11-03', authorized_date: null, amount_cents: -4000,
+      name: 'Starbucks', description: 'SQ *STARBUCKS 0423', merchant_name: 'Starbucks',
+      merchant_logo_url: null, display_name: null, category: { ...food, plaid_primary: 'FOOD_AND_DRINK' },
+      category_source: 'bank', category_overridden: false, rule_id: null, bank_category: null,
+      plaid_category_detailed: 'FOOD_AND_DRINK_COFFEE', notes: null, hidden: false, pending: false,
+      flow: 'spending', transfer_match_id: null, removed: false, removed_at: null, source: 'plaid',
+      created_at: future, updated_at: future, ...over,
+    })
+    api('pie', [], [], {
+      'GET /api/v1/accounts': () =>
+        json(200, { accounts: [{ id: 3, name: 'Blue Cash', mask: '1008' }] }),
+      'GET /api/v1/reports/monthly/transactions': (req) => {
+        requests.push(new URL(req.url).search)
+        return json(200, {
+          month: '2026-11', flow: 'spending', total_cents: 72500,
+          transactions: [
+            txn({ id: 2, date: '2026-11-20', amount_cents: 1000, notes: 'Wrong order' }),
+            txn({ id: 1, pending: true }),
+          ],
+        })
+      },
+    })
+    renderAt('/reports?month=2026-11')
+
+    const list = await screen.findByRole('list', { name: 'Categories' })
+    await userEvent.click(within(list).getByText('Food & Drink'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Food & Drink' })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Category total')).toHaveTextContent('$725.00')
+    const rows = await within(dialog).findByRole('list', { name: 'Transactions' })
+    expect(requests).toEqual(['?month=2026-11&flow=spending&category_id=8'])
+    const items = within(rows).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    // Newest first, as the server sends them: the refund, then the pending purchase.
+    expect(within(items[0]).getByText('+$10.00')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Refund')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Fri, Nov 20')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Wrong order')).toBeInTheDocument()
+    expect(within(items[1]).getByText('-$40.00')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Pending')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Starbucks')).toBeInTheDocument()
+    expect(within(items[1]).getByText('SQ *STARBUCKS 0423')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Coffee')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Bank')).toBeInTheDocument()
+    expect(within(items[1]).getByText('· Blue Cash ••1008')).toBeInTheDocument()
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('asks for uncategorized transactions by "none"', async () => {
+    const requests: string[] = []
+    serve({
+      'GET /api/v1/settings': () => json(200, { report_view: 'pie', updated_at: future }),
+      'GET /api/v1/reports/monthly': () =>
+        json(200, { ...report('2026-11'), spending_by_category: [{ category: null, amount_cents: 1200, transaction_count: 1 }] }),
+      'GET /api/v1/budgets': () => json(200, budget('2026-11')),
+      'GET /api/v1/accounts': () => json(200, { accounts: [] }),
+      'GET /api/v1/reports/monthly/transactions': (req) => {
+        requests.push(new URL(req.url).search)
+        return json(200, { month: '2026-11', flow: 'spending', total_cents: 0, transactions: [] })
+      },
+    })
+    renderAt('/reports?month=2026-11')
+    await userEvent.click(await screen.findByText('Uncategorized'))
+    expect(await screen.findByText('No transactions')).toBeInTheDocument()
+    expect(requests).toEqual(['?month=2026-11&flow=spending&category_id=none'])
   })
 
   it('says so when a month has no spending', async () => {

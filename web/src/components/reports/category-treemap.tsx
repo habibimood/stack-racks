@@ -5,7 +5,8 @@ import { formatCents } from '@/lib/money'
 import { ChartTooltip } from './chart-tooltip'
 
 export type Tile = {
-  key: string
+  /** The slice key; React strips `key`, so Recharts passes this through instead. */
+  tileKey: string
   name: string
   /** Tile area: the category's amount in cents (positive only). */
   amountCents: number
@@ -18,11 +19,11 @@ export type Tile = {
 }
 
 /** Squares sized by amount, like a market heatmap. */
-export function CategoryTreemap({ tiles }: { tiles: Tile[] }) {
+export function CategoryTreemap({ tiles, onSelect }: { tiles: Tile[]; onSelect?: (key: string) => void }) {
   return (
     <div className="h-80 w-full sm:h-96">
       <ResponsiveContainer width="100%" height="100%">
-        <Treemap data={tiles} dataKey="amountCents" nameKey="name" isAnimationActive={false} content={<TileShape />}>
+        <Treemap data={tiles} dataKey="amountCents" nameKey="name" isAnimationActive={false} content={<TileShape onSelect={onSelect} />}>
           <Tooltip content={<ChartTooltip />} />
         </Treemap>
       </ResponsiveContainer>
@@ -40,10 +41,12 @@ interface TileShapeProps {
   fill?: string
   amountCents?: number
   detail?: string
+  tileKey?: string
+  onSelect?: (key: string) => void
 }
 
 // Recharts calls this for every node; depth 0 is the root (drawn as nothing).
-function TileShape({ x = 0, y = 0, width = 0, height = 0, depth, name, fill, amountCents, detail }: TileShapeProps) {
+function TileShape({ x = 0, y = 0, width = 0, height = 0, depth, name, fill, amountCents, detail, tileKey, onSelect }: TileShapeProps) {
   if (depth !== 1) return null
   const showName = width > 56 && height > 30
   const showAmount = width > 56 && height > 48
@@ -56,7 +59,10 @@ function TileShape({ x = 0, y = 0, width = 0, height = 0, depth, name, fill, amo
   const lineH = big ? 22 : 16
   const top = y + height / 2 - ((lines - 1) * lineH) / 2
   return (
-    <g>
+    <g
+      onClick={tileKey && onSelect ? () => onSelect(tileKey) : undefined}
+      style={onSelect ? { cursor: 'pointer' } : undefined}
+    >
       <rect x={x} y={y} width={width} height={height} rx={4} fill={fill} style={{ stroke: 'var(--card)', strokeWidth: 3 }} />
       {showName && (
         <text x={cx} y={top} textAnchor="middle" dominantBaseline="middle" fill="#fff" fontSize={big ? 15 : 12} fontWeight={600}>

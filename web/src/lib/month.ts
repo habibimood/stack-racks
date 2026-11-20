@@ -26,3 +26,11 @@ export function formatMonth(month: string): string {
   const [y, m] = month.split('-').map(Number)
   return monthName.format(new Date(Date.UTC(y, m - 1, 1)))
 }
+
+const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+/** formatDay("2026-11-03") === "Tue, Nov 3" (a calendar date, no time zone shift). */
+export function formatDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return dayName.format(new Date(Date.UTC(y, m - 1, d)))
+}

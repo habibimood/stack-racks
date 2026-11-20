@@ -1,8 +1,12 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 
 import { fetchMock } from './fetch-mock'
+
+// Lazy routes (e.g. Reports) can take over a second to transform on a cold
+// first run; give findBy* queries room so that does not flake.
+configure({ asyncUtilTimeout: 5000 })
 
 // openapi-fetch captures fetch when the client is created, so install a
 // delegating stub before any app module loads; tests swap fetchMock's behavior.

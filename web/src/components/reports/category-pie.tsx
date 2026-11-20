@@ -6,7 +6,17 @@ import { formatShare, type Slice } from '@/lib/report-chart'
 import { ChartTooltip } from './chart-tooltip'
 
 /** Donut of category shares with the month's total in the middle. */
-export function CategoryPie({ slices, totalCents, label }: { slices: Slice[]; totalCents: number; label: string }) {
+export function CategoryPie({
+  slices,
+  totalCents,
+  label,
+  onSelect,
+}: {
+  slices: Slice[]
+  totalCents: number
+  label: string
+  onSelect?: (key: string) => void
+}) {
   const data = slices
     .filter((s) => s.share > 0)
     .map((s) => ({ ...s, detail: `${formatShare(s.share)} of total` }))
@@ -24,6 +34,8 @@ export function CategoryPie({ slices, totalCents, label }: { slices: Slice[]; to
             cornerRadius={5}
             stroke="none"
             animationDuration={600}
+            onClick={(_, index) => onSelect?.(data[index].key)}
+            className={onSelect ? 'cursor-pointer' : undefined}
           >
             {data.map((s) => (
               <Cell key={s.key} fill={s.color} />

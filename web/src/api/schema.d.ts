@@ -457,6 +457,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/monthly/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The transactions behind one category total of the monthly report
+         * @description The month's transactions that make up one entry of `spending_by_category`
+         *     (`flow=spending`) or `income_by_category` (`flow=income`), newest first, counted
+         *     exactly as the report counts them. `total_cents` equals that entry's `amount_cents`.
+         */
+        get: operations["getMonthlyCategoryTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/budgets": {
         parameters: {
             query?: never;
@@ -879,6 +901,18 @@ export interface components {
              */
             amount_cents: number;
             transaction_count: number;
+        };
+        MonthlyCategoryTransactions: {
+            /** @example 2026-11 */
+            month: string;
+            /** @enum {string} */
+            flow: "spending" | "income";
+            /**
+             * Format: int64
+             * @description Positive cents, like the report; spending is net of refunds.
+             */
+            total_cents: number;
+            transactions: components["schemas"]["Transaction"][];
         };
         MonthlyReport: {
             /** @example 2026-11 */
@@ -1847,6 +1881,35 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getMonthlyCategoryTransactions: {
+        parameters: {
+            query: {
+                /** @description Calendar month, YYYY-MM. */
+                month: components["parameters"]["MonthQuery"];
+                flow: "spending" | "income";
+                /** @description A category id, or `none` for transactions without a category. */
+                category_id: number | "none";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The category's transactions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyCategoryTransactions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
     };

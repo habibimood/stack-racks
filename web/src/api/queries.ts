@@ -9,6 +9,8 @@ export const queryKeys = {
   categories: ['categories'] as const,
   reports: ['reports'] as const,
   monthlyReport: (month: string) => ['reports', 'monthly', month] as const,
+  categoryTransactions: (month: string, flow: string, categoryId: number | null) =>
+    ['reports', 'monthly', month, 'transactions', flow, categoryId ?? 'none'] as const,
   budgets: ['budgets'] as const,
   monthBudget: (month: string) => ['budgets', month] as const,
   settings: ['settings'] as const,
@@ -34,6 +36,25 @@ export function useMonthlyReport(month: string) {
   return useQuery({
     queryKey: queryKeys.monthlyReport(month),
     queryFn: () => unwrap(api.GET('/api/v1/reports/monthly', { params: { query: { month } } })),
+  })
+}
+
+/** The transactions behind one category of the monthly report (null = uncategorized). */
+export function useCategoryTransactions(
+  month: string,
+  flow: 'spending' | 'income',
+  categoryId: number | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.categoryTransactions(month, flow, categoryId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/reports/monthly/transactions', {
+          params: { query: { month, flow, category_id: categoryId ?? 'none' } },
+        }),
+      ),
+    enabled,
   })
 }
 

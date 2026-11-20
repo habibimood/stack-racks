@@ -788,6 +788,43 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/reports/monthly/transactions:
+    get:
+      tags: [reports]
+      operationId: getMonthlyCategoryTransactions
+      summary: The transactions behind one category total of the monthly report
+      description: |
+        The month's transactions that make up one entry of `spending_by_category`
+        (`flow=spending`) or `income_by_category` (`flow=income`), newest first, counted
+        exactly as the report counts them. `total_cents` equals that entry's `amount_cents`.
+      parameters:
+        - $ref: '#/components/parameters/MonthQuery'
+        - name: flow
+          in: query
+          required: true
+          schema: {type: string, enum: [spending, income]}
+        - name: category_id
+          in: query
+          required: true
+          description: A category id, or `none` for transactions without a category.
+          schema:
+            oneOf:
+              - {type: integer, format: int64, minimum: 1}
+              - {type: string, enum: [none]}
+      responses:
+        '200':
+          description: The category's transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonthlyCategoryTransactions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/budgets:
     get:
       tags: [budgets]
@@ -1488,6 +1525,21 @@ components:
           format: int64
           description: Positive cents; spending is net of refunds and can be negative.
         transaction_count: {type: integer}
+
+    MonthlyCategoryTransactions:
+      type: object
+      required: [month, flow, total_cents, transactions]
+      properties:
+        month: {type: string, examples: ['2026-11']}
+        flow: {type: string, enum: [spending, income]}
+        total_cents:
+          type: integer
+          format: int64
+          description: Positive cents, like the report; spending is net of refunds.
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
 
     MonthlyReport:
       type: object
