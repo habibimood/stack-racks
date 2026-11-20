@@ -13,10 +13,10 @@ Owner works on Windows. Use PowerShell-compatible commands in instructions, keep
 - **Backend:** Go, `chi` router, `sqlc` for SQL, `goose` for migrations
 - **Database:** SQLite via `modernc.org/sqlite` (pure Go, no CGO). Postgres (`pgx`) is the alternative; do not switch without asking.
 - **API contract:** OpenAPI spec in `docs/openapi.yaml` is the source of truth. Generate the TypeScript client for `web/` and the Kotlin client for `android/` from it.
-- **Web:** React, Vite, TypeScript, TanStack Query, Recharts
+- **Web:** React, Vite, TypeScript (5.9; `openapi-typescript` does not support 7 yet), TanStack Query, React Router, shadcn/ui on Tailwind CSS, `openapi-fetch`, Recharts. Tests: Vitest + Testing Library. Lint: oxlint
 - **Android:** Kotlin, Jetpack Compose, Ktor or Retrofit, Hilt, `BiometricPrompt`, Android Keystore
 - **Bank sync:** Plaid (pay-as-you-go plan, personal use) through a minimal hand-written client in `backend/internal/plaid` (no `plaid-go`; amounts are decoded as exact decimals). CSV import is the fallback.
-- **Deploy:** Docker Compose (backend and web as containers) on personal hardware, reachable only over Tailscale
+- **Deploy:** Docker Compose (backend and web as containers) on personal hardware, reachable only over Tailscale. nginx in the web container serves the built app and proxies `/api` to the backend (same origin, no CORS); HTTPS via `tailscale serve`. No public hosting (no Vercel/GitHub Pages)
 
 ## Repository layout
 
@@ -72,8 +72,12 @@ go run ./cmd/server               # config via PF_* env vars, see .env.example
 
 # web (from web/)
 npm install
-npm run dev
+npm run dev                       # http://localhost:5173; proxies /api to 127.0.0.1:8080 (PF_API_URL overrides)
 npm test
+npm run lint
+npm run build
+npm run generate:api              # after editing docs/openapi.yaml; regenerates src/api/schema.d.ts
+npx shadcn@latest add <component> # add a shadcn/ui component to src/components/ui
 
 # whole stack
 docker compose up --build
@@ -92,6 +96,9 @@ Mark items as they are completed.
 - [x] 3. Custom categories and merchant categorization rules (CSV import deferred by owner, 2026-11-20)
 - [x] 4. Budgets and monthly report endpoints
 - [ ] 5. React web app
+  - [x] 5a. App shell (sidebar, login, theme), generated API client, Accounts page
+  - [ ] 5b. Docker Compose, nginx, and Tailscale deploy
+  - [ ] 5c. Pages: dashboard, transactions, budgets, reports, categories & rules, settings (from owner's design examples)
 - [ ] 6. Kotlin Android app (read-heavy first)
 - [ ] 7. Biometrics, backups, hardening
 
@@ -101,6 +108,8 @@ Mark items as they are completed.
 - **Currency:** USD only. No currency column.
 - **Balance signs:** liability accounts (credit cards, loans) carry negative balances. See `docs/data-model.md`.
 - **Auth:** single password hashed with argon2id (`golang.org/x/crypto`, approved). Opaque bearer session tokens for both web and Android; only the SHA-256 of a token is stored.
+- **Web session storage:** the bearer token is kept in `sessionStorage` (owner's choice): signed in per tab, gone after the browser closes. A 401 from the API signs out and clears cached data. httpOnly cookies are a possible step 7 hardening.
+- **Hosting:** backend and web on the owner's server, Tailscale-only; browsers and the Android app reach it at the `*.ts.net` HTTPS name. Decided 2026-11-20 after weighing Vercel/GitHub Pages (no added reach, adds CORS/HTTPS/private-network issues).
 - **2FA:** deferred to step 7 (hardening). Tailscale-only access is the primary perimeter for now.
 - **Plaid networking:** the server is Tailscale-only, so no webhooks and no OAuth redirect URI. Linking uses Plaid **Hosted Link**: Plaid hosts the bank login (including OAuth), and the server polls `/link/token/get` when the client calls complete. Sync is polled.
 - **Plaid plan:** pay-as-you-go. Transactions is billed per Item, so one Item per institution is enforced, and Items are removed at Plaid (`/item/remove`) when unlinked. Do not call `/transactions/refresh` (separately billed) without asking.
