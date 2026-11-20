@@ -1,9 +1,11 @@
-import { ReceiptText } from 'lucide-react'
+import { Pencil, ReceiptText } from 'lucide-react'
 import { useState } from 'react'
 
 import { useAccounts, useCategoryTransactions } from '@/api/queries'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
+import { TransactionEditForm } from '@/components/transaction-edit-form'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatCents } from '@/lib/money'
 import { formatDay, formatMonth } from '@/lib/month'
@@ -25,10 +27,16 @@ export function CategoryTransactionsDialog({
   slice: Slice | null
   onClose: () => void
 }) {
+  // Keep showing the last category while the popup animates closed; emptying
+  // it mid-animation can leave the closed popup stuck over the page.
+  const [shown, setShown] = useState(slice)
+  if (slice && slice !== shown) setShown(slice)
+  const current = slice ?? shown
+
   return (
     <Dialog open={slice !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
-        {slice && <Body month={month} flow={flow} slice={slice} />}
+        {current && <Body key={current.key} month={month} flow={flow} slice={current} />}
       </DialogContent>
     </Dialog>
   )
@@ -94,6 +102,7 @@ function Body({ month, flow, slice }: { month: string; flow: Flow; slice: Slice 
 }
 
 function TransactionRow({ t, flow, color, account }: { t: Transaction; flow: Flow; color: string; account?: string }) {
+  const [editing, setEditing] = useState(false)
   const title = t.display_name ?? t.merchant_name ?? t.name
   const credit = t.amount_cents > 0
   const fields: [string, string][] = []
@@ -112,9 +121,22 @@ function TransactionRow({ t, flow, color, account }: { t: Transaction; flow: Flo
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
           <p className="min-w-0 truncate text-sm font-medium">{title}</p>
-          <p className={cn('shrink-0 text-sm font-medium tabular-nums', credit && 'text-positive')}>
-            {formatCents(t.amount_cents, { plusSign: true })}
-          </p>
+          <div className="flex shrink-0 items-center gap-1">
+            <p className={cn('text-sm font-medium tabular-nums', credit && 'text-positive')}>
+              {formatCents(t.amount_cents, { plusSign: true })}
+            </p>
+            {!editing && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground -my-1 size-7"
+                aria-label={`Edit ${title}`}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+            )}
+          </div>
         </div>
         <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
           <span>{formatDay(t.date)}</span>
@@ -135,11 +157,12 @@ function TransactionRow({ t, flow, color, account }: { t: Transaction; flow: Flo
             {fields.map(([label, value]) => (
               <div key={label} className="contents">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="break-words">{value}</dd>
+                <dd className="break-words whitespace-pre-wrap">{value}</dd>
               </div>
             ))}
           </dl>
         )}
+        {editing && <TransactionEditForm t={t} onDone={() => setEditing(false)} />}
       </div>
     </li>
   )

@@ -171,6 +171,56 @@ describe('reports page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it("edits a transaction's category, as a merchant rule, and its notes", async () => {
+    const patches: { path: string; body: unknown }[] = []
+    let detailRequests = 0
+    const starbucks = {
+      id: 7, account_id: 3, date: '2026-11-03', authorized_date: null, amount_cents: -4000,
+      name: 'Starbucks', description: 'SQ *STARBUCKS 0423', merchant_name: 'Starbucks',
+      merchant_logo_url: null, display_name: null, category: food, category_source: 'bank',
+      category_overridden: false, rule_id: null, bank_category: food, plaid_category_detailed: null,
+      notes: null, hidden: false, pending: false, flow: 'spending', transfer_match_id: null,
+      removed: false, removed_at: null, source: 'plaid', created_at: future, updated_at: future,
+    }
+    api('pie', [], [], {
+      'GET /api/v1/accounts': () => json(200, { accounts: [] }),
+      'GET /api/v1/categories': () => json(200, { categories: [food, travel, income] }),
+      'GET /api/v1/reports/monthly/transactions': () => {
+        detailRequests++
+        return json(200, { month: '2026-11', flow: 'spending', total_cents: 4000, transactions: [starbucks] })
+      },
+      'PATCH /api/v1/transactions/7': (req) => {
+        void req.json().then((b) => patches.push({ path: new URL(req.url).pathname, body: b }))
+        return json(200, { ...starbucks, category: travel })
+      },
+    })
+    renderAt('/reports?month=2026-11')
+    const list = await screen.findByRole('list', { name: 'Categories' })
+    await userEvent.click(within(list).getByText('Food & Drink'))
+    const dialog = await screen.findByRole('dialog')
+
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Edit Starbucks' }))
+    const form = within(dialog).getByRole('form', { name: 'Edit Starbucks' })
+    const category = within(form).getByLabelText('Category')
+    await waitFor(() => expect(category).toHaveValue('8'))
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled() // nothing changed yet
+    expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument() // rule only once the category changes
+
+    await userEvent.selectOptions(category, 'Travel')
+    await userEvent.click(within(form).getByRole('checkbox', { name: /create a rule for starbucks/i }))
+    await userEvent.type(within(form).getByLabelText('Notes'), '  Airport coffee  ')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { path: '/api/v1/transactions/7', body: { category_id: 16, create_rule: true, notes: 'Airport coffee' } },
+      ]),
+    )
+    // The form closes and the popup refetches.
+    await waitFor(() => expect(within(dialog).queryByRole('form')).not.toBeInTheDocument())
+    await waitFor(() => expect(detailRequests).toBeGreaterThan(1))
+  })
+
   it('asks for uncategorized transactions by "none"', async () => {
     const requests: string[] = []
     serve({

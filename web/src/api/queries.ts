@@ -94,3 +94,19 @@ export function useUpdateCategoryColor() {
       ]),
   })
 }
+
+export function useUpdateTransaction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Schemas['TransactionUpdate'] }) =>
+      unwrap(api.PATCH('/api/v1/transactions/{transactionId}', { params: { path: { transactionId: id } }, body })),
+    // A category or rule change moves money between report and budget lines,
+    // and a rule can recategorize other transactions too.
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.reports }),
+        qc.invalidateQueries({ queryKey: queryKeys.budgets }),
+        qc.invalidateQueries({ queryKey: ['transactions'] }),
+      ]),
+  })
+}
