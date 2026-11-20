@@ -1,0 +1,276 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+
+	"personalfinance/backend/internal/budgets"
+	"personalfinance/backend/internal/reports"
+)
+
+type totalsJSON struct {
+	IncomeCents             int64 `json:"income_cents"`
+	SpendingCents           int64 `json:"spending_cents"`
+	NetSavingsCents         int64 `json:"net_savings_cents"`
+	SentToPeopleCents       int64 `json:"sent_to_people_cents"`
+	ReceivedFromPeopleCents int64 `json:"received_from_people_cents"`
+	NetCashFlowCents        int64 `json:"net_cash_flow_cents"`
+}
+
+func toTotalsJSON(t reports.Totals) totalsJSON {
+	return totalsJSON{
+		IncomeCents:             t.IncomeCents,
+		SpendingCents:           t.SpendingCents,
+		NetSavingsCents:         t.NetSavingsCents(),
+		SentToPeopleCents:       t.SentToPeopleCents,
+		ReceivedFromPeopleCents: t.ReceivedFromPeopleCents,
+		NetCashFlowCents:        t.NetCashFlowCents(),
+	}
+}
+
+type categoryTotalJSON struct {
+	Category         *categoryJSON `json:"category"`
+	AmountCents      int64         `json:"amount_cents"`
+	TransactionCount int           `json:"transaction_count"`
+}
+
+func toCategoryTotals(list []reports.CategoryTotal) []categoryTotalJSON {
+	out := make([]categoryTotalJSON, 0, len(list))
+	for _, c := range list {
+		out = append(out, categoryTotalJSON{Category: toCategoryJSON(c.Category), AmountCents: c.AmountCents, TransactionCount: c.TransactionCount})
+	}
+	return out
+}
+
+type accountTotalJSON struct {
+	AccountID     int64  `json:"account_id"`
+	Name          string `json:"name"`
+	Type          string `json:"type"`
+	SpendingCents int64  `json:"spending_cents"`
+	IncomeCents   int64  `json:"income_cents"`
+}
+
+type merchantTotalJSON struct {
+	Name             string `json:"name"`
+	SpendingCents    int64  `json:"spending_cents"`
+	TransactionCount int    `json:"transaction_count"`
+}
+
+type trendPointJSON struct {
+	Month string `json:"month"`
+	totalsJSON
+}
+
+type monthlyReportJSON struct {
+	Month              string              `json:"month"`
+	AccountID          *int64              `json:"account_id"`
+	Totals             totalsJSON          `json:"totals"`
+	SpendingByCategory []categoryTotalJSON `json:"spending_by_category"`
+	IncomeByCategory   []categoryTotalJSON `json:"income_by_category"`
+	Accounts           []accountTotalJSON  `json:"accounts"`
+	TopMerchants       []merchantTotalJSON `json:"top_merchants"`
+	Trend              []trendPointJSON    `json:"trend"`
+}
+
+func (s *server) monthlyReport(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var accountID *int64
+	if v := q.Get("account_id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id < 1 {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest, "account_id must be a positive integer")
+			return
+		}
+		accountID = &id
+	}
+	months := 0
+	if v := q.Get("months"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest, "months must be a positive integer")
+			return
+		}
+		months = n
+	}
+	rep, err := s.Reports.Monthly(r.Context(), q.Get("month"), accountID, months)
+	if err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+
+	out := monthlyReportJSON{
+		Month:              rep.Month.String(),
+		AccountID:          rep.AccountID,
+		Totals:             toTotalsJSON(rep.Totals),
+		SpendingByCategory: toCategoryTotals(rep.SpendingCategory),
+		IncomeByCategory:   toCategoryTotals(rep.IncomeCategory),
+		Accounts:           make([]accountTotalJSON, 0, len(rep.Accounts)),
+		TopMerchants:       make([]merchantTotalJSON, 0, len(rep.TopMerchants)),
+		Trend:              make([]trendPointJSON, 0, len(rep.Trend)),
+	}
+	for _, a := range rep.Accounts {
+		out.Accounts = append(out.Accounts, accountTotalJSON{AccountID: a.AccountID, Name: a.Name, Type: a.Type, SpendingCents: a.SpendingCents, IncomeCents: a.IncomeCents})
+	}
+	for _, m := range rep.TopMerchants {
+		out.TopMerchants = append(out.TopMerchants, merchantTotalJSON{Name: m.Name, SpendingCents: m.SpendingCents, TransactionCount: m.TransactionCount})
+	}
+	for _, p := range rep.Trend {
+		out.Trend = append(out.Trend, trendPointJSON{Month: p.Month.String(), totalsJSON: toTotalsJSON(p.Totals)})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type categoryBudgetJSON struct {
+	Category         *categoryJSON `json:"category"`
+	DefaultCents     *int64        `json:"default_cents"`
+	OverrideCents    *int64        `json:"override_cents"`
+	BudgetedCents    *int64        `json:"budgeted_cents"`
+	SpentCents       int64         `json:"spent_cents"`
+	RemainingCents   *int64        `json:"remaining_cents"`
+	TransactionCount int           `json:"transaction_count"`
+}
+
+type budgetTotalsJSON struct {
+	BudgetedCents           int64 `json:"budgeted_cents"`
+	SpentCents              int64 `json:"spent_cents"`
+	SpentInBudgetedCents    int64 `json:"spent_in_budgeted_cents"`
+	RemainingCents          int64 `json:"remaining_cents"`
+	UnbudgetedSpendingCents int64 `json:"unbudgeted_spending_cents"`
+}
+
+func (s *server) monthBudget(w http.ResponseWriter, r *http.Request) {
+	b, err := s.Budgets.Month(r.Context(), r.URL.Query().Get("month"))
+	if err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	out := struct {
+		Month      string               `json:"month"`
+		Categories []categoryBudgetJSON `json:"categories"`
+		Totals     budgetTotalsJSON     `json:"totals"`
+	}{
+		Month:      b.Month.String(),
+		Categories: make([]categoryBudgetJSON, 0, len(b.Categories)),
+		Totals: budgetTotalsJSON{
+			BudgetedCents:           b.Totals.BudgetedCents,
+			SpentCents:              b.Totals.SpentCents,
+			SpentInBudgetedCents:    b.Totals.SpentInBudgetedCents,
+			RemainingCents:          b.Totals.RemainingCents,
+			UnbudgetedSpendingCents: b.Totals.UnbudgetedSpendingCents,
+		},
+	}
+	for i := range b.Categories {
+		c := &b.Categories[i]
+		out.Categories = append(out.Categories, categoryBudgetJSON{
+			Category:         toCategoryJSON(&c.Category),
+			DefaultCents:     c.DefaultCents,
+			OverrideCents:    c.OverrideCents,
+			BudgetedCents:    c.BudgetedCents,
+			SpentCents:       c.SpentCents,
+			RemainingCents:   c.RemainingCents,
+			TransactionCount: c.TransactionCount,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// decodeAmount reads {"amount_cents": <integer>}. Fractional or non-numeric
+// amounts are rejected by the decoder.
+func decodeAmount(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	var in struct {
+		AmountCents *int64 `json:"amount_cents"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
+		return 0, false
+	}
+	if in.AmountCents == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "amount_cents is required")
+		return 0, false
+	}
+	return *in.AmountCents, true
+}
+
+type budgetAmountJSON struct {
+	CategoryID  int64   `json:"category_id"`
+	Month       *string `json:"month"`
+	AmountCents int64   `json:"amount_cents"`
+}
+
+func (s *server) setBudgetDefault(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "categoryId", "category not found")
+	if !ok {
+		return
+	}
+	amount, ok := decodeAmount(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Budgets.SetDefault(r.Context(), id, amount); err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, budgetAmountJSON{CategoryID: id, AmountCents: amount})
+}
+
+func (s *server) clearBudgetDefault(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "categoryId", "category not found")
+	if !ok {
+		return
+	}
+	if err := s.Budgets.ClearDefault(r.Context(), id); err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) setBudgetOverride(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "categoryId", "category not found")
+	if !ok {
+		return
+	}
+	amount, ok := decodeAmount(w, r)
+	if !ok {
+		return
+	}
+	month := chi.URLParam(r, "month")
+	if err := s.Budgets.SetOverride(r.Context(), id, month, amount); err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, budgetAmountJSON{CategoryID: id, Month: &month, AmountCents: amount})
+}
+
+func (s *server) clearBudgetOverride(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "categoryId", "category not found")
+	if !ok {
+		return
+	}
+	if err := s.Budgets.ClearOverride(r.Context(), id, chi.URLParam(r, "month")); err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// reportError maps errors from reports and budgets.
+func (s *server) reportError(w http.ResponseWriter, r *http.Request, err error) {
+	var rve *reports.ValidationError
+	var bve *budgets.ValidationError
+	switch {
+	case errors.As(err, &rve):
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, rve.Error())
+	case errors.As(err, &bve):
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, bve.Error())
+	case errors.Is(err, reports.ErrAccountNotFound):
+		writeError(w, http.StatusNotFound, codeNotFound, "account not found")
+	case errors.Is(err, budgets.ErrCategoryNotFound):
+		writeError(w, http.StatusNotFound, codeNotFound, "category not found")
+	default:
+		s.internalError(w, r, err)
+	}
+}

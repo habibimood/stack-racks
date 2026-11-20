@@ -90,7 +90,7 @@ Mark items as they are completed.
   - [x] 2c. Transfer and credit-card-payment handling
   - [x] 2d. Plaid Hosted Link (add + update mode) and real institutions (Production approved)
 - [x] 3. Custom categories and merchant categorization rules (CSV import deferred by owner, 2026-11-20)
-- [ ] 4. Budgets and monthly report endpoints
+- [x] 4. Budgets and monthly report endpoints
 - [ ] 5. React web app
 - [ ] 6. Kotlin Android app (read-heavy first)
 - [ ] 7. Biometrics, backups, hardening
@@ -108,6 +108,8 @@ Mark items as they are completed.
 - **Transactions:** read-only from the bank. Users may edit only category, display name, notes, and a hide-from-reports flag. No split transactions (the app is a dashboard).
 - **Categories:** Plaid personal finance categories, taxonomy v2. The 18 primaries ("Food & Drink") plus owner-created custom categories are selectable; detailed categories are stored but not selectable. Built-in categories cannot be renamed or deleted; a custom category can be deleted only once no transactions or rules use it. Show the merchant on each transaction.
 - **Categorization rules:** merchant rules, opt-in per edit (`create_rule` on a transaction edit). A rule matches the same merchant (or, without one, the cleaned bank description) and applies to past and future transactions. Precedence: manual category > rule > bank category. No "contains", amount, or account conditions.
+- **Budgets:** monthly, per expense category only. A recurring default per category plus optional one-month overrides. No rollover. `0` is a valid budget.
+- **Reports:** amounts are positive cents. Pending transactions count. A transaction belongs to the month of its `date`. Net savings = income - spending; net cash flow = net savings + received from people - sent to people.
 - **CSV import:** deferred by owner (2026-11-20). All accounts (BofA checking, Amex Blue Cash Preferred, Chase Freedom Unlimited) are within Plaid's 730-day history.
 - **Pending → posted:** the posted transaction inherits the user's edits from the pending one.
 - **Removed by the bank:** keep the transaction, flag it (`removed_at`), and hide it from lists and reports. Never delete.

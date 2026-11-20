@@ -6,7 +6,7 @@ Self-hosted on my own hardware and reachable only over Tailscale. Clients: a Rea
 
 ## Status
 
-Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories and merchant rules. Budgets and monthly reports are next. See [Roadmap](#roadmap) for the build order.
+Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done, plus custom categories, merchant rules, budgets, and monthly reports. The React web app is next. See [Roadmap](#roadmap) for the build order.
 
 ## Features (MVP)
 
@@ -71,7 +71,7 @@ Copy `.env.example` to `.env` and fill in values once it exists. Never commit `.
 1. ~~Schema, auth, and accounts in Go, with the OpenAPI spec~~ (done)
 2. ~~Plaid sync: transactions, categories, transfer handling, Hosted Link for real institutions~~ (done)
 3. ~~Custom categories and merchant categorization rules~~ (done; CSV import deferred)
-4. Budgets and monthly report endpoints
+4. ~~Budgets and monthly report endpoints~~ (done)
 5. React web app
 6. Kotlin Android app (read-heavy to start)
 7. Biometrics, 2FA, backups, and hardening

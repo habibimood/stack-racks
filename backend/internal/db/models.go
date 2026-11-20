@@ -27,6 +27,19 @@ type Account struct {
 	BalanceUpdatedAt      sql.NullString
 }
 
+type BudgetDefault struct {
+	CategoryID  int64
+	AmountCents int64
+	UpdatedAt   string
+}
+
+type BudgetOverride struct {
+	CategoryID  int64
+	Month       string
+	AmountCents int64
+	UpdatedAt   string
+}
+
 type Category struct {
 	ID            int64
 	Name          string

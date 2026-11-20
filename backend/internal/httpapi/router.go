@@ -18,6 +18,8 @@ import (
 	"personalfinance/backend/internal/accounts"
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/banksync"
+	"personalfinance/backend/internal/budgets"
+	"personalfinance/backend/internal/reports"
 	"personalfinance/backend/internal/transactions"
 )
 
@@ -26,6 +28,8 @@ type Deps struct {
 	Limiter      *auth.LoginLimiter
 	Accounts     *accounts.Service
 	Transactions *transactions.Service
+	Reports      *reports.Service
+	Budgets      *budgets.Service
 	BankSync     *banksync.Service // nil when Plaid is not configured
 	Logger       *slog.Logger
 }
@@ -66,6 +70,13 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/rules", s.listRules)
 			r.Patch("/rules/{ruleId}", s.updateRule)
 			r.Delete("/rules/{ruleId}", s.deleteRule)
+
+			r.Get("/reports/monthly", s.monthlyReport)
+			r.Get("/budgets", s.monthBudget)
+			r.Put("/budgets/{categoryId}", s.setBudgetDefault)
+			r.Delete("/budgets/{categoryId}", s.clearBudgetDefault)
+			r.Put("/budgets/{categoryId}/months/{month}", s.setBudgetOverride)
+			r.Delete("/budgets/{categoryId}/months/{month}", s.clearBudgetOverride)
 			r.Get("/transactions", s.listTransactions)
 			r.Get("/transactions/{transactionId}", s.getTransaction)
 			r.Patch("/transactions/{transactionId}", s.updateTransaction)
