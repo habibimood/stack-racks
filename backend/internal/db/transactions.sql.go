@@ -12,7 +12,7 @@ import (
 )
 
 const getTransaction = `-- name: GetTransaction :one
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id FROM transactions WHERE id = ?1
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id FROM transactions WHERE id = ?1
 `
 
 func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
@@ -42,12 +42,14 @@ func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, er
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TransferMatchID,
+		&i.MatchKey,
+		&i.RuleCategoryID,
 	)
 	return i, err
 }
 
 const getTransactionByExternalID = `-- name: GetTransactionByExternalID :one
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id FROM transactions WHERE source = ?1 AND external_id = ?2
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id FROM transactions WHERE source = ?1 AND external_id = ?2
 `
 
 type GetTransactionByExternalIDParams struct {
@@ -82,6 +84,8 @@ func (q *Queries) GetTransactionByExternalID(ctx context.Context, arg GetTransac
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TransferMatchID,
+		&i.MatchKey,
+		&i.RuleCategoryID,
 	)
 	return i, err
 }
@@ -91,13 +95,13 @@ INSERT INTO transactions (
     account_id, source, external_id, date, authorized_date, amount_cents, description,
     merchant_name, merchant_logo_url, pending, pending_external_id,
     plaid_category_primary, plaid_category_detailed, bank_category_id,
-    category_id, display_name, notes, hidden, created_at, updated_at
+    category_id, display_name, notes, hidden, match_key, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
     ?10, ?11, ?12,
     ?13, ?14, ?15,
-    ?16, ?17, ?18, ?19, ?19
+    ?16, ?17, ?18, ?19, ?20, ?20
 )
 RETURNING id
 `
@@ -121,6 +125,7 @@ type InsertTransactionParams struct {
 	DisplayName           sql.NullString
 	Notes                 sql.NullString
 	Hidden                int64
+	MatchKey              sql.NullString
 	Now                   string
 }
 
@@ -144,6 +149,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.DisplayName,
 		arg.Notes,
 		arg.Hidden,
+		arg.MatchKey,
 		arg.Now,
 	)
 	var id int64
@@ -184,7 +190,7 @@ func (q *Queries) ListAccountTypes(ctx context.Context) ([]ListAccountTypesRow, 
 }
 
 const listCategories = `-- name: ListCategories :many
-SELECT id, name, plaid_primary, created_at, kind, plaid_detailed FROM categories ORDER BY name COLLATE NOCASE
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom FROM categories ORDER BY name COLLATE NOCASE
 `
 
 func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
@@ -203,6 +209,7 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 			&i.CreatedAt,
 			&i.Kind,
 			&i.PlaidDetailed,
+			&i.Custom,
 		); err != nil {
 			return nil, err
 		}
@@ -290,11 +297,11 @@ func (q *Queries) ListTransactionAccounts(ctx context.Context, ids []int64) ([]L
 }
 
 const listTransactions = `-- name: ListTransactions :many
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id FROM transactions
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id FROM transactions
 WHERE (?1 IS NULL OR account_id = ?1)
   AND (?2 IS NULL OR date >= ?2)
   AND (?3 IS NULL OR date <= ?3)
-  AND (?4 IS NULL OR COALESCE(category_id, bank_category_id) = ?4)
+  AND (?4 IS NULL OR COALESCE(category_id, rule_category_id, bank_category_id) =?4)
   AND (?5 = 1 OR hidden = 0)
   AND (?6 = 1 OR removed_at IS NULL)
   AND (?7 IS NULL
@@ -361,6 +368,8 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TransferMatchID,
+			&i.MatchKey,
+			&i.RuleCategoryID,
 		); err != nil {
 			return nil, err
 		}
@@ -382,7 +391,7 @@ SELECT t.id, t.account_id, t.date, t.amount_cents, t.pending, t.removed_at, t.tr
        c.plaid_primary AS category_plaid_primary
 FROM transactions t
 JOIN accounts a ON a.id = t.account_id
-LEFT JOIN categories c ON c.id = COALESCE(t.category_id, t.bank_category_id)
+LEFT JOIN categories c ON c.id = COALESCE(t.category_id, t.rule_category_id, t.bank_category_id)
 WHERE t.transfer_match_id IS NOT NULL
    OR (t.removed_at IS NULL AND t.pending = 0
        AND (c.kind = 'transfer' OR c.plaid_primary = 'LOAN_PAYMENTS'))
@@ -538,9 +547,10 @@ SET account_id              = ?1,
     plaid_category_primary  = ?10,
     plaid_category_detailed = ?11,
     bank_category_id        = ?12,
+    match_key               = ?13,
     removed_at              = NULL,
-    updated_at              = ?13
-WHERE id = ?14
+    updated_at              = ?14
+WHERE id = ?15
 `
 
 type UpdateTransactionFromBankParams struct {
@@ -556,11 +566,13 @@ type UpdateTransactionFromBankParams struct {
 	PlaidCategoryPrimary  sql.NullString
 	PlaidCategoryDetailed sql.NullString
 	BankCategoryID        sql.NullInt64
+	MatchKey              sql.NullString
 	Now                   string
 	ID                    int64
 }
 
 // Bank-side refresh. Never touches category_id, display_name, notes, hidden.
+// rule_category_id is refreshed afterwards by rules.Apply.
 func (q *Queries) UpdateTransactionFromBank(ctx context.Context, arg UpdateTransactionFromBankParams) error {
 	_, err := q.db.ExecContext(ctx, updateTransactionFromBank,
 		arg.AccountID,
@@ -575,6 +587,7 @@ func (q *Queries) UpdateTransactionFromBank(ctx context.Context, arg UpdateTrans
 		arg.PlaidCategoryPrimary,
 		arg.PlaidCategoryDetailed,
 		arg.BankCategoryID,
+		arg.MatchKey,
 		arg.Now,
 		arg.ID,
 	)

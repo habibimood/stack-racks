@@ -19,13 +19,14 @@ type categoryJSON struct {
 	Name         string  `json:"name"`
 	Kind         string  `json:"kind"`
 	PlaidPrimary *string `json:"plaid_primary"`
+	Custom       bool    `json:"custom"`
 }
 
 func toCategoryJSON(c *transactions.Category) *categoryJSON {
 	if c == nil {
 		return nil
 	}
-	return &categoryJSON{ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary}
+	return &categoryJSON{ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary, Custom: c.Custom}
 }
 
 type transactionJSON struct {
@@ -40,7 +41,9 @@ type transactionJSON struct {
 	MerchantLogoURL       *string       `json:"merchant_logo_url"`
 	DisplayName           *string       `json:"display_name"`
 	Category              *categoryJSON `json:"category"`
+	CategorySource        *string       `json:"category_source"`
 	CategoryOverridden    bool          `json:"category_overridden"`
+	RuleID                *int64        `json:"rule_id"`
 	BankCategory          *categoryJSON `json:"bank_category"`
 	PlaidCategoryDetailed *string       `json:"plaid_category_detailed"`
 	Notes                 *string       `json:"notes"`
@@ -56,7 +59,13 @@ type transactionJSON struct {
 }
 
 func toTransactionJSON(t transactions.Transaction) transactionJSON {
+	var source *string
+	if t.CategorySource != "" {
+		source = &t.CategorySource
+	}
 	return transactionJSON{
+		CategorySource:        source,
+		RuleID:                t.RuleID,
 		ID:                    t.ID,
 		AccountID:             t.AccountID,
 		Date:                  t.Date,
@@ -213,6 +222,9 @@ func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.Update
 	if len(raw) == 0 {
 		return in, "request body must contain at least one of category_id, display_name, notes, hidden"
 	}
+	if _, ok := raw["create_rule"]; ok && len(raw) == 1 {
+		return in, "create_rule requires a category_id"
+	}
 	keys := make([]string, 0, len(raw))
 	for k := range raw {
 		keys = append(keys, k)
@@ -228,7 +240,7 @@ func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.Update
 			if !isNull {
 				var id int64
 				if json.Unmarshal(v, &id) != nil || id < 1 {
-					return in, "category_id must be a category id or null (null reverts to the bank's category)"
+					return in, "category_id must be a category id or null (null reverts to the rule's or bank's category)"
 				}
 				in.CategoryID = &id
 			}
@@ -248,8 +260,12 @@ func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.Update
 				return in, "hidden must be a boolean"
 			}
 			in.Hidden = &b
+		case "create_rule":
+			if isNull || json.Unmarshal(v, &in.CreateRule) != nil {
+				return in, "create_rule must be a boolean"
+			}
 		default:
-			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, and hidden are editable"
+			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, and hidden are editable (plus create_rule)"
 		}
 	}
 	return in, ""

@@ -14,6 +14,7 @@ import (
 	"fmt"
 
 	"personalfinance/backend/internal/db"
+	"personalfinance/backend/internal/rules"
 	"personalfinance/backend/internal/transfers"
 )
 
@@ -49,8 +50,8 @@ type Result struct {
 
 // Apply writes a batch from one source inside the caller's transaction (q must
 // be bound to it). Upserts are applied before removals so a posted transaction
-// can inherit edits from the pending one it replaces. Transfer pairs are
-// re-checked afterwards (see package transfers).
+// can inherit edits from the pending one it replaces. Merchant rules and
+// transfer pairs are re-checked afterwards (see packages rules and transfers).
 func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn, removedIDs []string) (Result, error) {
 	var res Result
 	cats, err := loadCategoryMap(ctx, q)
@@ -63,6 +64,7 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 			return res, errors.New("ingest: transaction without external id")
 		}
 		bankCat := cats.bankCategory(t.PlaidCategoryPrimary, t.PlaidCategoryDetailed)
+		matchKey := sql.NullString{String: rules.MatchKey(t.MerchantName, t.Description), Valid: true}
 
 		existing, err := q.GetTransactionByExternalID(ctx, db.GetTransactionByExternalIDParams{Source: source, ExternalID: t.ExternalID})
 		switch {
@@ -82,6 +84,7 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 				PlaidCategoryPrimary:  nullStr(t.PlaidCategoryPrimary),
 				PlaidCategoryDetailed: nullStr(t.PlaidCategoryDetailed),
 				BankCategoryID:        bankCat,
+				MatchKey:              matchKey,
 				Now:                   now,
 			}
 			// A posted transaction replacing a pending one keeps the user's edits.
@@ -117,6 +120,7 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 				PlaidCategoryPrimary:  nullStr(t.PlaidCategoryPrimary),
 				PlaidCategoryDetailed: nullStr(t.PlaidCategoryDetailed),
 				BankCategoryID:        bankCat,
+				MatchKey:              matchKey,
 				Now:                   now,
 				ID:                    existing.ID,
 			}); err != nil {
@@ -135,6 +139,10 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 		res.Removed += int(n)
 	}
 
+	// Merchant rules first: they can put a transaction in a transfer category.
+	if err := rules.Apply(ctx, q, now); err != nil {
+		return res, err
+	}
 	if err := transfers.Reconcile(ctx, q, now); err != nil {
 		return res, err
 	}

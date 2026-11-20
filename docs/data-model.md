@@ -129,8 +129,9 @@ calls `/link/token/get` when asked to complete the session.
 ### `categories` (migration 4)
 
 Seeded with the 18 Plaid personal finance category (PFC v2) **primaries** (e.g. `FOOD_AND_DRINK`
-→ "Food & Drink"). Only primaries are selectable; Plaid's detailed categories are stored on each
-transaction for information and for transfer detection (2c).
+→ "Food & Drink"). Plaid's detailed categories are not selectable; they are stored on each
+transaction for information and for transfer detection (2c). The owner can add **custom
+categories** (migration 7).
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -169,7 +170,8 @@ Rules:
 
 - **Read-only from the bank.** Only the four user-edit columns can be changed through the API, and
   bank re-syncs never overwrite them. No split transactions.
-- **Effective category** = `category_id` if set, else `bank_category_id`.
+- **Effective category** = `category_id` (manual) if set, else `rule_category_id` (merchant
+  rule, migration 7), else `bank_category_id`.
 - **Pending → posted.** When a posted transaction arrives with `pending_external_id`, it inherits
   the pending transaction's user edits.
 - **Removed transactions are kept**, flagged with `removed_at`, and excluded from lists and
@@ -211,6 +213,42 @@ a side to a non-transfer category unpairs it.
 
 Credit-card spending is counted at purchase time, by category. The card payment is never spending
 (it would count the same dollars twice).
+
+### Custom categories and merchant rules (migration 7)
+
+Columns and table added:
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `categories` | `custom` | INTEGER | 0/1. Owner-created. Built-in categories (`custom = 0`) cannot be renamed or deleted |
+| `transactions` | `match_key` | TEXT | Merchant key for rules, computed by `internal/rules`. `''` = nothing to match on; NULL = not yet computed (backfilled on the next rules run) |
+| `transactions` | `rule_category_id` | INTEGER | Category from the matching rule. Maintained by the server, never edited directly |
+
+`category_rules`: `id`, `match_key` (unique), `label` (merchant as shown to the owner),
+`category_id`, `created_at`, `updated_at`.
+
+**Custom categories** have a name (unique ignoring case, at most 50 characters) and a kind
+(`expense` by default). They can be renamed or change kind (transfer pairs are re-checked). A
+custom category can be deleted only when no visible transaction has it as a manual category and
+no rule points at it; the API says which ("Category has 3 transactions. Re-categorize them before
+deleting it."). Transactions the bank removed don't block deletion; their manual category is
+cleared.
+
+**Merchant rules** ("transactions from this merchant go in this category"):
+
+- Created from a transaction: `PATCH /transactions/{id}` with `category_id` and `create_rule: true`.
+  Creating a rule for a merchant that already has one re-points it. The transaction itself then
+  follows the rule (its manual category is cleared).
+- **Match key:** the bank's merchant name, lowercased with punctuation normalized (`m:starbucks`).
+  Without a merchant, the bank description with labelled reference values (`ID:…`, `CONF# …`) and
+  every word containing a digit removed (`d:zelle payment to jane roe conf`). Bank of America
+  checking transactions mostly use the description; card purchases usually have a merchant.
+- Rules apply to **past and future** transactions: after every ingestion batch and every rule
+  change, `rule_category_id` is recomputed for all transactions, then transfer pairs are re-checked
+  (a rule can move a transaction into or out of a transfer category).
+- **A manual category always wins** over a rule. Deleting a rule returns its transactions to the
+  bank's category.
+- Matching is exact on the key. No "contains" rules, amount or account conditions.
 
 ## Plaid sync
 

@@ -424,7 +424,7 @@ paths:
     get:
       tags: [transactions]
       operationId: listCategories
-      summary: List categories (Plaid personal finance category primaries)
+      summary: List categories (Plaid primaries, Credit Card Payment, and custom categories)
       responses:
         '200':
           description: All categories, sorted by name
@@ -434,6 +434,169 @@ paths:
                 $ref: '#/components/schemas/CategoryList'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [transactions]
+      operationId: createCategory
+      summary: Create a custom category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: A category with that name already exists (ignoring case).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/categories/{categoryId}:
+    parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    patch:
+      tags: [transactions]
+      operationId: updateCategory
+      summary: Rename a custom category or change its kind
+      description: Changing the kind re-checks transfer pairs. Built-in categories return 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Built-in category, or the new name is taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [transactions]
+      operationId: deleteCategory
+      summary: Delete a custom category
+      description: >-
+        Refused (409) while visible transactions are categorized into it by hand or rules
+        point at it; the message says which, e.g. "Category has 3 transactions. Re-categorize
+        them before deleting it." Transactions the bank removed don't block deletion; their
+        manual category is cleared. Built-in categories return 409.
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Built-in category, or still in use by transactions or rules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/rules:
+    get:
+      tags: [transactions]
+      operationId: listRules
+      summary: List merchant rules
+      description: Rules are created with `create_rule` on PATCH /api/v1/transactions/{transactionId}.
+      responses:
+        '200':
+          description: All rules, sorted by label
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/rules/{ruleId}:
+    parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    patch:
+      tags: [transactions]
+      operationId: updateRule
+      summary: Point a rule at another category
+      description: Every matching transaction without a manual category follows.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [transactions]
+      operationId: deleteRule
+      summary: Delete a rule
+      description: Its transactions go back to the bank's category; manual categories are untouched.
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -833,20 +996,89 @@ components:
 
     Category:
       type: object
-      required: [id, name, kind, plaid_primary]
+      required: [id, name, kind, plaid_primary, custom]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
         kind:
-          type: string
-          enum: [expense, income, transfer]
-          description: >-
-            How transactions in this category count. `expense` is spending (refunds offset it);
-            loan payments are expenses. `transfer` covers Transfer In/Out, Loan Disbursements,
-            and Credit Card Payment.
+          $ref: '#/components/schemas/CategoryKind'
         plaid_primary:
           type: [string, 'null']
-          description: Plaid PFC v2 primary, e.g. FOOD_AND_DRINK. Null for Credit Card Payment.
+          description: Plaid PFC v2 primary, e.g. FOOD_AND_DRINK. Null for Credit Card Payment and custom categories.
+        custom:
+          type: boolean
+          description: >-
+            Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment)
+            cannot be renamed or deleted.
+
+    CategoryKind:
+      type: string
+      enum: [expense, income, transfer]
+      description: >-
+        How transactions in this category count. `expense` is spending (refunds offset it);
+        loan payments are expenses. `transfer` covers Transfer In/Out, Loan Disbursements,
+        and Credit Card Payment.
+
+    CategoryCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          description: Trimmed; must be unique ignoring case.
+        kind:
+          $ref: '#/components/schemas/CategoryKind'
+          default: expense
+
+    CategoryUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 50}
+        kind:
+          $ref: '#/components/schemas/CategoryKind'
+
+    Rule:
+      type: object
+      required: [id, label, category, transaction_count, created_at, updated_at]
+      description: >-
+        A merchant rule: every transaction from this merchant, past and future, gets the
+        rule's category unless it has a manual category. Created from a transaction with
+        `create_rule`.
+      properties:
+        id: {type: integer, format: int64}
+        label:
+          type: string
+          description: The merchant, or the bank description when the bank gives no merchant.
+          examples: [Starbucks]
+        category:
+          $ref: '#/components/schemas/Category'
+        transaction_count:
+          type: integer
+          format: int64
+          description: Visible transactions from this merchant (including ones with a manual category).
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    RuleList:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rule'
+
+    RuleUpdate:
+      type: object
+      additionalProperties: false
+      required: [category_id]
+      properties:
+        category_id: {type: integer, format: int64}
 
     CategoryList:
       type: object
@@ -859,7 +1091,7 @@ components:
 
     Transaction:
       type: object
-      required: [id, account_id, date, amount_cents, name, description, category, category_overridden, hidden, pending, flow, transfer_match_id, removed, source, created_at, updated_at]
+      required: [id, account_id, date, amount_cents, name, description, category, category_source, category_overridden, rule_id, hidden, pending, flow, transfer_match_id, removed, source, created_at, updated_at]
       properties:
         id: {type: integer, format: int64}
         account_id: {type: integer, format: int64}
@@ -884,13 +1116,23 @@ components:
           type: [string, 'null']
           description: The user's override for name.
         category:
-          description: Effective category (the user's choice, else the bank's).
+          description: Effective category (the user's manual choice, else the merchant rule's, else the bank's).
           oneOf:
             - $ref: '#/components/schemas/Category'
             - type: 'null'
+        category_source:
+          type: [string, 'null']
+          enum: [manual, rule, bank, null]
+          description: Where the effective category comes from. Null only when there is no category.
         category_overridden:
           type: boolean
-          description: True when the user chose the category.
+          description: True when the user chose the category by hand (category_source is manual).
+        rule_id:
+          type: [integer, 'null']
+          format: int64
+          description: >-
+            The merchant rule matching this transaction, if any. A manual category still
+            overrides it.
         bank_category:
           oneOf:
             - $ref: '#/components/schemas/Category'
@@ -950,7 +1192,15 @@ components:
         category_id:
           type: [integer, 'null']
           format: int64
-          description: null reverts to the bank's category.
+          description: null reverts to the merchant rule's category, else the bank's.
+        create_rule:
+          type: boolean
+          description: >-
+            With a category_id: create a merchant rule (or re-point the existing one) so every
+            transaction from this merchant, past and future, gets this category unless it has a
+            manual category. This transaction then follows the rule instead of keeping a manual
+            category. Without a merchant name, the bank description is matched with reference
+            codes and numbers ignored. 400 without a category_id. Not stored.
         display_name:
           type: [string, 'null']
           maxLength: 100

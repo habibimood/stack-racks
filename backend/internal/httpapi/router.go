@@ -60,6 +60,12 @@ func NewRouter(d Deps) http.Handler {
 			r.Patch("/accounts/{accountId}", s.updateAccount)
 
 			r.Get("/categories", s.listCategories)
+			r.Post("/categories", s.createCategory)
+			r.Patch("/categories/{categoryId}", s.updateCategory)
+			r.Delete("/categories/{categoryId}", s.deleteCategory)
+			r.Get("/rules", s.listRules)
+			r.Patch("/rules/{ruleId}", s.updateRule)
+			r.Delete("/rules/{ruleId}", s.deleteRule)
 			r.Get("/transactions", s.listTransactions)
 			r.Get("/transactions/{transactionId}", s.getTransaction)
 			r.Patch("/transactions/{transactionId}", s.updateTransaction)
