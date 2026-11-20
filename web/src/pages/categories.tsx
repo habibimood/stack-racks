@@ -14,7 +14,11 @@ type Category = Schemas['Category']
 const groups: { kind: Schemas['CategoryKind']; title: string; description: string }[] = [
   { kind: 'expense', title: 'Expenses', description: 'Count as spending in reports and budgets.' },
   { kind: 'income', title: 'Income', description: 'Count as income.' },
-  { kind: 'transfer', title: 'Transfers', description: 'Moves between accounts; never spending or income.' },
+  {
+    kind: 'transfer',
+    title: 'Transfers',
+    description: 'Moves between your linked accounts don\'t count. Payments to unlinked cards and money sent to people count as spending.',
+  },
 ]
 
 export function CategoriesPage() {

@@ -1,5 +1,7 @@
-// Package transfers keeps money moving between the owner's own accounts out
-// of spending and income (CLAUDE.md rule 7).
+// Package transfers keeps money moving between the owner's own linked
+// accounts out of spending and income (CLAUDE.md rule 7). Money that leaves for
+// an account that is not linked (a card payment to an unlinked card, a Zelle
+// to a person) is spending, so spending matches what left the bank.
 //
 // Reconcile pairs the two sides of an internal transfer (checking -$500 and
 // credit card +$500, a few days apart). Flow then decides how any single
@@ -180,12 +182,13 @@ const (
 	FlowSpending = "spending"
 	// FlowIncome counts as income.
 	FlowIncome = "income"
-	// FlowTransferInternal is money between the owner's own accounts
-	// (including credit-card payments). Not counted anywhere.
+	// FlowTransferInternal is money between the owner's own linked accounts
+	// (including paired credit-card payments). Not counted anywhere.
 	FlowTransferInternal = "transfer_internal"
-	// FlowTransferExternal is money sent to or received from other people
-	// (e.g. Zelle). Not spending or income, but shown in monthly statements
-	// and counted in net cash flow.
+	// FlowTransferExternal is money received from other people or unlinked
+	// accounts (e.g. an incoming Zelle). Not income, but counted in net cash
+	// flow. Money sent out the same way is spending (owner decision,
+	// 2026-11-20), so this flow is only ever money in.
 	FlowTransferExternal = "transfer_external"
 	// FlowExcluded is hidden by the user or removed by the bank.
 	FlowExcluded = "excluded"
@@ -224,9 +227,18 @@ func Flow(in FlowInput) string {
 	}
 	switch in.CategoryKind {
 	case KindTransfer:
-		// Unpaired: the other side is in an account that is not linked. Money
-		// into a card or loan, or any card payment, is still the owner's own.
-		if liability || in.CategoryPlaidDetailed == creditCardPaymentDetailed {
+		// Unpaired: the other side is in an account that is not linked.
+		switch {
+		case liability:
+			// Money into or out of a card or loan is the owner's own; the
+			// card's purchases are the spending.
+			return FlowTransferInternal
+		case in.AmountCents < 0:
+			// Left for an unlinked card, a person, or another bank: spending,
+			// as the bank app shows it. Linking the other account pairs the
+			// two sides and turns this back into an internal transfer.
+			return FlowSpending
+		case in.CategoryPlaidDetailed == creditCardPaymentDetailed:
 			return FlowTransferInternal
 		}
 		return FlowTransferExternal

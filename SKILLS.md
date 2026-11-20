@@ -47,7 +47,7 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 ## Recipe: add a report
 
 1. Define the report in the OpenAPI spec (inputs: month and optional account filter).
-2. Compute it in SQL or Go on the server. Exclude transfers and credit-card payments from spending.
+2. Compute it in SQL or Go on the server. Exclude transfers and card payments between *linked* accounts from spending; unpaired money out (unlinked card, Zelle sent) is spending (see `internal/transfers`).
 3. Test with a small fixture that includes a transfer, a card payment, a refund, a hidden transaction, and a removed transaction. (Split transactions are not supported.)
 4. Clients render the response; no calculation in the UI.
 
