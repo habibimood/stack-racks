@@ -9,8 +9,8 @@ SELECT EXISTS (
 ) AS taken;
 
 -- name: InsertCustomCategory :one
-INSERT INTO categories (name, kind, custom, created_at)
-VALUES (sqlc.arg(name), sqlc.arg(kind), 1, sqlc.arg(now))
+INSERT INTO categories (name, kind, color, custom, created_at)
+VALUES (sqlc.arg(name), sqlc.arg(kind), sqlc.arg(color), 1, sqlc.arg(now))
 RETURNING id;
 
 -- name: UpdateCustomCategory :exec
@@ -83,3 +83,12 @@ WHERE category_id = sqlc.arg(category_id) AND removed_at IS NOT NULL;
 
 -- name: ListRuleIDsByMatchKey :many
 SELECT id, match_key FROM category_rules;
+
+-- name: SetCategoryColor :exec
+UPDATE categories SET color = sqlc.arg(color) WHERE id = sqlc.arg(id);
+
+-- name: ListCategoryColors :many
+SELECT color FROM categories;
+
+-- name: CountCustomCategories :one
+SELECT count(*) FROM categories WHERE custom = 1;

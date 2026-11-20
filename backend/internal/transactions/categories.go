@@ -41,7 +41,52 @@ func categoryFromRow(r db.Category) Category {
 		PlaidPrimary:  strPtr(r.PlaidPrimary),
 		PlaidDetailed: strPtr(r.PlaidDetailed),
 		Custom:        r.Custom == 1,
+		Color:         r.Color,
 	}
+}
+
+// customPalette colors new custom categories, first unused color first. The
+// built-in categories use other colors (migration 00009, which also uses this
+// palette for custom categories that existed before colors).
+var customPalette = []string{
+	"#f43f5e", "#0369a1", "#15803d", "#b45309", "#7e22ce",
+	"#0f766e", "#c2410c", "#4338ca", "#a16207", "#be185d",
+}
+
+// normalizeColor accepts #rrggbb in any case and returns it lowercased.
+func normalizeColor(c string) (string, error) {
+	c = strings.ToLower(strings.TrimSpace(c))
+	ok := len(c) == 7 && c[0] == '#'
+	for i := 1; ok && i < len(c); i++ {
+		ok = (c[i] >= '0' && c[i] <= '9') || (c[i] >= 'a' && c[i] <= 'f')
+	}
+	if !ok {
+		return "", &ValidationError{"color", "must be a hex color like #22c55e"}
+	}
+	return c, nil
+}
+
+// nextCustomColor is the first palette color no category uses, or, when all
+// are taken, the palette cycled by the number of custom categories.
+func nextCustomColor(ctx context.Context, q *db.Queries) (string, error) {
+	used, err := q.ListCategoryColors(ctx)
+	if err != nil {
+		return "", fmt.Errorf("list category colors: %w", err)
+	}
+	taken := make(map[string]bool, len(used))
+	for _, c := range used {
+		taken[c] = true
+	}
+	for _, c := range customPalette {
+		if !taken[c] {
+			return c, nil
+		}
+	}
+	n, err := q.CountCustomCategories(ctx)
+	if err != nil {
+		return "", fmt.Errorf("count custom categories: %w", err)
+	}
+	return customPalette[n%int64(len(customPalette))], nil
 }
 
 func checkCategoryExists(ctx context.Context, q *db.Queries, id int64) error {
@@ -56,8 +101,9 @@ func checkCategoryExists(ctx context.Context, q *db.Queries, id int64) error {
 // CategoryInput creates a category or changes one. On update, nil fields are
 // left unchanged.
 type CategoryInput struct {
-	Name *string
-	Kind *string
+	Name  *string
+	Kind  *string
+	Color *string
 }
 
 func validKind(k string) bool {
@@ -87,7 +133,8 @@ func validateCategory(ctx context.Context, q *db.Queries, name, kind string, exc
 	return name, nil
 }
 
-// CreateCategory adds a custom category. Kind defaults to expense.
+// CreateCategory adds a custom category. Kind defaults to expense; color
+// defaults to the next unused palette color.
 func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Category, error) {
 	name, kind := "", "expense"
 	if in.Name != nil {
@@ -100,8 +147,17 @@ func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Categor
 	if err != nil {
 		return Category{}, err
 	}
+	var color string
+	if in.Color != nil {
+		color, err = normalizeColor(*in.Color)
+	} else {
+		color, err = nextCustomColor(ctx, s.q)
+	}
+	if err != nil {
+		return Category{}, err
+	}
 	id, err := s.q.InsertCustomCategory(ctx, db.InsertCustomCategoryParams{
-		Name: name, Kind: kind, Now: database.FormatTimestamp(s.now()),
+		Name: name, Kind: kind, Color: color, Now: database.FormatTimestamp(s.now()),
 	})
 	if err != nil {
 		return Category{}, fmt.Errorf("insert category: %w", err)
@@ -109,7 +165,8 @@ func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Categor
 	return s.category(ctx, s.q, id)
 }
 
-// UpdateCategory renames a custom category or changes its kind. Changing the
+// UpdateCategory changes a category's color, or renames a custom category or
+// changes its kind. Built-in categories can only change color. Changing the
 // kind changes how its transactions count in reports, so transfer pairs are
 // re-checked.
 func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput) (Category, error) {
@@ -120,26 +177,42 @@ func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput
 	defer tx.Rollback()
 	q := s.q.WithTx(tx)
 
-	cur, err := s.customCategory(ctx, q, id)
+	var cur Category
+	if in.Name != nil || in.Kind != nil {
+		cur, err = s.customCategory(ctx, q, id)
+	} else {
+		cur, err = s.category(ctx, q, id)
+	}
 	if err != nil {
 		return Category{}, err
 	}
-	name, kind := cur.Name, cur.Kind
-	if in.Name != nil {
-		name = *in.Name
-	}
-	if in.Kind != nil {
-		kind = *in.Kind
-	}
-	if name, err = validateCategory(ctx, q, name, kind, id); err != nil {
-		return Category{}, err
-	}
-	if err := q.UpdateCustomCategory(ctx, db.UpdateCustomCategoryParams{Name: name, Kind: kind, ID: id}); err != nil {
-		return Category{}, fmt.Errorf("update category: %w", err)
-	}
-	if kind != cur.Kind {
-		if err := transfers.Reconcile(ctx, q, database.FormatTimestamp(s.now())); err != nil {
+	if in.Color != nil {
+		color, err := normalizeColor(*in.Color)
+		if err != nil {
 			return Category{}, err
+		}
+		if err := q.SetCategoryColor(ctx, db.SetCategoryColorParams{Color: color, ID: id}); err != nil {
+			return Category{}, fmt.Errorf("set category color: %w", err)
+		}
+	}
+	if in.Name != nil || in.Kind != nil {
+		name, kind := cur.Name, cur.Kind
+		if in.Name != nil {
+			name = *in.Name
+		}
+		if in.Kind != nil {
+			kind = *in.Kind
+		}
+		if name, err = validateCategory(ctx, q, name, kind, id); err != nil {
+			return Category{}, err
+		}
+		if err := q.UpdateCustomCategory(ctx, db.UpdateCustomCategoryParams{Name: name, Kind: kind, ID: id}); err != nil {
+			return Category{}, fmt.Errorf("update category: %w", err)
+		}
+		if kind != cur.Kind {
+			if err := transfers.Reconcile(ctx, q, database.FormatTimestamp(s.now())); err != nil {
+				return Category{}, err
+			}
 		}
 	}
 	out, err := s.category(ctx, q, id)
@@ -226,7 +299,7 @@ func (s *Service) customCategory(ctx context.Context, q *db.Queries, id int64) (
 		return Category{}, err
 	}
 	if !c.Custom {
-		return Category{}, &ConflictError{"Built-in categories can't be renamed or deleted."}
+		return Category{}, &ConflictError{"Built-in categories can't be renamed, deleted, or change kind. You can change their color."}
 	}
 	return c, nil
 }

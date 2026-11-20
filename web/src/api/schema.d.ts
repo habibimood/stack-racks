@@ -316,8 +316,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a custom category or change its kind
-         * @description Changing the kind re-checks transfer pairs. Built-in categories return 409.
+         * Change a category's color, or rename a custom category or change its kind
+         * @description Changing the kind re-checks transfer pairs. Built-in categories accept only `color` (409 otherwise).
          */
         patch: operations["updateCategory"];
         trace?: never;
@@ -366,6 +366,24 @@ export interface paths {
          * @description Every matching transaction without a manual category follows.
          */
         patch: operations["updateRule"];
+        trace?: never;
+    };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** App-wide settings shared by the web and Android apps */
+        get: operations["getSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change settings */
+        patch: operations["updateSettings"];
         trace?: never;
     };
     "/api/v1/transactions": {
@@ -673,8 +691,10 @@ export interface components {
             kind: components["schemas"]["CategoryKind"];
             /** @description Plaid PFC v2 primary, e.g. FOOD_AND_DRINK. Null for Credit Card Payment and custom categories. */
             plaid_primary: string | null;
-            /** @description Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment) cannot be renamed or deleted. */
+            /** @description Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment) cannot be renamed, deleted, or change kind; their color can change. */
             custom: boolean;
+            /** @description Chart color, lowercase */
+            color: components["schemas"]["CategoryColor"];
         };
         /**
          * @description How transactions in this category count. `expense` is spending (refunds offset it); loan payments are expenses. `transfer` covers Transfer In/Out, Loan Disbursements, and Credit Card Payment.
@@ -686,10 +706,14 @@ export interface components {
             name: string;
             /** @default expense */
             kind: components["schemas"]["CategoryKind"];
+            /** @description Defaults to the next unused color of the custom palette. */
+            color?: components["schemas"]["CategoryColor"];
         };
+        /** @description Built-in categories accept only `color`. */
         CategoryUpdate: {
             name?: string;
             kind?: components["schemas"]["CategoryKind"];
+            color?: components["schemas"]["CategoryColor"];
         };
         /** @description A merchant rule: every transaction from this merchant, past and future, gets the rule's category unless it has a manual category. Created from a transaction with `create_rule`. */
         Rule: {
@@ -718,6 +742,24 @@ export interface components {
             /** Format: int64 */
             category_id: number;
         };
+        Settings: {
+            report_view: components["schemas"]["ReportView"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SettingsUpdate: {
+            report_view: components["schemas"]["ReportView"];
+        };
+        /**
+         * @description The monthly report's default chart. Clients may switch views; this is where they start.
+         * @enum {string}
+         */
+        ReportView: "pie" | "treemap";
+        /**
+         * @description Hex color. Stored and returned lowercase.
+         * @example #f59e0b
+         */
+        CategoryColor: string;
         CategoryList: {
             categories: components["schemas"]["Category"][];
         };
@@ -1550,7 +1592,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
-            /** @description Built-in category, or the new name is taken. */
+            /** @description Renaming or re-kinding a built-in category, or the new name is taken. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1634,6 +1676,55 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
     };

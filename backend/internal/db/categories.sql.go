@@ -77,6 +77,17 @@ func (q *Queries) CountCategoryRules(ctx context.Context, categoryID int64) (int
 	return count, err
 }
 
+const countCustomCategories = `-- name: CountCustomCategories :one
+SELECT count(*) FROM categories WHERE custom = 1
+`
+
+func (q *Queries) CountCustomCategories(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCustomCategories)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countManualCategoryTransactions = `-- name: CountManualCategoryTransactions :one
 SELECT count(*) FROM transactions WHERE category_id = ?1 AND removed_at IS NULL
 `
@@ -109,7 +120,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom FROM categories WHERE id = ?1
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color FROM categories WHERE id = ?1
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
@@ -123,6 +134,7 @@ func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
 		&i.Kind,
 		&i.PlaidDetailed,
 		&i.Custom,
+		&i.Color,
 	)
 	return i, err
 }
@@ -146,22 +158,55 @@ func (q *Queries) GetRule(ctx context.Context, id int64) (CategoryRule, error) {
 }
 
 const insertCustomCategory = `-- name: InsertCustomCategory :one
-INSERT INTO categories (name, kind, custom, created_at)
-VALUES (?1, ?2, 1, ?3)
+INSERT INTO categories (name, kind, color, custom, created_at)
+VALUES (?1, ?2, ?3, 1, ?4)
 RETURNING id
 `
 
 type InsertCustomCategoryParams struct {
-	Name string
-	Kind string
-	Now  string
+	Name  string
+	Kind  string
+	Color string
+	Now   string
 }
 
 func (q *Queries) InsertCustomCategory(ctx context.Context, arg InsertCustomCategoryParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, insertCustomCategory, arg.Name, arg.Kind, arg.Now)
+	row := q.db.QueryRowContext(ctx, insertCustomCategory,
+		arg.Name,
+		arg.Kind,
+		arg.Color,
+		arg.Now,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listCategoryColors = `-- name: ListCategoryColors :many
+SELECT color FROM categories
+`
+
+func (q *Queries) ListCategoryColors(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCategoryColors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var color string
+		if err := rows.Scan(&color); err != nil {
+			return nil, err
+		}
+		items = append(items, color)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRuleIDsByMatchKey = `-- name: ListRuleIDsByMatchKey :many
@@ -276,6 +321,20 @@ func (q *Queries) ListTransactionsMissingMatchKey(ctx context.Context) ([]ListTr
 		return nil, err
 	}
 	return items, nil
+}
+
+const setCategoryColor = `-- name: SetCategoryColor :exec
+UPDATE categories SET color = ?1 WHERE id = ?2
+`
+
+type SetCategoryColorParams struct {
+	Color string
+	ID    int64
+}
+
+func (q *Queries) SetCategoryColor(ctx context.Context, arg SetCategoryColorParams) error {
+	_, err := q.db.ExecContext(ctx, setCategoryColor, arg.Color, arg.ID)
+	return err
 }
 
 const setTransactionMatchKey = `-- name: SetTransactionMatchKey :exec

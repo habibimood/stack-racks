@@ -150,3 +150,54 @@ func TestTimestampRoundTripIsUTCAndSortable(t *testing.T) {
 		t.Fatalf("expected %q < %q lexicographically", earlier, s)
 	}
 }
+
+func TestCategoryColorMigrationOnExistingData(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, database.MemoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 8); err != nil {
+		t.Fatalf("migrate to 8: %v", err)
+	}
+	const ts = "2026-01-01T00:00:00Z"
+	if _, err := db.ExecContext(ctx, `INSERT INTO categories (name, kind, custom, created_at)
+		VALUES ('Coffee', 'expense', 1, ?), ('Kids', 'expense', 1, ?)`, ts, ts); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	want := map[string]string{
+		"Coffee": "#f43f5e", "Kids": "#0369a1", // custom palette in creation order
+		"Food & Drink": "#f59e0b", "Income": "#22c55e", "Credit Card Payment": "#71717a",
+	}
+	for name, color := range want {
+		var got string
+		if err := db.QueryRowContext(ctx, `SELECT color FROM categories WHERE name = ?`, name).Scan(&got); err != nil || got != color {
+			t.Errorf("%s: color %q (err %v), want %s", name, got, err, color)
+		}
+	}
+	var view string
+	if err := db.QueryRowContext(ctx, `SELECT report_view FROM settings`).Scan(&view); err != nil || view != "pie" {
+		t.Errorf("settings row: %q (err %v)", view, err)
+	}
+	// The schema rejects malformed colors and a second settings row.
+	for _, q := range []string{
+		`UPDATE categories SET color = '#FFFFFF' WHERE name = 'Kids'`,
+		`UPDATE categories SET color = 'red' WHERE name = 'Kids'`,
+		`INSERT INTO settings (id, updated_at) VALUES (2, '` + ts + `')`,
+		`UPDATE settings SET report_view = 'bar'`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err == nil {
+			t.Errorf("accepted: %s", q)
+		}
+	}
+}

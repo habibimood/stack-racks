@@ -30,6 +30,7 @@ import (
 	"personalfinance/backend/internal/plaid"
 	"personalfinance/backend/internal/reports"
 	"personalfinance/backend/internal/secretbox"
+	"personalfinance/backend/internal/settings"
 	"personalfinance/backend/internal/transactions"
 )
 
@@ -105,6 +106,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sq
 		Transactions: txnSvc,
 		Reports:      reportSvc,
 		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
+		Settings:     settings.NewService(conn),
 		BankSync:     bankSync,
 		Logger:       logger,
 	})
