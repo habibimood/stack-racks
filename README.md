@@ -6,11 +6,11 @@ Self-hosted on my own hardware and reachable only over Tailscale. Clients: a Rea
 
 ## Status
 
-Early planning and scaffolding. See [Roadmap](#roadmap) for the build order.
+Backend in progress: auth, accounts, and Plaid sync (including transfer handling and Hosted Link for real institutions) are done. CSV import is next. See [Roadmap](#roadmap) for the build order.
 
 ## Features (MVP)
 
-- Single-user login with 2FA
+- Single-user login (2FA planned for the hardening step)
 - Accounts (checking, savings, credit card) with balances
 - Bank sync through Plaid, with CSV import as a fallback
 - Unified, searchable transaction list across all accounts
@@ -31,7 +31,7 @@ Out of scope for the MVP: net worth, investments, goals, subscription detection,
 | API contract | OpenAPI, with generated TypeScript and Kotlin clients |
 | Web | React, Vite, TypeScript, TanStack Query, Recharts |
 | Android | Kotlin, Jetpack Compose, Hilt, `BiometricPrompt` |
-| Bank sync | Plaid (Trial plan, personal use) |
+| Bank sync | Plaid (pay-as-you-go plan, personal use) via Hosted Link, polled sync; CSV import as fallback |
 | Deploy | Docker Compose on personal hardware, behind Tailscale |
 
 ## Repository layout
@@ -61,25 +61,26 @@ Copy `.env.example` to `.env` and fill in values once it exists. Never commit `.
 ## Security
 
 - Hosted privately; reachable only over Tailscale
-- Passwords hashed with argon2id, TOTP for 2FA
+- Password hashed with argon2id; TOTP 2FA planned for the hardening step
 - Plaid access tokens encrypted at rest; keys kept in environment secrets
 - Encrypted, tested backups
 - Bank login credentials are never stored
 
 ## Roadmap
 
-1. Schema, auth, and accounts in Go, with the OpenAPI spec
-2. CSV import, transactions, categories, and rules (the shared ingestion pipeline)
-3. Plaid sync (Sandbox first, then real accounts)
+1. ~~Schema, auth, and accounts in Go, with the OpenAPI spec~~ (done)
+2. ~~Plaid sync: transactions, categories, transfer handling, Hosted Link for real institutions~~ (done)
+3. CSV import and categorization rules (through the same ingestion pipeline)
 4. Budgets and monthly report endpoints
 5. React web app
 6. Kotlin Android app (read-heavy to start)
-7. Biometrics, backups, and hardening
+7. Biometrics, 2FA, backups, and hardening
 
-## Known risks
+`CLAUDE.md` holds the detailed status checklist.
 
-- Plaid production OAuth redirects need an HTTPS URL and webhooks need a public endpoint. A Tailscale-only server has neither, so sync will use polling and the OAuth redirect needs a plan (HTTPS hostname or Tailscale Funnel). Verify against Plaid's docs before relying on it.
-- Confirm that Transactions is included in Plaid's Trial plan bundle.
+## Plaid on a private server
+
+The server is reachable only over Tailscale, so it has no public HTTPS URL for OAuth redirects or webhooks. Linking uses Plaid **Hosted Link** (Plaid hosts the bank login, including OAuth, and the server polls for the result), and transaction sync is polled every 24 hours plus on demand.
 
 ## License
 
