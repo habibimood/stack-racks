@@ -1,4 +1,38 @@
-import { formatCents } from './money'
+import { centsToInput, formatCents, formatDollarsCompact, parseDollars } from './money'
+
+describe('parseDollars', () => {
+  it.each([
+    ['500', 50000],
+    ['500.00', 50000],
+    ['$1,234.5', 123450],
+    ['0.07', 7],
+    ['.5', 50],
+    ['12.', 1200],
+    [' 0 ', 0],
+    ['0.1', 10],
+    // 0.1 + 0.2 style float traps never happen: integer math only.
+    ['19.99', 1999],
+  ])('parses %s as %i cents', (input, want) => {
+    expect(parseDollars(input)).toBe(want)
+  })
+
+  it.each(['', '$', '.', '-5', '1.234', 'abc', '1,23', '12a', '99999999999999'])('rejects %j', (input) => {
+    expect(parseDollars(input)).toBeNull()
+  })
+})
+
+describe('centsToInput and formatDollarsCompact', () => {
+  it('round-trips through parseDollars', () => {
+    for (const c of [0, 7, 1999, 50000, 123456]) expect(parseDollars(centsToInput(c))).toBe(c)
+    expect(centsToInput(50000)).toBe('500.00')
+  })
+
+  it('labels axes in compact whole dollars', () => {
+    expect(formatDollarsCompact(123456)).toBe('$1.2K')
+    expect(formatDollarsCompact(50000)).toBe('$500')
+    expect(formatDollarsCompact(0)).toBe('$0')
+  })
+})
 
 describe('formatCents', () => {
   it.each([
