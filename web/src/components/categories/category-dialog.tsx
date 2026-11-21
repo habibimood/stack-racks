@@ -1,0 +1,152 @@
+import { useId, useState } from 'react'
+
+import type { Schemas } from '@/api/client'
+import { useCreateCategory, useUpdateCategory } from '@/api/queries'
+import { ColorPicker } from '@/components/color-picker'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { NativeSelect } from '@/components/ui/native-select'
+
+type Category = Schemas['Category']
+type Kind = Schemas['CategoryKind']
+
+const KINDS: { value: Kind; label: string; hint: string }[] = [
+  { value: 'expense', label: 'Expense', hint: 'Counts as spending and can have a budget.' },
+  { value: 'income', label: 'Income', hint: 'Counts as income.' },
+  { value: 'transfer', label: 'Transfer', hint: 'Moves between your linked accounts; not counted.' },
+]
+
+const NAME_MAX = 50
+
+/**
+ * Creates a custom category, or edits one (name, kind, color). Built-in
+ * categories only change color, which the list does in place.
+ */
+export function CategoryDialog({
+  open,
+  onOpenChange,
+  category,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The custom category to edit; omit to create one. */
+  category?: Category
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        {/* Remount per open so the fields start from the category each time. */}
+        {open && <CategoryForm category={category} onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CategoryForm({ category, onDone }: { category?: Category; onDone: () => void }) {
+  const id = useId()
+  const create = useCreateCategory()
+  const update = useUpdateCategory()
+  const mutation = category ? update : create
+
+  const [name, setName] = useState(category?.name ?? '')
+  const [kind, setKind] = useState<Kind>(category?.kind ?? 'expense')
+  // New categories get the server's next palette color unless one is picked.
+  const [color, setColor] = useState<string | null>(category?.color ?? null)
+
+  const trimmed = name.trim()
+  const save = () => {
+    if (!trimmed) return
+    if (category) {
+      const body: Schemas['CategoryUpdate'] = {}
+      if (trimmed !== category.name) body.name = trimmed
+      if (kind !== category.kind) body.kind = kind
+      if (color && color !== category.color) body.color = color
+      if (Object.keys(body).length === 0) return onDone()
+      update.mutate({ id: category.id, body }, { onSuccess: onDone })
+    } else {
+      create.mutate({ name: trimmed, kind, ...(color ? { color } : {}) }, { onSuccess: onDone })
+    }
+  }
+
+  return (
+    <form
+      className="space-y-4"
+      aria-label={category ? `Edit ${category.name}` : 'New category'}
+      onSubmit={(e) => {
+        e.preventDefault()
+        save()
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{category ? 'Edit category' : 'New category'}</DialogTitle>
+        <DialogDescription>
+          {category
+            ? 'Transactions and rules in this category follow the change.'
+            : 'Add your own category to sort transactions the way you think about them.'}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="space-y-1.5">
+        <Label htmlFor={`${id}-name`}>Name</Label>
+        <div className="flex items-center gap-2">
+          <ColorPicker
+            color={color ?? '#9ca3af'}
+            label={color ? 'Category color' : 'Category color (automatic)'}
+            disabled={mutation.isPending}
+            onChange={setColor}
+          />
+          <Input
+            id={`${id}-name`}
+            value={name}
+            maxLength={NAME_MAX}
+            autoFocus
+            placeholder="e.g. Coffee"
+            disabled={mutation.isPending}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor={`${id}-kind`}>Type</Label>
+        <NativeSelect
+          id={`${id}-kind`}
+          value={kind}
+          disabled={mutation.isPending}
+          onChange={(e) => setKind(e.target.value as Kind)}
+        >
+          {KINDS.map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
+        </NativeSelect>
+        <p className="text-muted-foreground text-xs">{KINDS.find((k) => k.value === kind)?.hint}</p>
+      </div>
+
+      {mutation.error && (
+        <p className="text-destructive text-sm" role="alert">
+          {mutation.error.message}
+        </p>
+      )}
+
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={mutation.isPending || !trimmed}>
+          {mutation.isPending ? 'Saving…' : category ? 'Save' : 'Create'}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
