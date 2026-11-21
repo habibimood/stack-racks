@@ -19,7 +19,8 @@ export const queryKeys = {
   settings: ['settings'] as const,
   rules: ['rules'] as const,
   transactions: ['transactions'] as const,
-  monthTransactions: (month: string) => ['transactions', 'month', month] as const,
+  monthTransactions: (month: string, accountId: number | null = null) =>
+    ['transactions', 'month', month, accountId ?? 'all'] as const,
 }
 
 export function useAccounts() {
@@ -64,17 +65,19 @@ export function useCategoryTransactions(
   })
 }
 
-/** Every transaction dated in month, newest first (all pages). */
-export function useMonthTransactions(month: string) {
+/** Every transaction dated in month, newest first (all pages), optionally on one account. */
+export function useMonthTransactions(month: string, accountId: number | null = null) {
   return useQuery({
-    queryKey: queryKeys.monthTransactions(month),
+    queryKey: queryKeys.monthTransactions(month, accountId),
     queryFn: async () => {
       const [from, to] = monthRange(month)
       const all: Schemas['Transaction'][] = []
       let cursor: string | undefined
       do {
         const page = await unwrap(
-          api.GET('/api/v1/transactions', { params: { query: { from, to, limit: 500, cursor } } }),
+          api.GET('/api/v1/transactions', {
+            params: { query: { from, to, limit: 500, cursor, account_id: accountId ?? undefined } },
+          }),
         )
         all.push(...page.transactions)
         cursor = page.next_cursor ?? undefined

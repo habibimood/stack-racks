@@ -32,6 +32,8 @@ export function TransactionsPage() {
   const category = parseCategoryFilter(params.get('category'))
   const sortParam = params.get('sort')
   const sort: TransactionSort = isTransactionSort(sortParam) ? sortParam : 'newest'
+  const accountParam = Number(params.get('account'))
+  const accountId = Number.isInteger(accountParam) && accountParam > 0 ? accountParam : null
   const [query, setQuery] = useState('')
 
   const setParam = (key: string, value: string | null) =>
@@ -44,7 +46,8 @@ export function TransactionsPage() {
       { replace: true },
     )
 
-  const transactions = useMonthTransactions(month)
+  // The account filter runs on the server, so totals below are per account.
+  const transactions = useMonthTransactions(month, accountId)
   const categories = useCategories()
   const accounts = useAccounts()
   const accountNames = useMemo(
@@ -60,8 +63,16 @@ export function TransactionsPage() {
   const filtered = category !== null || query.trim() !== ''
   const clearFilters = () => {
     setQuery('')
-    setParam('category', null)
+    setParams(
+      (p) => {
+        p.delete('category')
+        p.delete('account')
+        return p
+      },
+      { replace: true },
+    )
   }
+  const accountName = accountId === null ? null : (accountNames.get(accountId) ?? 'this account')
 
   return (
     <div className="space-y-4">
@@ -79,7 +90,20 @@ export function TransactionsPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MonthPicker month={month} onChange={(m) => setParam('month', m)} />
-        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto">
+        <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:flex sm:w-auto">
+          <NativeSelect
+            aria-label="Account"
+            className="sm:w-52"
+            value={accountId === null ? '' : String(accountId)}
+            onChange={(e) => setParam('account', e.target.value || null)}
+          >
+            <option value="">All accounts</option>
+            {accounts.data?.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.institution ? `${accountNames.get(a.id)} · ${a.institution}` : accountNames.get(a.id)}
+              </option>
+            ))}
+          </NativeSelect>
           <NativeSelect
             aria-label="Category"
             className="sm:w-52"
@@ -121,8 +145,20 @@ export function TransactionsPage() {
       ) : transactions.error ? (
         <ErrorState error={transactions.error} onRetry={() => transactions.refetch()} />
       ) : transactions.data.length === 0 ? (
-        <EmptyState icon={ReceiptText} title={`No transactions in ${formatMonth(month)}`}>
-          Transactions show up here once your bank sync brings them in.
+        <EmptyState
+          icon={ReceiptText}
+          title={`No transactions in ${formatMonth(month)}`}
+          action={
+            accountName !== null && (
+              <Button variant="outline" size="sm" onClick={() => setParam('account', null)}>
+                Show all accounts
+              </Button>
+            )
+          }
+        >
+          {accountName === null
+            ? 'Transactions show up here once your bank sync brings them in.'
+            : `Nothing on ${accountName} this month.`}
         </EmptyState>
       ) : (
         <>
@@ -140,7 +176,7 @@ export function TransactionsPage() {
           </div>
           {shown.length === 0 ? (
             <EmptyState icon={SearchX} title="No matching transactions">
-              {describeFilter(category, query, categories.data)}
+              {describeFilter(category, query, categories.data, accountName)}
             </EmptyState>
           ) : (
             <Card className="py-2">
@@ -159,10 +195,16 @@ export function TransactionsPage() {
   )
 }
 
-function describeFilter(category: CategoryFilter, query: string, categories?: Schemas['Category'][]): string {
+function describeFilter(
+  category: CategoryFilter,
+  query: string,
+  categories: Schemas['Category'][] | undefined,
+  accountName: string | null,
+): string {
   const parts: string[] = []
   if (query.trim()) parts.push(`matching “${query.trim()}”`)
   if (category === 'none') parts.push('without a category')
   else if (category !== null) parts.push(`in ${categories?.find((c) => c.id === category)?.name ?? 'this category'}`)
+  if (accountName !== null) parts.push(`on ${accountName}`)
   return `Nothing ${parts.join(' ')} this month.`
 }
