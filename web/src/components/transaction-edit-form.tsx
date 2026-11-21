@@ -46,7 +46,7 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
 
   return (
     <form
-      className="bg-muted/50 mt-2 space-y-3 rounded-lg border p-3"
+      className="space-y-4"
       aria-label={`Edit ${t.display_name ?? t.merchant_name ?? t.name}`}
       onSubmit={(e) => {
         e.preventDefault()

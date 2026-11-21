@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { TransactionEditForm } from '@/components/transaction-edit-form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatCents } from '@/lib/money'
 import { formatDay } from '@/lib/month'
 import { UNCATEGORIZED_COLOR } from '@/lib/report-chart'
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * One transaction: name, amount, date, account, and an edit button that opens
- * the edit form in place. `details` adds the bank fields (the report popup);
+ * the edit form in a popup. `details` adds the bank fields (the report popup);
  * `showCategory` adds the category chip (the transactions list).
  */
 export function TransactionRow({
@@ -53,17 +54,16 @@ export function TransactionRow({
             <p className={cn('text-sm font-medium tabular-nums', credit && 'text-positive')}>
               {formatCents(t.amount_cents, { plusSign: true })}
             </p>
-            {!editing && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground -my-1 size-7"
-                aria-label={`Edit ${title}`}
-                onClick={() => setEditing(true)}
-              >
-                <Pencil className="size-3.5" />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground -my-1 size-7"
+              aria-label={`Edit ${title}`}
+              aria-haspopup="dialog"
+              onClick={() => setEditing(true)}
+            >
+              <Pencil className="size-3.5" />
+            </Button>
           </div>
         </div>
         <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
@@ -92,8 +92,20 @@ export function TransactionRow({
             ))}
           </dl>
         )}
-        {editing && <TransactionEditForm t={t} onDone={() => setEditing(false)} />}
       </div>
+      <Dialog open={editing} onOpenChange={setEditing}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit transaction</DialogTitle>
+            <DialogDescription className="flex flex-wrap gap-x-1.5">
+              <span className="text-foreground truncate font-medium">{title}</span>
+              <span>· {formatCents(t.amount_cents, { plusSign: true })}</span>
+              <span>· {formatDay(t.date)}</span>
+            </DialogDescription>
+          </DialogHeader>
+          <TransactionEditForm t={t} onDone={() => setEditing(false)} />
+        </DialogContent>
+      </Dialog>
     </li>
   )
 }

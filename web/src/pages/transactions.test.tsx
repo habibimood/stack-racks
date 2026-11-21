@@ -119,9 +119,13 @@ describe('transactions page', () => {
     renderAt('/transactions?month=2026-11')
     await screen.findByRole('list', { name: 'Transactions' })
     await userEvent.click(screen.getByRole('button', { name: 'Edit Chipotle' }))
-    const form = screen.getByRole('form', { name: 'Edit Chipotle' })
+    const form = await screen.findByRole('form', { name: 'Edit Chipotle' })
+    expect(within(screen.getByRole('dialog')).getByText('· -$23.45')).toBeInTheDocument()
     await waitFor(() => expect(within(form).getByLabelText('Category')).toHaveValue('8'))
     expect(within(form).getByLabelText('Notes')).toHaveValue('team lunch')
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('says so when a month is empty', async () => {
