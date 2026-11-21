@@ -1,7 +1,8 @@
 import { Landmark } from 'lucide-react'
 
 import type { Schemas } from '@/api/client'
-import { useAccounts } from '@/api/queries'
+import { useAccounts, useUpdateAccount } from '@/api/queries'
+import { ColorPicker } from '@/components/color-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -27,6 +28,7 @@ function balance(a: Schemas['Account']): string {
 
 export function AccountsPage() {
   const { data, isPending, error, refetch } = useAccounts()
+  const save = useUpdateAccount()
 
   if (isPending) return <LoadingState />
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
@@ -54,7 +56,15 @@ export function AccountsPage() {
             {data.map((a) => (
               <TableRow key={a.id}>
                 <TableCell className="pl-4 font-medium">
-                  {a.name}
+                  <span className="inline-flex items-center gap-3 align-middle">
+                    <ColorPicker
+                      color={a.color}
+                      label={`Color for ${a.name}`}
+                      disabled={save.isPending}
+                      onChange={(color) => save.mutate({ id: a.id, body: { color } })}
+                    />
+                    {a.name}
+                  </span>
                   {a.mask && <span className="text-muted-foreground ml-2 text-xs">••{a.mask}</span>}
                 </TableCell>
                 <TableCell>

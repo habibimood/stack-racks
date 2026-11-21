@@ -1,9 +1,13 @@
 import { ChartPie, LayoutGrid } from 'lucide-react'
+import { useState } from 'react'
 
 import { ApiError, type Schemas } from '@/api/client'
 import { useSettings, useUpdateSettings } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/states'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 export function SettingsPage() {
@@ -51,9 +55,68 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Budget alerts</CardTitle>
+          <CardDescription>
+            A budget gets an amber flag once you've spent this share of it, in every category. It turns red at 100%.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {settings.isPending ? (
+            <LoadingState rows={1} />
+          ) : settings.error ? (
+            <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
+          ) : (
+            <AlertPercentForm key={settings.data.budget_alert_percent} current={settings.data.budget_alert_percent} />
+          )}
+        </CardContent>
+      </Card>
       <p className="text-muted-foreground text-sm">
         Linking banks, running a sync, and managing your session are coming soon.
       </p>
     </div>
+  )
+}
+
+function AlertPercentForm({ current }: { current: number }) {
+  const save = useUpdateSettings()
+  const [value, setValue] = useState(String(current))
+  const n = Number(value)
+  const valid = /^\d{1,2}$/.test(value) && n >= 1 && n <= 99
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid && n !== current) save.mutate({ budget_alert_percent: n })
+      }}
+    >
+      <Label htmlFor="alert-percent">Flag a budget at</Label>
+      <div className="flex items-center gap-2">
+        <div className="relative w-24">
+          <Input
+            id="alert-percent"
+            inputMode="numeric"
+            value={value}
+            onChange={(e) => setValue(e.target.value.trim())}
+            aria-invalid={!valid}
+            className="pr-7 tabular-nums"
+          />
+          <span className="text-muted-foreground pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm">
+            %
+          </span>
+        </div>
+        <Button type="submit" variant="outline" disabled={!valid || n === current || save.isPending}>
+          Save
+        </Button>
+      </div>
+      {!valid && <p className="text-destructive text-sm">Enter a whole number from 1 to 99.</p>}
+      {save.error && (
+        <p className="text-destructive text-sm">
+          {save.error instanceof ApiError ? save.error.message : "Couldn't save."}
+        </p>
+      )}
+    </form>
   )
 }
