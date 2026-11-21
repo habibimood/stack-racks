@@ -10,8 +10,8 @@ import { TransactionRow } from '@/components/transactions/transaction-row'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
-import { groupByKind, KIND_LABELS } from '@/lib/categories'
+import { CategoryItems } from '@/components/category-items'
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { currentMonth, formatMonth, isMonth } from '@/lib/month'
 import {
   isTransactionSort,
@@ -91,52 +91,50 @@ export function TransactionsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MonthPicker month={month} onChange={(m) => setParam('month', m)} />
         <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:flex sm:w-auto">
-          <NativeSelect
-            aria-label="Account"
-            className="sm:w-52"
-            value={accountId === null ? '' : String(accountId)}
-            onChange={(e) => setParam('account', e.target.value || null)}
+          {/* Radix Select has no empty value, so "all" stands for no filter. */}
+          <Select
+            value={accountId === null ? 'all' : String(accountId)}
+            onValueChange={(v) => setParam('account', v === 'all' ? null : v)}
           >
-            <option value="">All accounts</option>
-            {accounts.data?.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.institution ? `${accountNames.get(a.id)} · ${a.institution}` : accountNames.get(a.id)}
-              </option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="Category"
-            className="sm:w-52"
-            value={category === null ? '' : String(category)}
-            onChange={(e) => setParam('category', e.target.value || null)}
-          >
-            <option value="">All categories</option>
-            <option value="none">Uncategorized</option>
-            {groupByKind(categories.data ?? []).map(([kind, list]) => (
-              <optgroup key={kind} label={KIND_LABELS[kind]}>
-                {list.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </NativeSelect>
-          <div className="relative sm:w-52">
-            <ArrowDownUp className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
-            <NativeSelect
-              aria-label="Sort"
-              className="pl-8"
-              value={sort}
-              onChange={(e) => setParam('sort', e.target.value === 'newest' ? null : e.target.value)}
-            >
-              {SORT_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
+            <SelectTrigger aria-label="Account" className="w-full min-w-0 sm:w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All accounts</SelectItem>
+              {accounts.data?.map((a) => (
+                <SelectItem key={a.id} value={String(a.id)}>
+                  {a.institution ? `${accountNames.get(a.id)} · ${a.institution}` : accountNames.get(a.id)}
+                </SelectItem>
               ))}
-            </NativeSelect>
-          </div>
+            </SelectContent>
+          </Select>
+          <Select
+            value={category === null ? 'all' : String(category)}
+            onValueChange={(v) => setParam('category', v === 'all' ? null : v)}
+          >
+            <SelectTrigger aria-label="Category" className="w-full min-w-0 sm:w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All categories</SelectItem>
+              <SelectItem value="none">Uncategorized</SelectItem>
+              <SelectSeparator />
+              <CategoryItems categories={categories.data ?? []} />
+            </SelectContent>
+          </Select>
+          <Select value={sort} onValueChange={(v) => setParam('sort', v === 'newest' ? null : v)}>
+            <SelectTrigger aria-label="Sort" className="w-full min-w-0 sm:w-52">
+              <ArrowDownUp className="size-3.5" />
+              <SelectValue className="min-w-0 flex-1" />
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

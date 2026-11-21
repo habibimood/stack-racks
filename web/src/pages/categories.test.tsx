@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { clearSession, setSession } from '@/auth/session'
 import { json, serve } from '@/test/fetch-mock'
 import { renderAt } from '@/test/render'
+import { pickOption } from '@/test/select'
 
 const future = new Date(Date.now() + 3600_000).toISOString()
 const cat = (id: number, name: string, color: string, kind = 'expense', custom = false) => ({
@@ -74,7 +75,7 @@ describe('categories page', () => {
     const form = screen.getByRole('form', { name: 'New category' })
     expect(within(form).getByRole('button', { name: 'Create' })).toBeDisabled()
     await userEvent.type(within(form).getByLabelText('Name'), '  Side gig ')
-    await userEvent.selectOptions(within(form).getByLabelText('Type'), 'income')
+    await pickOption(within(form).getByLabelText('Type'), 'Income')
     await userEvent.click(within(form).getByRole('button', { name: 'Create' }))
 
     await waitFor(() =>
@@ -145,9 +146,9 @@ describe('categories page', () => {
     expect(within(rules).getByText('Starbucks')).toBeInTheDocument()
     expect(within(rules).getByText('12 transactions')).toBeInTheDocument()
     const select = within(rules).getByRole('combobox', { name: 'Category for Starbucks' })
-    expect(select).toHaveValue('30')
+    expect(select).toHaveTextContent('Coffee')
 
-    await userEvent.selectOptions(select, '8')
+    await pickOption(select, 'Food & Drink')
     await waitFor(() =>
       expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/rules/5', body: { category_id: 8 } }]),
     )

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { clearSession, setSession } from '@/auth/session'
 import { json, serve } from '@/test/fetch-mock'
 import { renderAt } from '@/test/render'
+import { pickOption } from '@/test/select'
 
 const future = new Date(Date.now() + 3600_000).toISOString()
 const cat = (id: number, name: string, color: string, kind = 'expense') => ({
@@ -98,22 +99,21 @@ describe('transactions page', () => {
     api()
     const router = renderAt('/transactions?month=2026-11')
     await screen.findByRole('list', { name: 'Transactions' })
-    await screen.findByRole('option', { name: 'Food & Drink' }) // categories load alongside
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'LUNCH')
     expect(names()).toEqual(['Chipotle']) // matched on the note
     expect(screen.getByText('1 of 5 transactions')).toBeInTheDocument()
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Search transactions' }))
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Most expensive first')
+    await pickOption(screen.getByRole('combobox', { name: 'Sort' }), 'Most expensive first')
     expect(names()).toEqual(['City Apartments', 'Amex payment', 'Chipotle', 'Sweetgreen', 'Payroll'])
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Least expensive first')
+    await pickOption(screen.getByRole('combobox', { name: 'Sort' }), 'Least expensive first')
     expect(names()).toEqual(['Payroll', 'Sweetgreen', 'Chipotle', 'Amex payment', 'City Apartments'])
     expect(router.state.location.search).toBe('?month=2026-11&sort=cost-asc')
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'Uncategorized')
+    await pickOption(screen.getByRole('combobox', { name: 'Category' }), 'Uncategorized')
     expect(names()).toEqual(['Sweetgreen'])
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), '8') // Food & Drink
+    await pickOption(screen.getByRole('combobox', { name: 'Category' }), 'Food & Drink')
     expect(names()).toEqual(['Chipotle'])
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'zzz')
@@ -131,11 +131,11 @@ describe('transactions page', () => {
     const router = renderAt('/transactions?month=2026-11')
     await screen.findByRole('list', { name: 'Transactions' })
     const select = screen.getByRole('combobox', { name: 'Account' })
-    await within(select).findByRole('option', { name: 'Blue Cash ••1005 · American Express' })
-    expect(within(select).getByRole('option', { name: 'All accounts' })).toBeInTheDocument()
-    expect(within(select).getByRole('option', { name: 'Checking ••0352' })).toBeInTheDocument()
-
-    await userEvent.selectOptions(select, '4')
+    expect(select).toHaveTextContent('All accounts')
+    await userEvent.click(select)
+    expect(await screen.findByRole('option', { name: 'All accounts' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Checking ••0352' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: 'Blue Cash ••1005 · American Express' }))
     await waitFor(() => expect(names()).toEqual(['Netflix']))
     expect(requests.at(-1)).toBe('from=2026-11-01&to=2026-11-30&limit=500&account_id=4')
     expect(router.state.location.search).toBe('?month=2026-11&account=4')
@@ -149,7 +149,7 @@ describe('transactions page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     await waitFor(() => expect(names()).toHaveLength(5))
     expect(router.state.location.search).toBe('?month=2026-11')
-    expect(select).toHaveValue('')
+    expect(select).toHaveTextContent('All accounts')
   })
 
   it('offers all accounts when an account has nothing that month', async () => {
@@ -168,7 +168,7 @@ describe('transactions page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit Chipotle' }))
     const form = await screen.findByRole('form', { name: 'Edit Chipotle' })
     expect(within(screen.getByRole('dialog')).getByText('-$23.45 · Tue, Nov 10')).toBeInTheDocument()
-    await waitFor(() => expect(within(form).getByLabelText('Category')).toHaveValue('8'))
+    await waitFor(() => expect(within(form).getByLabelText('Category')).toHaveTextContent('Food & Drink'))
     expect(within(form).getByLabelText('Notes')).toHaveValue('team lunch')
 
     await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }))

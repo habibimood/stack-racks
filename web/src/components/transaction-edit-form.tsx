@@ -5,8 +5,9 @@ import { useCategories, useUpdateTransaction } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { fieldClass, NativeSelect } from '@/components/ui/native-select'
-import { groupByKind, KIND_LABELS } from '@/lib/categories'
+import { CategoryItems } from '@/components/category-items'
+import { fieldClass } from '@/components/ui/field'
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
@@ -50,8 +51,6 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
     update.mutate({ id: t.id, body }, { onSuccess: onDone })
   }
 
-  const grouped = groupByKind(categories.data ?? [])
-
   return (
     <form
       className="space-y-4"
@@ -75,23 +74,18 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
 
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-category`}>Category</Label>
-        <NativeSelect
-          id={`${id}-category`}
-          value={categoryId ?? ''}
+        <Select
+          value={categoryId === null ? '' : String(categoryId)}
           disabled={categories.isPending || update.isPending}
-          onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
+          onValueChange={(v) => setCategoryId(Number(v))}
         >
-          {currentCategory === null && <option value="">Uncategorized</option>}
-          {grouped.map(([kind, list]) => (
-            <optgroup key={kind} label={KIND_LABELS[kind]}>
-              {list.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </NativeSelect>
+          <SelectTrigger id={`${id}-category`} className="w-full">
+            <SelectValue placeholder="Uncategorized" />
+          </SelectTrigger>
+          <SelectContent>
+            <CategoryItems categories={categories.data ?? []} />
+          </SelectContent>
+        </Select>
         {categories.error && <p className="text-destructive text-xs">Couldn't load categories.</p>}
       </div>
 
