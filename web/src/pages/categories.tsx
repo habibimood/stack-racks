@@ -18,8 +18,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { NativeSelect } from '@/components/ui/native-select'
-import { groupByKind, KIND_LABELS } from '@/lib/categories'
+import { CategoryItems } from '@/components/category-items'
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 type Category = Schemas['Category']
 type Rule = Schemas['Rule']
@@ -203,24 +203,18 @@ function RulesCard({ categories }: { categories: Category[] }) {
                     </p>
                   </div>
                   <div className="flex w-full items-center gap-1 sm:w-auto">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: r.category.color }} aria-hidden />
-                    <NativeSelect
-                      aria-label={`Category for ${r.label}`}
-                      className="ml-1 sm:w-56"
-                      value={r.category.id}
+                    <Select
+                      value={String(r.category.id)}
                       disabled={update.isPending && update.variables?.id === r.id}
-                      onChange={(e) => update.mutate({ id: r.id, categoryId: Number(e.target.value) })}
+                      onValueChange={(v) => update.mutate({ id: r.id, categoryId: Number(v) })}
                     >
-                      {groupByKind(categories).map(([kind, list]) => (
-                        <optgroup key={kind} label={KIND_LABELS[kind]}>
-                          {list.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </NativeSelect>
+                      <SelectTrigger aria-label={`Category for ${r.label}`} className="w-full min-w-0 sm:w-56">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <CategoryItems categories={categories} />
+                      </SelectContent>
+                    </Select>
                     <Button
                       variant="ghost"
                       size="icon"

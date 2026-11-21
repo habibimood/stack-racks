@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { NativeSelect } from '@/components/ui/native-select'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 type Category = Schemas['Category']
 type Kind = Schemas['CategoryKind']
@@ -118,18 +118,18 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
 
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-kind`}>Type</Label>
-        <NativeSelect
-          id={`${id}-kind`}
-          value={kind}
-          disabled={mutation.isPending}
-          onChange={(e) => setKind(e.target.value as Kind)}
-        >
-          {KINDS.map((k) => (
-            <option key={k.value} value={k.value}>
-              {k.label}
-            </option>
-          ))}
-        </NativeSelect>
+        <Select value={kind} disabled={mutation.isPending} onValueChange={(v) => setKind(v as Kind)}>
+          <SelectTrigger id={`${id}-kind`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {KINDS.map((k) => (
+              <SelectItem key={k.value} value={k.value}>
+                {k.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <p className="text-muted-foreground text-xs">{KINDS.find((k) => k.value === kind)?.hint}</p>
       </div>
 

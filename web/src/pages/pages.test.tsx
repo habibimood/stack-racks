@@ -5,6 +5,7 @@ import { clearSession, setSession } from '@/auth/session'
 import { currentMonth, shiftMonth } from '@/lib/month'
 import { json, serve } from '@/test/fetch-mock'
 import { renderAt } from '@/test/render'
+import { pickOption } from '@/test/select'
 
 const future = new Date(Date.now() + 3600_000).toISOString()
 const cat = (id: number, name: string, color: string, kind = 'expense', custom = false) => ({
@@ -204,11 +205,11 @@ describe('reports page', () => {
     const form = await screen.findByRole('form', { name: 'Edit Starbucks' })
     expect(screen.getByRole('heading', { name: 'Edit transaction' })).toBeInTheDocument()
     const category = within(form).getByLabelText('Category')
-    await waitFor(() => expect(category).toHaveValue('8'))
+    await waitFor(() => expect(category).toHaveTextContent('Food & Drink'))
     expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled() // nothing changed yet
     expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument() // rule only once the category changes
 
-    await userEvent.selectOptions(category, 'Travel')
+    await pickOption(category, 'Travel')
     await userEvent.click(within(form).getByRole('checkbox', { name: /create a rule for starbucks/i }))
     await userEvent.type(within(form).getByLabelText('Notes'), '  Airport coffee  ')
     await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
