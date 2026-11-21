@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { monthRange } from '@/lib/month'
+
 import { api, unwrap, type Schemas } from './client'
 
 // Query hooks, one per read endpoint as pages need them.
@@ -14,6 +16,8 @@ export const queryKeys = {
   budgets: ['budgets'] as const,
   monthBudget: (month: string) => ['budgets', month] as const,
   settings: ['settings'] as const,
+  transactions: ['transactions'] as const,
+  monthTransactions: (month: string) => ['transactions', 'month', month] as const,
 }
 
 export function useAccounts() {
@@ -58,6 +62,26 @@ export function useCategoryTransactions(
   })
 }
 
+/** Every transaction dated in month, newest first (all pages). */
+export function useMonthTransactions(month: string) {
+  return useQuery({
+    queryKey: queryKeys.monthTransactions(month),
+    queryFn: async () => {
+      const [from, to] = monthRange(month)
+      const all: Schemas['Transaction'][] = []
+      let cursor: string | undefined
+      do {
+        const page = await unwrap(
+          api.GET('/api/v1/transactions', { params: { query: { from, to, limit: 500, cursor } } }),
+        )
+        all.push(...page.transactions)
+        cursor = page.next_cursor ?? undefined
+      } while (cursor)
+      return all
+    },
+  })
+}
+
 export function useMonthBudget(month: string) {
   return useQuery({
     queryKey: queryKeys.monthBudget(month),
@@ -85,10 +109,11 @@ export function useUpdateCategoryColor() {
   return useMutation({
     mutationFn: ({ id, color }: { id: number; color: string }) =>
       unwrap(api.PATCH('/api/v1/categories/{categoryId}', { params: { path: { categoryId: id } }, body: { color } })),
-    // Category colors are embedded in reports and budgets too.
+    // Category colors are embedded in reports, budgets, and transactions too.
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.categories }),
+        qc.invalidateQueries({ queryKey: queryKeys.transactions }),
         qc.invalidateQueries({ queryKey: queryKeys.reports }),
         qc.invalidateQueries({ queryKey: queryKeys.budgets }),
       ]),
@@ -106,7 +131,7 @@ export function useUpdateTransaction() {
       Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.reports }),
         qc.invalidateQueries({ queryKey: queryKeys.budgets }),
-        qc.invalidateQueries({ queryKey: ['transactions'] }),
+        qc.invalidateQueries({ queryKey: queryKeys.transactions }),
       ]),
   })
 }

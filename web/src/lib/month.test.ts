@@ -1,4 +1,4 @@
-import { currentMonth, formatMonth, isMonth, shiftMonth } from './month'
+import { currentMonth, formatDay, formatMonth, isMonth, monthRange, shiftMonth } from './month'
 
 describe('month', () => {
   it('validates YYYY-MM', () => {
@@ -19,5 +19,15 @@ describe('month', () => {
     expect(formatMonth('2026-11')).toBe('November 2026')
     expect(formatMonth('2027-01')).toBe('January 2027')
     expect(currentMonth(new Date(2026, 0, 31, 23, 59))).toBe('2026-01')
+  })
+
+  it("gives a month's first and last day, leap years included", () => {
+    expect(monthRange('2026-11')).toEqual(['2026-11-01', '2026-11-30'])
+    expect(monthRange('2024-02')).toEqual(['2024-02-01', '2024-02-29'])
+    expect(monthRange('2026-12')).toEqual(['2026-12-01', '2026-12-31'])
+  })
+
+  it('formats a calendar day without shifting time zones', () => {
+    expect(formatDay('2026-11-03')).toBe('Tue, Nov 3')
   })
 })

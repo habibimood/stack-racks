@@ -1,16 +1,13 @@
-import { Pencil, ReceiptText } from 'lucide-react'
+import { ReceiptText } from 'lucide-react'
 import { useState } from 'react'
 
 import { useAccounts, useCategoryTransactions } from '@/api/queries'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
-import { TransactionEditForm } from '@/components/transaction-edit-form'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { TransactionRow } from '@/components/transactions/transaction-row'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatCents } from '@/lib/money'
-import { formatDay, formatMonth } from '@/lib/month'
+import { formatMonth } from '@/lib/month'
 import type { Slice } from '@/lib/report-chart'
-import { categorySourceLabel, detailedCategoryLabel, type Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
 type Flow = 'spending' | 'income'
@@ -86,109 +83,11 @@ function Body({ month, flow, slice }: { month: string; flow: Flow; slice: Slice 
         ) : (
           <ul className="divide-border divide-y" aria-label="Transactions">
             {detail.data.transactions.map((t) => (
-              <TransactionRow
-                key={t.id}
-                t={t}
-                flow={flow}
-                color={slice.color}
-                account={accountNames.get(t.account_id)}
-              />
+              <TransactionRow key={t.id} t={t} account={accountNames.get(t.account_id)} details />
             ))}
           </ul>
         )}
       </div>
     </>
-  )
-}
-
-function TransactionRow({ t, flow, color, account }: { t: Transaction; flow: Flow; color: string; account?: string }) {
-  const [editing, setEditing] = useState(false)
-  const title = t.display_name ?? t.merchant_name ?? t.name
-  const credit = t.amount_cents > 0
-  const fields: [string, string][] = []
-  if (t.merchant_name && t.merchant_name !== title) fields.push(['Merchant', t.merchant_name])
-  if (t.description !== title) fields.push(['Bank description', t.description])
-  const detailed = detailedCategoryLabel(t.plaid_category_detailed, t.category?.plaid_primary)
-  if (detailed) fields.push(['Bank category', detailed])
-  const source = categorySourceLabel(t.category_source)
-  if (source) fields.push(['Categorized by', source])
-  if (t.authorized_date && t.authorized_date !== t.date) fields.push(['Authorized', formatDay(t.authorized_date)])
-  if (t.notes) fields.push(['Notes', t.notes])
-
-  return (
-    <li className="flex gap-3 py-3">
-      <MerchantMark name={title} logo={t.merchant_logo_url} color={color} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-3">
-          <p className="min-w-0 truncate text-sm font-medium">{title}</p>
-          <div className="flex shrink-0 items-center gap-1">
-            <p className={cn('text-sm font-medium tabular-nums', credit && 'text-positive')}>
-              {formatCents(t.amount_cents, { plusSign: true })}
-            </p>
-            {!editing && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground -my-1 size-7"
-                aria-label={`Edit ${title}`}
-                onClick={() => setEditing(true)}
-              >
-                <Pencil className="size-3.5" />
-              </Button>
-            )}
-          </div>
-        </div>
-        <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
-          <span>{formatDay(t.date)}</span>
-          {account && <span>· {account}</span>}
-          {t.pending && (
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-              Pending
-            </Badge>
-          )}
-          {flow === 'spending' && credit && (
-            <Badge variant="outline" className="text-positive px-1.5 py-0 text-[10px]">
-              Refund
-            </Badge>
-          )}
-        </div>
-        {fields.length > 0 && (
-          <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
-            {fields.map(([label, value]) => (
-              <div key={label} className="contents">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="break-words whitespace-pre-wrap">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {editing && <TransactionEditForm t={t} onDone={() => setEditing(false)} />}
-      </div>
-    </li>
-  )
-}
-
-/** The merchant's logo from the bank feed, else its initial on the category color. */
-function MerchantMark({ name, logo, color }: { name: string; logo?: string | null; color: string }) {
-  const [failed, setFailed] = useState(false)
-  if (logo && !failed) {
-    return (
-      <img
-        src={logo}
-        alt=""
-        referrerPolicy="no-referrer"
-        className="bg-muted size-9 shrink-0 rounded-xl object-cover"
-        onError={() => setFailed(true)}
-      />
-    )
-  }
-  return (
-    <span
-      className="flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold"
-      style={{ background: `${color}2e`, color }}
-      aria-hidden
-    >
-      {name.trim().charAt(0).toUpperCase() || '?'}
-    </span>
   )
 }

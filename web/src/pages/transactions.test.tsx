@@ -1,0 +1,132 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import { clearSession, setSession } from '@/auth/session'
+import { json, serve } from '@/test/fetch-mock'
+import { renderAt } from '@/test/render'
+
+const future = new Date(Date.now() + 3600_000).toISOString()
+const cat = (id: number, name: string, color: string, kind = 'expense') => ({
+  id, name, color, kind, plaid_primary: null, custom: false,
+})
+const food = cat(8, 'Food & Drink', '#f59e0b')
+const rent = cat(12, 'Rent & Utilities', '#8b5cf6')
+const income = cat(1, 'Income', '#22c55e', 'income')
+const ccp = cat(19, 'Credit Card Payment', '#71717a', 'transfer')
+
+function txn(id: number, date: string, amount: number, name: string, category: unknown, over: object = {}) {
+  return {
+    id, account_id: 3, date, authorized_date: null, amount_cents: amount, name, description: name.toUpperCase(),
+    merchant_name: name, merchant_logo_url: null, display_name: null, category,
+    category_source: 'bank', category_overridden: false, rule_id: null, bank_category: null,
+    plaid_category_detailed: null, notes: null, hidden: false, pending: false, flow: 'spending',
+    transfer_match_id: null, removed: false, removed_at: null, source: 'plaid',
+    created_at: future, updated_at: future, ...over,
+  }
+}
+
+// Newest first, as the server sends them, split over two pages.
+const page1 = [
+  txn(5, '2026-11-20', 250000, 'Payroll', income, { flow: 'income' }),
+  txn(4, '2026-11-15', -125881, 'City Apartments', rent),
+  txn(3, '2026-11-10', -2345, 'Chipotle', food, { notes: 'team lunch' }),
+]
+const page2 = [
+  txn(2, '2026-11-05', -50000, 'Amex payment', ccp),
+  txn(1, '2026-11-03', -880, 'Sweetgreen', null, { pending: true }),
+]
+
+function api(requests: string[] = []) {
+  serve({
+    'GET /api/v1/accounts': () => json(200, { accounts: [{ id: 3, name: 'Checking', mask: '0352' }] }),
+    'GET /api/v1/categories': () => json(200, { categories: [food, rent, income, ccp] }),
+    'GET /api/v1/transactions': (req) => {
+      const q = new URL(req.url).searchParams
+      requests.push(q.toString())
+      if (q.get('from') !== '2026-11-01') return json(200, { transactions: [], next_cursor: null })
+      return q.get('cursor') === 'p2'
+        ? json(200, { transactions: page2, next_cursor: null })
+        : json(200, { transactions: page1, next_cursor: 'p2' })
+    },
+  })
+}
+
+const names = () =>
+  within(screen.getByRole('list', { name: 'Transactions' }))
+    .getAllByRole('listitem')
+    .map((li) => li.querySelector('p')?.textContent)
+
+describe('transactions page', () => {
+  beforeEach(() => setSession({ token: 'tok', expiresAt: future }))
+  afterEach(() => clearSession())
+
+  it('lists the whole month newest first, across pages', async () => {
+    const requests: string[] = []
+    api(requests)
+    renderAt('/transactions?month=2026-11')
+
+    await screen.findByRole('list', { name: 'Transactions' })
+    expect(requests).toEqual([
+      'from=2026-11-01&to=2026-11-30&limit=500',
+      'from=2026-11-01&to=2026-11-30&limit=500&cursor=p2',
+    ])
+    expect(screen.getByText('5 transactions')).toBeInTheDocument()
+    expect(names()).toEqual(['Payroll', 'City Apartments', 'Chipotle', 'Amex payment', 'Sweetgreen'])
+
+    const rows = within(screen.getByRole('list', { name: 'Transactions' })).getAllByRole('listitem')
+    expect(within(rows[1]).getByText('-$1,258.81')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Rent & Utilities')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('· Checking ••0352')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('+$2,500.00')).toBeInTheDocument()
+    expect(within(rows[4]).getByText('Uncategorized')).toBeInTheDocument()
+    expect(within(rows[4]).getByText('Pending')).toBeInTheDocument()
+    expect(within(rows[2]).getByText('team lunch')).toBeInTheDocument()
+  })
+
+  it('searches, filters by category, sorts by cost, and clears', async () => {
+    api()
+    const router = renderAt('/transactions?month=2026-11')
+    await screen.findByRole('list', { name: 'Transactions' })
+    await screen.findByRole('option', { name: 'Food & Drink' }) // categories load alongside
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'LUNCH')
+    expect(names()).toEqual(['Chipotle']) // matched on the note
+    expect(screen.getByText('1 of 5 transactions')).toBeInTheDocument()
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search transactions' }))
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Most expensive first')
+    expect(names()).toEqual(['City Apartments', 'Amex payment', 'Chipotle', 'Sweetgreen', 'Payroll'])
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'Least expensive first')
+    expect(names()).toEqual(['Payroll', 'Sweetgreen', 'Chipotle', 'Amex payment', 'City Apartments'])
+    expect(router.state.location.search).toBe('?month=2026-11&sort=cost-asc')
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'Uncategorized')
+    expect(names()).toEqual(['Sweetgreen'])
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), '8') // Food & Drink
+    expect(names()).toEqual(['Chipotle'])
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'zzz')
+    expect(screen.getByText('No matching transactions')).toBeInTheDocument()
+    expect(screen.getByText('Nothing matching “zzz” in Food & Drink this month.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(names()).toHaveLength(5)
+    expect(router.state.location.search).toBe('?month=2026-11&sort=cost-asc') // sort is kept
+  })
+
+  it('opens the edit form on a row', async () => {
+    api()
+    renderAt('/transactions?month=2026-11')
+    await screen.findByRole('list', { name: 'Transactions' })
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Chipotle' }))
+    const form = screen.getByRole('form', { name: 'Edit Chipotle' })
+    await waitFor(() => expect(within(form).getByLabelText('Category')).toHaveValue('8'))
+    expect(within(form).getByLabelText('Notes')).toHaveValue('team lunch')
+  })
+
+  it('says so when a month is empty', async () => {
+    api()
+    renderAt('/transactions?month=2026-10')
+    expect(await screen.findByText('No transactions in October 2026')).toBeInTheDocument()
+  })
+})

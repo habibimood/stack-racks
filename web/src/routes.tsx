@@ -9,9 +9,9 @@ import {
   BudgetsPage,
   DashboardPage,
   NotFoundPage,
-  TransactionsPage,
 } from '@/pages/placeholders'
 import { SettingsPage } from '@/pages/settings'
+import { TransactionsPage } from '@/pages/transactions'
 
 const page = (title: string) => ({ handle: { title } satisfies RouteHandle })
 

@@ -4,22 +4,12 @@ import type { Schemas } from '@/api/client'
 import { useCategories, useUpdateTransaction } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { fieldClass, NativeSelect } from '@/components/ui/native-select'
+import { groupByKind, KIND_LABELS } from '@/lib/categories'
 import type { Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
-type Category = Schemas['Category']
-
-const KIND_LABELS: Record<Schemas['CategoryKind'], string> = {
-  expense: 'Expenses',
-  income: 'Income',
-  transfer: 'Transfers',
-}
-
 const NOTES_MAX = 2000
-
-// Matches the Input component's look for the native select and textarea.
-const fieldClass =
-  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:ring-[3px] disabled:opacity-50'
 
 /**
  * Edits what the user may change on a transaction (CLAUDE.md): its category,
@@ -65,9 +55,8 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
     >
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-category`}>Category</Label>
-        <select
+        <NativeSelect
           id={`${id}-category`}
-          className={cn(fieldClass, 'h-9')}
           value={categoryId ?? ''}
           disabled={categories.isPending || update.isPending}
           onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}
@@ -82,7 +71,7 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
               ))}
             </optgroup>
           ))}
-        </select>
+        </NativeSelect>
         {categories.error && <p className="text-destructive text-xs">Couldn't load categories.</p>}
       </div>
 
@@ -133,14 +122,4 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
       </div>
     </form>
   )
-}
-
-function groupByKind(categories: Category[]): [Schemas['CategoryKind'], Category[]][] {
-  const order: Schemas['CategoryKind'][] = ['expense', 'income', 'transfer']
-  return order
-    .map((kind): [Schemas['CategoryKind'], Category[]] => [
-      kind,
-      categories.filter((c) => c.kind === kind).sort((a, b) => a.name.localeCompare(b.name)),
-    ])
-    .filter(([, list]) => list.length > 0)
 }
