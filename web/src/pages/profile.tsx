@@ -1,8 +1,11 @@
-import { ChartPie, LayoutGrid } from 'lucide-react'
+import { ChartPie, LayoutGrid, LogOut } from 'lucide-react'
 import { useState } from 'react'
 
 import { ApiError, type Schemas } from '@/api/client'
 import { useSettings, useUpdateSettings } from '@/api/queries'
+import { useSignOut } from '@/auth/use-sign-out'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { LinkedBanksCard } from '@/components/profile/linked-banks-card'
 import { ErrorState, LoadingState } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -10,12 +13,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
-export function SettingsPage() {
+/** Linked banks, app-wide preferences (shared with Android), and the session. */
+export function ProfilePage() {
   const settings = useSettings()
   const save = useUpdateSettings()
 
   return (
     <div className="max-w-2xl space-y-6">
+      <LinkedBanksCard />
       <Card>
         <CardHeader>
           <CardTitle>Reports</CardTitle>
@@ -72,10 +77,41 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
-      <p className="text-muted-foreground text-sm">
-        Linking banks, running a sync, and managing your session are coming soon.
-      </p>
+      <SessionCard />
     </div>
+  )
+}
+
+function SessionCard() {
+  const signOut = useSignOut()
+  const [confirming, setConfirming] = useState(false)
+  const [pending, setPending] = useState(false)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Session</CardTitle>
+        <CardDescription>You stay signed in on this tab until you log out or close the browser.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button variant="destructive" onClick={() => setConfirming(true)}>
+          <LogOut />
+          Log out
+        </Button>
+        <ConfirmDialog
+          open={confirming}
+          onOpenChange={setConfirming}
+          title="Are you sure you want to log out?"
+          confirmLabel="Log out"
+          pending={pending}
+          onConfirm={() => {
+            setPending(true)
+            void signOut()
+          }}
+        >
+          <p>You'll need your password to sign in again.</p>
+        </ConfirmDialog>
+      </CardContent>
+    </Card>
   )
 }
 

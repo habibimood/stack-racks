@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router'
+import { Navigate, type RouteObject } from 'react-router'
 
 import { RequireAuth } from '@/auth/require-auth'
 import { AppLayout, type RouteHandle } from '@/components/app-layout'
@@ -6,7 +6,7 @@ import { AccountsPage } from '@/pages/accounts'
 import { CategoriesPage } from '@/pages/categories'
 import { LoginPage } from '@/pages/login'
 import { DashboardPage, NotFoundPage } from '@/pages/placeholders'
-import { SettingsPage } from '@/pages/settings'
+import { ProfilePage } from '@/pages/profile'
 import { TransactionsPage } from '@/pages/transactions'
 
 const page = (title: string) => ({ handle: { title } satisfies RouteHandle })
@@ -35,7 +35,9 @@ export const routes: RouteObject[] = [
       },
       { path: 'accounts', element: <AccountsPage />, ...page('Accounts') },
       { path: 'categories', element: <CategoriesPage />, ...page('Categories & Rules') },
-      { path: 'settings', element: <SettingsPage />, ...page('Settings') },
+      { path: 'profile', element: <ProfilePage />, ...page('Profile') },
+      // Old bookmarks: the page was called Settings.
+      { path: 'settings', element: <Navigate to="/profile" replace /> },
       { path: '*', element: <NotFoundPage />, ...page('Not found') },
     ],
   },

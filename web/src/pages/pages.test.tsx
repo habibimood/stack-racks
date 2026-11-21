@@ -287,14 +287,14 @@ describe('categories page', () => {
   })
 })
 
-describe('settings page', () => {
+describe('profile settings', () => {
   beforeEach(() => setSession({ token: 'tok', expiresAt: future }))
   afterEach(() => clearSession())
 
   it('saves the default report view', async () => {
     const patches: unknown[] = []
     api('pie', patches)
-    renderAt('/settings')
+    renderAt('/profile')
 
     const squares = await screen.findByRole('radio', { name: 'Squares' })
     expect(screen.getByRole('radio', { name: 'Pie' })).toHaveAttribute('aria-checked', 'true')
@@ -313,7 +313,7 @@ describe('settings page', () => {
         return json(200, { report_view: 'pie', budget_alert_percent: 65, updated_at: future })
       },
     })
-    renderAt('/settings')
+    renderAt('/profile')
 
     const input = await screen.findByLabelText('Flag a budget at')
     expect(input).toHaveValue('80')

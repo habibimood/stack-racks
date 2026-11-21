@@ -179,7 +179,7 @@ function BudgetsCard({
             </>
           )}
           Click a category for its transactions. Flagged at {b.alert_percent}% used (
-          <Link to="/settings" className="underline underline-offset-2">
+          <Link to="/profile" className="underline underline-offset-2">
             change
           </Link>
           ).

@@ -17,6 +17,8 @@ export const queryKeys = {
   monthBudget: (month: string) => ['budgets', month] as const,
   budgetHistory: (month: string, months: number) => ['budgets', 'history', month, months] as const,
   settings: ['settings'] as const,
+  plaidItems: ['plaid', 'items'] as const,
+  linkSession: (id: number) => ['plaid', 'link', id] as const,
   rules: ['rules'] as const,
   transactions: ['transactions'] as const,
   monthTransactions: (month: string, accountId: number | null = null) =>
@@ -271,5 +273,82 @@ export function useUpdateTransaction() {
         qc.invalidateQueries({ queryKey: queryKeys.transactions }),
         qc.invalidateQueries({ queryKey: queryKeys.rules }),
       ]),
+  })
+}
+
+/** Linked banks (Plaid Items). Fails with plaid_not_configured when the server has no Plaid keys. */
+export function usePlaidItems() {
+  return useQuery({
+    queryKey: queryKeys.plaidItems,
+    queryFn: () => unwrap(api.GET('/api/v1/plaid/items')),
+    select: (d) => d.items,
+    retry: false,
+  })
+}
+
+/** After a bank links, syncs, or unlinks: its accounts and transactions feed every page. */
+function useInvalidateBankData() {
+  const qc = useQueryClient()
+  return () =>
+    Promise.all(
+      [queryKeys.plaidItems, queryKeys.accounts, queryKeys.transactions, queryKeys.reports, queryKeys.budgets].map(
+        (queryKey) => qc.invalidateQueries({ queryKey }),
+      ),
+    )
+}
+
+/** Pulls new transactions and balances for one bank (free; no /transactions/refresh). */
+export function useSyncPlaidItem() {
+  const invalidate = useInvalidateBankData()
+  return useMutation({
+    mutationFn: (itemId: number) =>
+      unwrap(api.POST('/api/v1/plaid/items/{itemId}/sync', { params: { path: { itemId } } })),
+    // A failed sync changes the bank's status, so refresh either way.
+    onSettled: invalidate,
+  })
+}
+
+/** Unlinks a bank: revoked at Plaid (stops billing); its accounts and history are kept. */
+export function useUnlinkPlaidItem() {
+  const invalidate = useInvalidateBankData()
+  return useMutation({
+    mutationFn: (itemId: number) =>
+      unwrap(api.DELETE('/api/v1/plaid/items/{itemId}', { params: { path: { itemId } } })),
+    onSuccess: invalidate,
+  })
+}
+
+/** Starts a Plaid Hosted Link session: a new bank, or logging in again to a linked one (itemId). */
+export function useStartLink() {
+  return useMutation({
+    mutationFn: (itemId: number | null) =>
+      itemId === null
+        ? unwrap(api.POST('/api/v1/plaid/link'))
+        : unwrap(api.POST('/api/v1/plaid/items/{itemId}/link', { params: { path: { itemId } } })),
+  })
+}
+
+/**
+ * Checks a link session until it ends. The server can't be reached by Plaid
+ * (Tailscale only), so the page asks: every few seconds while it is visible,
+ * and when the user comes back from Plaid's tab. Checking is free and safe to
+ * repeat; the bank is stored the first time it reports completed.
+ */
+export function useLinkSession(sessionId: number | null) {
+  const invalidate = useInvalidateBankData()
+  return useQuery({
+    queryKey: queryKeys.linkSession(sessionId ?? 0),
+    enabled: sessionId !== null,
+    queryFn: async () => {
+      const s = await unwrap(
+        api.POST('/api/v1/plaid/link/{sessionId}/complete', { params: { path: { sessionId: sessionId! } } }),
+      )
+      if (s.status === 'completed') await invalidate()
+      return s
+    },
+    refetchInterval: (q) => (q.state.data?.status === 'pending' ? 5000 : false),
+    refetchOnWindowFocus: (q) => q.state.data?.status === 'pending',
+    retry: false,
+    gcTime: 0,
   })
 }

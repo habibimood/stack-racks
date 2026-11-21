@@ -93,7 +93,7 @@ describe('app', () => {
     setSession({ token: 'tok', expiresAt: future })
     renderAt('/')
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
-    for (const name of ['Dashboard', 'Transactions', 'Budgets', 'Reports', 'Accounts', 'Categories & Rules', 'Settings']) {
+    for (const name of ['Dashboard', 'Transactions', 'Budgets', 'Reports', 'Accounts', 'Categories & Rules', 'Profile']) {
       expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0)
     }
     expect(screen.getByText('Dashboard coming soon')).toBeInTheDocument()
