@@ -1,5 +1,11 @@
 import { formatCents } from '@/lib/money'
 
+/**
+ * Props for every chart's <Tooltip>: the tooltip sits above anything drawn
+ * over the chart (like the donut's center total) and is fully opaque.
+ */
+export const TOOLTIP_WRAPPER_STYLE = { zIndex: 50, opacity: 1, outline: 'none' } as const
+
 // Recharts passes the hovered datum as payload[0].payload.
 export interface TooltipDatum {
   name: string
@@ -18,7 +24,7 @@ export function ChartTooltip({
   const d = payload?.[0]?.payload
   if (!active || !d) return null
   return (
-    <div className="bg-popover text-popover-foreground rounded-lg border px-3 py-2 text-xs shadow-md">
+    <div className="bg-popover text-popover-foreground rounded-lg border px-3 py-2 text-xs opacity-100 shadow-lg">
       <div className="flex items-center gap-2 font-medium">
         <span className="size-2.5 rounded-full" style={{ background: d.color }} />
         {d.name}
