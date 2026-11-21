@@ -5,11 +5,7 @@ import { AppLayout, type RouteHandle } from '@/components/app-layout'
 import { AccountsPage } from '@/pages/accounts'
 import { CategoriesPage } from '@/pages/categories'
 import { LoginPage } from '@/pages/login'
-import {
-  BudgetsPage,
-  DashboardPage,
-  NotFoundPage,
-} from '@/pages/placeholders'
+import { DashboardPage, NotFoundPage } from '@/pages/placeholders'
 import { SettingsPage } from '@/pages/settings'
 import { TransactionsPage } from '@/pages/transactions'
 
@@ -26,8 +22,12 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <DashboardPage />, ...page('Dashboard') },
       { path: 'transactions', element: <TransactionsPage />, ...page('Transactions') },
-      { path: 'budgets', element: <BudgetsPage />, ...page('Budgets') },
       // Lazy: the charts library is most of the bundle.
+      {
+        path: 'budgets',
+        lazy: () => import('@/pages/budgets').then((m) => ({ Component: m.BudgetsPage })),
+        ...page('Budgets'),
+      },
       {
         path: 'reports',
         lazy: () => import('@/pages/reports').then((m) => ({ Component: m.ReportsPage })),

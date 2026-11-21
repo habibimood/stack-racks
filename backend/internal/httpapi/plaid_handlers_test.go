@@ -34,6 +34,7 @@ type plaidEnv struct {
 	api      *testAPI
 	fake     *plaidtest.Fake
 	bankSync *banksync.Service
+	budgets  *budgets.Service
 	conn     *sql.DB
 }
 
@@ -51,17 +52,18 @@ func newPlaidEnv(t *testing.T, plaidEnvName string) plaidEnv {
 	bs := banksync.NewService(conn, client, box, logger)
 	txnSvc := transactions.NewService(conn)
 	reportSvc := reports.NewService(conn, txnSvc)
+	budgetSvc := budgets.NewService(conn, txnSvc, reportSvc)
 	h := httpapi.NewRouter(httpapi.Deps{
 		Auth:         authSvc,
 		Limiter:      auth.NewLoginLimiter(),
 		Accounts:     accounts.NewService(conn),
 		Transactions: txnSvc,
 		Reports:      reportSvc,
-		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
+		Budgets:      budgetSvc,
 		BankSync:     bs,
 		Logger:       logger,
 	})
-	return plaidEnv{api: &testAPI{t: t, handler: h, logs: logs}, fake: fake, bankSync: bs, conn: conn}
+	return plaidEnv{api: &testAPI{t: t, handler: h, logs: logs}, fake: fake, bankSync: bs, budgets: budgetSvc, conn: conn}
 }
 
 func TestPlaidNotConfigured(t *testing.T) {

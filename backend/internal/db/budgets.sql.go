@@ -7,18 +7,44 @@ package db
 
 import (
 	"context"
+	"database/sql"
 )
 
-const deleteBudgetDefault = `-- name: DeleteBudgetDefault :execrows
-DELETE FROM budget_defaults WHERE category_id = ?1
+const countBudgetDefaultHistory = `-- name: CountBudgetDefaultHistory :one
+SELECT COUNT(*) FROM budget_default_history WHERE category_id = ?1
 `
 
-func (q *Queries) DeleteBudgetDefault(ctx context.Context, categoryID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteBudgetDefault, categoryID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) CountBudgetDefaultHistory(ctx context.Context, categoryID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countBudgetDefaultHistory, categoryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteBudgetDefaultHistory = `-- name: DeleteBudgetDefaultHistory :exec
+DELETE FROM budget_default_history WHERE category_id = ?1
+`
+
+func (q *Queries) DeleteBudgetDefaultHistory(ctx context.Context, categoryID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteBudgetDefaultHistory, categoryID)
+	return err
+}
+
+const deleteBudgetDefaultsFrom = `-- name: DeleteBudgetDefaultsFrom :exec
+DELETE FROM budget_default_history
+WHERE category_id = ?1 AND from_month >= ?2
+`
+
+type DeleteBudgetDefaultsFromParams struct {
+	CategoryID int64
+	FromMonth  string
+}
+
+// Drops history rows from a month on (a change "from this month" replaces any
+// later ones).
+func (q *Queries) DeleteBudgetDefaultsFrom(ctx context.Context, arg DeleteBudgetDefaultsFromParams) error {
+	_, err := q.db.ExecContext(ctx, deleteBudgetDefaultsFrom, arg.CategoryID, arg.FromMonth)
+	return err
 }
 
 const deleteBudgetOverride = `-- name: DeleteBudgetOverride :execrows
@@ -38,24 +64,33 @@ func (q *Queries) DeleteBudgetOverride(ctx context.Context, arg DeleteBudgetOver
 	return result.RowsAffected()
 }
 
-const listBudgetDefaults = `-- name: ListBudgetDefaults :many
-SELECT category_id, amount_cents FROM budget_defaults
+const listBudgetDefaultsAsOf = `-- name: ListBudgetDefaultsAsOf :many
+SELECT h.category_id, CAST(h.amount_cents AS INTEGER) AS amount_cents
+FROM budget_default_history h
+WHERE h.amount_cents IS NOT NULL
+  AND h.from_month = (
+    SELECT MAX(h2.from_month) FROM budget_default_history h2
+    WHERE h2.category_id = h.category_id AND h2.from_month <= ?1
+  )
 `
 
-type ListBudgetDefaultsRow struct {
+type ListBudgetDefaultsAsOfRow struct {
 	CategoryID  int64
 	AmountCents int64
 }
 
-func (q *Queries) ListBudgetDefaults(ctx context.Context) ([]ListBudgetDefaultsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBudgetDefaults)
+// Each category's recurring budget in effect for a month: the history row with
+// the latest from_month <= month. Categories whose recurring budget was removed
+// (NULL amount) are left out.
+func (q *Queries) ListBudgetDefaultsAsOf(ctx context.Context, month string) ([]ListBudgetDefaultsAsOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBudgetDefaultsAsOf, month)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListBudgetDefaultsRow{}
+	items := []ListBudgetDefaultsAsOfRow{}
 	for rows.Next() {
-		var i ListBudgetDefaultsRow
+		var i ListBudgetDefaultsAsOfRow
 		if err := rows.Scan(&i.CategoryID, &i.AmountCents); err != nil {
 			return nil, err
 		}
@@ -164,22 +199,28 @@ func (q *Queries) ListTransactionsInRange(ctx context.Context, arg ListTransacti
 	return items, nil
 }
 
-const upsertBudgetDefault = `-- name: UpsertBudgetDefault :exec
-INSERT INTO budget_defaults (category_id, amount_cents, updated_at)
-VALUES (?1, ?2, ?3)
-ON CONFLICT (category_id) DO UPDATE
+const upsertBudgetDefaultFrom = `-- name: UpsertBudgetDefaultFrom :exec
+INSERT INTO budget_default_history (category_id, from_month, amount_cents, updated_at)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (category_id, from_month) DO UPDATE
 SET amount_cents = excluded.amount_cents,
     updated_at   = excluded.updated_at
 `
 
-type UpsertBudgetDefaultParams struct {
+type UpsertBudgetDefaultFromParams struct {
 	CategoryID  int64
-	AmountCents int64
+	FromMonth   string
+	AmountCents sql.NullInt64
 	Now         string
 }
 
-func (q *Queries) UpsertBudgetDefault(ctx context.Context, arg UpsertBudgetDefaultParams) error {
-	_, err := q.db.ExecContext(ctx, upsertBudgetDefault, arg.CategoryID, arg.AmountCents, arg.Now)
+func (q *Queries) UpsertBudgetDefaultFrom(ctx context.Context, arg UpsertBudgetDefaultFromParams) error {
+	_, err := q.db.ExecContext(ctx, upsertBudgetDefaultFrom,
+		arg.CategoryID,
+		arg.FromMonth,
+		arg.AmountCents,
+		arg.Now,
+	)
 	return err
 }
 

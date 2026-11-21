@@ -15,6 +15,7 @@ export const queryKeys = {
     ['reports', 'monthly', month, 'transactions', flow, categoryId ?? 'none'] as const,
   budgets: ['budgets'] as const,
   monthBudget: (month: string) => ['budgets', month] as const,
+  budgetHistory: (month: string, months: number) => ['budgets', 'history', month, months] as const,
   settings: ['settings'] as const,
   rules: ['rules'] as const,
   transactions: ['transactions'] as const,
@@ -87,6 +88,67 @@ export function useMonthBudget(month: string) {
   return useQuery({
     queryKey: queryKeys.monthBudget(month),
     queryFn: () => unwrap(api.GET('/api/v1/budgets', { params: { query: { month } } })),
+  })
+}
+
+/** Budget vs. spent totals for `months` months ending at `month`, oldest first. */
+export function useBudgetHistory(month: string, months = 12) {
+  return useQuery({
+    queryKey: queryKeys.budgetHistory(month, months),
+    queryFn: () => unwrap(api.GET('/api/v1/budgets/history', { params: { query: { month, months } } })),
+    select: (d) => d.months,
+  })
+}
+
+// Budget changes show up in every month's budget, the history, and the
+// reports' budget colors (all keyed under "budgets").
+function useInvalidateBudgets() {
+  const qc = useQueryClient()
+  return () => qc.invalidateQueries({ queryKey: queryKeys.budgets })
+}
+
+/** Sets a category's recurring budget, from this month on or for all months. */
+export function useSetBudget() {
+  const invalidate = useInvalidateBudgets()
+  return useMutation({
+    mutationFn: ({ categoryId, body }: { categoryId: number; body: Schemas['BudgetDefaultAmount'] }) =>
+      unwrap(api.PUT('/api/v1/budgets/{categoryId}', { params: { path: { categoryId } }, body })),
+    onSuccess: invalidate,
+  })
+}
+
+/** Removes a category's recurring budget from the current month on. */
+export function useClearBudget() {
+  const invalidate = useInvalidateBudgets()
+  return useMutation({
+    mutationFn: (categoryId: number) =>
+      unwrap(api.DELETE('/api/v1/budgets/{categoryId}', { params: { path: { categoryId } } })),
+    onSuccess: invalidate,
+  })
+}
+
+/** Sets a category's budget for one month only. */
+export function useSetBudgetOverride() {
+  const invalidate = useInvalidateBudgets()
+  return useMutation({
+    mutationFn: ({ categoryId, month, amountCents }: { categoryId: number; month: string; amountCents: number }) =>
+      unwrap(
+        api.PUT('/api/v1/budgets/{categoryId}/months/{month}', {
+          params: { path: { categoryId, month } },
+          body: { amount_cents: amountCents },
+        }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
+/** Removes a month's one-off budget; the recurring budget applies again. */
+export function useClearBudgetOverride() {
+  const invalidate = useInvalidateBudgets()
+  return useMutation({
+    mutationFn: ({ categoryId, month }: { categoryId: number; month: string }) =>
+      unwrap(api.DELETE('/api/v1/budgets/{categoryId}/months/{month}', { params: { path: { categoryId, month } } })),
+    onSuccess: invalidate,
   })
 }
 

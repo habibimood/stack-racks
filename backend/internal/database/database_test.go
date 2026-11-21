@@ -201,3 +201,83 @@ func TestCategoryColorMigrationOnExistingData(t *testing.T) {
 		}
 	}
 }
+
+func TestGroceriesAndBudgetHistoryMigrationsOnExistingData(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, database.MemoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 9); err != nil {
+		t.Fatalf("migrate to 9: %v", err)
+	}
+	const ts = "2026-01-01T00:00:00Z"
+	mustExec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	mustExec(`INSERT INTO accounts (id, name, type, created_at, updated_at) VALUES (1, 'Checking', 'checking', ?, ?)`, ts, ts)
+	var food, shopping int64
+	if err := db.QueryRowContext(ctx, `SELECT id FROM categories WHERE plaid_primary = 'FOOD_AND_DRINK'`).Scan(&food); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT id FROM categories WHERE plaid_primary = 'GENERAL_MERCHANDISE'`).Scan(&shopping); err != nil {
+		t.Fatal(err)
+	}
+	add := func(ext, merchant, key, detailed string, bank int64, manual any) {
+		mustExec(`INSERT INTO transactions (account_id, source, external_id, date, amount_cents, description, merchant_name,
+			plaid_category_detailed, bank_category_id, category_id, match_key, created_at, updated_at)
+			VALUES (1, 'plaid', ?, '2026-10-01', -1000, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ext, merchant, merchant, detailed, bank, manual, key, ts, ts)
+	}
+	add("a", "H-E-B", "m:h e b", "FOOD_AND_DRINK_GROCERIES", food, nil)
+	add("b", "Walmart", "m:walmart", "GENERAL_MERCHANDISE_SUPERSTORES", shopping, nil)
+	add("c", "Target", "m:target", "GENERAL_MERCHANDISE_SUPERSTORES", shopping, shopping) // picked by hand
+	add("d", "Sprouts", "m:sprouts", "FOOD_AND_DRINK_GROCERIES", food, nil)               // no rule, bank tag
+	add("e", "Chipotle", "m:chipotle", "FOOD_AND_DRINK_FAST_FOOD", food, nil)
+	mustExec(`INSERT INTO budget_defaults (category_id, amount_cents, updated_at) VALUES (?, 25000, ?)`, food, ts)
+
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("migrate to latest: %v", err)
+	}
+	effective := map[string]string{}
+	rows, err := db.QueryContext(ctx, `SELECT t.external_id, c.name FROM transactions t
+		JOIN categories c ON c.id = coalesce(t.category_id, t.rule_category_id, t.bank_category_id)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var ext, name string
+		if err := rows.Scan(&ext, &name); err != nil {
+			t.Fatal(err)
+		}
+		effective[ext] = name
+	}
+	rows.Close()
+	want := map[string]string{"a": "Groceries", "b": "Groceries", "c": "General Merchandise", "d": "Groceries", "e": "Food & Drink"}
+	for ext, name := range want {
+		if effective[ext] != name {
+			t.Errorf("transaction %s: %q, want %q", ext, effective[ext], name)
+		}
+	}
+	// Rules only for the stores that have transactions.
+	var rules int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM category_rules`).Scan(&rules); err != nil || rules != 3 {
+		t.Errorf("rules = %d (err %v), want 3 (H-E-B, Walmart, Target)", rules, err)
+	}
+	// The old recurring budget applies since the beginning.
+	var from string
+	var amount int64
+	if err := db.QueryRowContext(ctx, `SELECT from_month, amount_cents FROM budget_default_history WHERE category_id = ?`, food).
+		Scan(&from, &amount); err != nil || from != "0000-01" || amount != 25000 {
+		t.Errorf("budget history: %q %d (err %v)", from, amount, err)
+	}
+}

@@ -25,12 +25,6 @@ export const DashboardPage = () => (
   </ComingSoon>
 )
 
-export const BudgetsPage = () => (
-  <ComingSoon path="/budgets" title="Budgets coming soon">
-    Monthly budgets per category: budgeted vs. spent, with one-month overrides.
-  </ComingSoon>
-)
-
 export const NotFoundPage = () => (
   <EmptyState
     icon={Compass}

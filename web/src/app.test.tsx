@@ -91,11 +91,11 @@ describe('app', () => {
 
   it('renders the shell with navigation and the page title', async () => {
     setSession({ token: 'tok', expiresAt: future })
-    renderAt('/budgets')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Budgets' })).toBeInTheDocument()
+    renderAt('/')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
     for (const name of ['Dashboard', 'Transactions', 'Budgets', 'Reports', 'Accounts', 'Categories & Rules', 'Settings']) {
       expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0)
     }
-    expect(screen.getByText('Budgets coming soon')).toBeInTheDocument()
+    expect(screen.getByText('Dashboard coming soon')).toBeInTheDocument()
   })
 })

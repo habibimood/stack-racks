@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // plaidTxnAt is a Plaid transaction with an explicit date and pending flag.
@@ -179,14 +180,28 @@ type monthBudget struct {
 		Budgeted  *int64 `json:"budgeted_cents"`
 		Spent     int64  `json:"spent_cents"`
 		Remaining *int64 `json:"remaining_cents"`
+		Projected int64  `json:"projected_cents"`
+		Alert     string `json:"alert"`
 		Count     int    `json:"transaction_count"`
 	} `json:"categories"`
+	Period struct {
+		Status      string `json:"status"`
+		DaysInMonth int    `json:"days_in_month"`
+		DaysElapsed int    `json:"days_elapsed"`
+	} `json:"period"`
+	TopOver []struct {
+		Category struct {
+			Name string `json:"name"`
+		} `json:"category"`
+		OverCents int64 `json:"over_cents"`
+	} `json:"top_over"`
 	Totals struct {
 		Budgeted          int64 `json:"budgeted_cents"`
 		Spent             int64 `json:"spent_cents"`
 		SpentInBudgeted   int64 `json:"spent_in_budgeted_cents"`
 		Remaining         int64 `json:"remaining_cents"`
 		UnbudgetedSpening int64 `json:"unbudgeted_spending_cents"`
+		Projected         int64 `json:"projected_in_budgeted_cents"`
 	} `json:"totals"`
 }
 
@@ -194,6 +209,8 @@ func TestBudgets(t *testing.T) {
 	e := reportFixture(t)
 	api, tok := e.api, e.tok
 	food := itoa(e.categoryID("Food & Drink"))
+	// Today is Nov 20, 2026: 20 of November's 30 days have passed.
+	e.budgets.SetNow(func() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.Local) })
 
 	load := func(month string) monthBudget {
 		t.Helper()
@@ -245,6 +262,54 @@ func TestBudgets(t *testing.T) {
 	}
 	if bud, rem, spent, _, _ := foodRow(load("2026-10")); val(bud) != int64(4000) || spent != 10000 || val(rem) != int64(-6000) {
 		t.Fatalf("Oct with default: budgeted=%v remaining=%v spent=%d", val(bud), val(rem), spent)
+	}
+	// November is in progress: $45 over 20 days projects to $67.50 for 30.
+	b = load("2026-11")
+	if b.Period.Status != "current" || b.Period.DaysInMonth != 30 || b.Period.DaysElapsed != 20 {
+		t.Fatalf("Nov period: %+v", b.Period)
+	}
+	for _, c := range b.Categories {
+		if c.Category.Name == "Food & Drink" && (c.Projected != 6750 || c.Alert != "reached") {
+			t.Fatalf("Nov food: projected=%d alert=%q", c.Projected, c.Alert)
+		}
+	}
+	if b.Totals.Projected != 6750 || len(b.TopOver) != 1 || b.TopOver[0].Category.Name != "Food & Drink" || b.TopOver[0].OverCents != 500 {
+		t.Fatalf("Nov totals/top over: %+v %+v", b.Totals, b.TopOver)
+	}
+	if o := load("2026-10"); o.Period.Status != "past" || o.Period.DaysElapsed != 31 || o.TopOver[0].OverCents != 6000 {
+		t.Fatalf("Oct period/top over: %+v %+v", o.Period, o.TopOver)
+	}
+
+	// History: oldest first, ending at the month asked for.
+	r = api.do("GET", "/api/v1/budgets/history?month=2026-11&months=2", tok, "")
+	var hist struct {
+		Months []struct {
+			Month     string `json:"month"`
+			Budgeted  int64  `json:"budgeted_cents"`
+			Spent     int64  `json:"spent_in_budgeted_cents"`
+			Remaining int64  `json:"remaining_cents"`
+			Over      int    `json:"over_category_count"`
+		} `json:"months"`
+	}
+	mustJSON(t, r.body, &hist)
+	if r.status != 200 || len(hist.Months) != 2 || hist.Months[0].Month != "2026-10" || hist.Months[0].Spent != 10000 ||
+		hist.Months[0].Remaining != -6000 || hist.Months[0].Over != 1 || hist.Months[1].Month != "2026-11" {
+		t.Fatalf("history: %d %s", r.status, r.body)
+	}
+
+	// A change from this month on leaves October alone; all_months rewrites it.
+	api.do("PUT", "/api/v1/budgets/"+food, tok, `{"amount_cents":5000}`)
+	if bud, _, _, _, _ := foodRow(load("2026-10")); val(bud) != int64(4000) {
+		t.Fatalf("Oct after this-month change: %v", val(bud))
+	}
+	if bud, _, _, _, _ := foodRow(load("2026-11")); val(bud) != int64(5000) {
+		t.Fatalf("Nov after this-month change: %v", val(bud))
+	}
+	if r := api.do("PUT", "/api/v1/budgets/"+food, tok, `{"amount_cents":4000,"applies_from":"all_months"}`); r.status != 200 {
+		t.Fatalf("all months: %d %s", r.status, r.body)
+	}
+	if bud, _, _, _, _ := foodRow(load("2026-10")); val(bud) != int64(4000) {
+		t.Fatalf("Oct after all-months change: %v", val(bud))
 	}
 
 	// An override replaces the default for one month only.
@@ -298,6 +363,11 @@ func TestBudgets(t *testing.T) {
 		{"PUT", "/api/v1/budgets/" + food, `{"amount_cents":"100"}`, http.StatusBadRequest},
 		{"PUT", "/api/v1/budgets/" + food, `{"amount_cents":1000000001}`, http.StatusBadRequest},
 		{"PUT", "/api/v1/budgets/" + food, `{}`, http.StatusBadRequest},
+		{"PUT", "/api/v1/budgets/" + food, `{"amount_cents":1,"applies_from":"later"}`, http.StatusBadRequest},
+		{"GET", "/api/v1/budgets/history", "", http.StatusBadRequest},
+		{"GET", "/api/v1/budgets/history?month=2026-11&months=0", "", http.StatusBadRequest},
+		{"GET", "/api/v1/budgets/history?month=2026-11&months=25", "", http.StatusBadRequest},
+		{"GET", "/api/v1/budgets/history?month=2026-11&months=x", "", http.StatusBadRequest},
 		{"PUT", "/api/v1/budgets/" + food, `{"amount_cents":1,"month":"2026-11"}`, http.StatusBadRequest},
 		{"PUT", "/api/v1/budgets/99999", `{"amount_cents":100}`, http.StatusNotFound},
 		{"PUT", "/api/v1/budgets/abc", `{"amount_cents":100}`, http.StatusNotFound},

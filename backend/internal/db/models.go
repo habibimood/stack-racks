@@ -27,9 +27,10 @@ type Account struct {
 	BalanceUpdatedAt      sql.NullString
 }
 
-type BudgetDefault struct {
+type BudgetDefaultHistory struct {
 	CategoryID  int64
-	AmountCents int64
+	FromMonth   string
+	AmountCents sql.NullInt64
 	UpdatedAt   string
 }
 
