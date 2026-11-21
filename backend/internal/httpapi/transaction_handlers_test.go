@@ -273,7 +273,7 @@ func TestTransfersAreMatchedAndClassified(t *testing.T) {
 		"pay-out":     "transfer_internal",
 		"pay-in":      "transfer_internal",
 		"dinner":      "spending",
-		"zelle":       "transfer_external",
+		"zelle":       "spending", // sent to a person: spending (owner decision, 2026-11-20)
 		"mortgage":    "spending",
 		"mortgage-in": "transfer_internal",
 	}

@@ -37,24 +37,6 @@ export const BudgetsPage = () => (
   </ComingSoon>
 )
 
-export const ReportsPage = () => (
-  <ComingSoon path="/reports" title="Reports coming soon">
-    Monthly income, spending by category and account, top merchants, and trends.
-  </ComingSoon>
-)
-
-export const CategoriesPage = () => (
-  <ComingSoon path="/categories" title="Categories & rules coming soon">
-    Your custom categories and the merchant rules that categorize transactions automatically.
-  </ComingSoon>
-)
-
-export const SettingsPage = () => (
-  <ComingSoon path="/settings" title="Settings coming soon">
-    Link and re-link banks, run a sync, and manage your session.
-  </ComingSoon>
-)
-
 export const NotFoundPage = () => (
   <EmptyState
     icon={Compass}

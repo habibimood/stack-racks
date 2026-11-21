@@ -6,9 +6,11 @@
 // transfers):
 //
 //   - spending:          counts toward spending; refunds (positive amounts)
-//     reduce it, so a category can net negative in a month
+//     reduce it, so a category can net negative in a month. Includes money
+//     sent to an unlinked card, a person, or another bank.
 //   - income:            counts as income
-//   - transfer_external: money sent to / received from people
+//   - transfer_external: money received from people (always money in now, so
+//     SentToPeopleCents stays 0)
 //   - transfer_internal, excluded: not counted
 //
 // Net savings = income - spending. Net cash flow = net savings + received from

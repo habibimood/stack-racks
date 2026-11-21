@@ -443,12 +443,34 @@ export interface paths {
          * Monthly report across all accounts, or one account
          * @description Every amount is a **positive** number of cents ("spent 123456" = $1,234.56 out), unlike
          *     transactions, where negative = money out. Each transaction counts by its `flow`:
-         *     `spending` (refunds reduce it, so a category can be negative), `income`,
-         *     `transfer_external` (sent to / received from people); internal transfers, card payments,
-         *     and hidden or removed transactions count nowhere. Pending transactions count. A
+         *     `spending` (refunds reduce it, so a category can be negative; includes card payments to
+         *     unlinked cards and money sent to people), `income`, `transfer_external` (received from
+         *     people); transfers between linked accounts and hidden or removed transactions count nowhere. Pending transactions count. A
          *     transaction belongs to the month of its `date`.
          */
         get: operations["getMonthlyReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/monthly/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The transactions behind one category total of the monthly report
+         * @description The month's transactions that make up one entry of `spending_by_category`
+         *     (`flow=spending`) or `income_by_category` (`flow=income`), newest first, counted
+         *     exactly as the report counts them. `total_cents` equals that entry's `amount_cents`.
+         */
+        get: operations["getMonthlyCategoryTransactions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -811,7 +833,7 @@ export interface components {
             hidden: boolean;
             pending: boolean;
             /**
-             * @description How this transaction counts in reports, decided by the server. `spending`: counts toward spending (positive amounts are refunds and offset it). `income`: counts as income. `transfer_internal`: money between your own accounts, including credit-card payments (the card purchases are the spending); not counted. `transfer_external`: money sent to or received from other people (e.g. Zelle); not spending or income, but shown in monthly statements and counted in net cash flow. `excluded`: hidden or removed.
+             * @description How this transaction counts in reports, decided by the server. `spending`: counts toward spending (positive amounts are refunds and offset it). Includes money leaving for an account that is not linked: card payments to unlinked cards, Zelle sent to people, transfers to other banks. `income`: counts as income. `transfer_internal`: money between your own linked accounts, including card payments paired with a linked card (the card purchases are the spending); not counted. `transfer_external`: money received from other people (e.g. Zelle); not income, but counted in net cash flow. `excluded`: hidden or removed.
              * @enum {string}
              */
             flow: "spending" | "income" | "transfer_internal" | "transfer_external" | "excluded";
@@ -862,7 +884,7 @@ export interface components {
             net_savings_cents: number;
             /**
              * Format: int64
-             * @description Money sent to other people (transfer_external out), e.g. Zelle.
+             * @description Always 0. Money sent to people counts as spending; kept for compatibility.
              */
             sent_to_people_cents: number;
             /** Format: int64 */
@@ -879,6 +901,18 @@ export interface components {
              */
             amount_cents: number;
             transaction_count: number;
+        };
+        MonthlyCategoryTransactions: {
+            /** @example 2026-11 */
+            month: string;
+            /** @enum {string} */
+            flow: "spending" | "income";
+            /**
+             * Format: int64
+             * @description Positive cents, like the report; spending is net of refunds.
+             */
+            total_cents: number;
+            transactions: components["schemas"]["Transaction"][];
         };
         MonthlyReport: {
             /** @example 2026-11 */
@@ -1847,6 +1881,35 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getMonthlyCategoryTransactions: {
+        parameters: {
+            query: {
+                /** @description Calendar month, YYYY-MM. */
+                month: components["parameters"]["MonthQuery"];
+                flow: "spending" | "income";
+                /** @description A category id, or `none` for transactions without a category. */
+                category_id: number | "none";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The category's transactions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyCategoryTransactions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
     };

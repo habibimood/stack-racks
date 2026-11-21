@@ -152,6 +152,7 @@ func TestProtectedRoutesRequireValidToken(t *testing.T) {
 		{"POST", "/api/v1/auth/logout", ""},
 		{"GET", "/api/v1/settings", ""},
 		{"PATCH", "/api/v1/settings", `{"report_view":"treemap"}`},
+		{"GET", "/api/v1/reports/monthly/transactions?month=2026-11&flow=spending&category_id=none", ""},
 	}
 	for _, rt := range routes {
 		for _, tok := range []string{"", "bogus-token"} {

@@ -1,27 +1,11 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
 
 import { clearSession, setSession } from '@/auth/session'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import { newQueryClient } from '@/lib/query-client'
-import { routes } from '@/routes'
 import { json, serve } from '@/test/fetch-mock'
+import { renderAt } from '@/test/render'
 
 const future = new Date(Date.now() + 3600_000).toISOString()
-
-function renderAt(path: string) {
-  const router = createMemoryRouter(routes, { initialEntries: [path] })
-  render(
-    <QueryClientProvider client={newQueryClient()}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
-    </QueryClientProvider>,
-  )
-  return router
-}
 
 const accounts = {
   accounts: [

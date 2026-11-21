@@ -92,13 +92,15 @@ func TestMonthlyReport(t *testing.T) {
 	if r.status != 200 || rep.Month != "2026-11" {
 		t.Fatalf("report: %d %s", r.status, r.body)
 	}
-	// Spending: 40 + 15 (pending) - 10 (refund). The card payment, hidden
-	// purchase, Zelle, and other months are not spending.
-	want := totals{Income: 500000, Spending: 4500, Savings: 495500, Sent: 2500, Received: 4000, CashFlow: 495500 + 4000 - 2500}
+	// Spending: 40 + 15 (pending) - 10 (refund) on the card, plus the 25 Zelle
+	// sent to a person. The paired card payment, hidden purchase, and other
+	// months are not spending; the Zelle received is cash flow, not income.
+	want := totals{Income: 500000, Spending: 7000, Savings: 493000, Sent: 0, Received: 4000, CashFlow: 493000 + 4000}
 	if rep.Totals != want {
 		t.Fatalf("totals = %+v, want %+v", rep.Totals, want)
 	}
-	if len(rep.Spending) != 1 || rep.Spending[0].Category.Name != "Food & Drink" || rep.Spending[0].Amount != 4500 || rep.Spending[0].Count != 3 {
+	if len(rep.Spending) != 2 || rep.Spending[0].Category.Name != "Food & Drink" || rep.Spending[0].Amount != 4500 || rep.Spending[0].Count != 3 ||
+		rep.Spending[1].Category.Name != "Transfer Out" || rep.Spending[1].Amount != 2500 {
 		t.Errorf("spending by category: %+v", rep.Spending)
 	}
 	if len(rep.Income) != 1 || rep.Income[0].Amount != 500000 {
@@ -113,7 +115,7 @@ func TestMonthlyReport(t *testing.T) {
 				t.Errorf("card account: %+v", a)
 			}
 		case "checking":
-			if a.Spending != 0 || a.Income != 500000 {
+			if a.Spending != 2500 || a.Income != 500000 { // the Zelle sent
 				t.Errorf("checking account: %+v", a)
 			}
 		}
@@ -121,12 +123,14 @@ func TestMonthlyReport(t *testing.T) {
 	if len(rep.Accounts) != 2 || cardID == 0 {
 		t.Errorf("accounts: %+v", rep.Accounts)
 	}
-	if len(rep.Merchants) != 2 || rep.Merchants[0].Name != "Starbucks" || rep.Merchants[0].Spending != 3000 || rep.Merchants[0].Count != 2 ||
-		rep.Merchants[1].Name != "Blue Bottle" || rep.Merchants[1].Spending != 1500 {
+	// Without a merchant name, the Zelle is listed by its bank description.
+	if len(rep.Merchants) != 3 || rep.Merchants[0].Name != "Starbucks" || rep.Merchants[0].Spending != 3000 || rep.Merchants[0].Count != 2 ||
+		rep.Merchants[1].Name != "POS zelle-out" || rep.Merchants[1].Spending != 2500 ||
+		rep.Merchants[2].Name != "Blue Bottle" || rep.Merchants[2].Spending != 1500 {
 		t.Errorf("top merchants: %+v", rep.Merchants)
 	}
 	if len(rep.Trend) != 6 || rep.Trend[0].Month != "2026-06" || rep.Trend[5].Month != "2026-11" ||
-		rep.Trend[4].Spending != 10000 || rep.Trend[5].Spending != 4500 || rep.Trend[0].Spending != 0 {
+		rep.Trend[4].Spending != 10000 || rep.Trend[5].Spending != 7000 || rep.Trend[0].Spending != 0 {
 		t.Errorf("trend: %+v", rep.Trend)
 	}
 
@@ -226,7 +230,8 @@ func TestBudgets(t *testing.T) {
 	if bud, rem, spent, _, _ := foodRow(b); bud != nil || rem != nil || spent != 4500 {
 		t.Fatalf("before any budget: budgeted=%v remaining=%v spent=%d", val(bud), val(rem), spent)
 	}
-	if b.Totals.Spent != 4500 || b.Totals.UnbudgetedSpening != 4500 || b.Totals.Budgeted != 0 {
+	// The Zelle (Transfer Out, not budgetable) is unbudgeted spending.
+	if b.Totals.Spent != 7000 || b.Totals.UnbudgetedSpening != 7000 || b.Totals.Budgeted != 0 {
 		t.Fatalf("totals before: %+v", b.Totals)
 	}
 
@@ -251,7 +256,7 @@ func TestBudgets(t *testing.T) {
 	if bud, rem, _, def, ovr := foodRow(b); val(bud) != int64(10000) || val(rem) != int64(5500) || val(def) != int64(4000) || val(ovr) != int64(10000) {
 		t.Fatalf("Nov with override: budgeted=%v remaining=%v default=%v override=%v", val(bud), val(rem), val(def), val(ovr))
 	}
-	if b.Totals.Budgeted != 10000 || b.Totals.SpentInBudgeted != 4500 || b.Totals.Remaining != 5500 || b.Totals.UnbudgetedSpening != 0 {
+	if b.Totals.Budgeted != 10000 || b.Totals.SpentInBudgeted != 4500 || b.Totals.Remaining != 5500 || b.Totals.UnbudgetedSpening != 2500 {
 		t.Fatalf("totals with override: %+v", b.Totals)
 	}
 	if bud, _, _, _, _ := foodRow(load("2026-12")); val(bud) != int64(4000) {

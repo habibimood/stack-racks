@@ -37,7 +37,7 @@ Create directories as they are needed. Do not scaffold parts that are not in the
 4. **Encrypt Plaid access tokens at rest.** Never return them from the API.
 5. **Plaid Production approved** by the owner (2026-11-18, step 2d). Keep Sandbox and Production data in separate database files (enforced at startup).
 6. **The server owns the logic.** Transfer detection, budget math, and report aggregation live in Go. Clients only render JSON.
-7. **Transfers and credit-card payments are not spending.** Counting both a purchase and its card payment double-counts spending.
+7. **Never count the same dollars twice.** A transfer or card payment between two *linked* accounts is not spending (the card purchases are). Money that leaves for an account that is not linked (a card payment to an unlinked card, a Zelle to a person) is spending, so totals match what left the bank (owner decision, 2026-11-20).
 8. **One ingestion pipeline.** Plaid sync and CSV import write through the same code path, with duplicate detection.
 9. **Migrations are forward-only** and applied with `goose`. Never edit the database by hand and never edit a migration that has already been applied.
 10. **Do not hand-edit generated code** (sqlc output, OpenAPI clients). Change the source and regenerate.
@@ -98,7 +98,7 @@ Mark items as they are completed.
 - [ ] 5. React web app
   - [x] 5a. App shell (sidebar, login, theme), generated API client, Accounts page
   - [ ] 5b. Docker Compose, nginx, and Tailscale deploy
-  - [ ] 5c. Pages: dashboard, transactions, budgets, reports, categories & rules, settings (from owner's design examples)
+  - [ ] 5c. Pages: dashboard, transactions, budgets, reports, categories & rules, settings (from owner's design examples). Done so far: Reports (pie/treemap, click a category for its transactions, edit a transaction's category and notes there), category colors, default report view in Settings
 - [ ] 6. Kotlin Android app (read-heavy first)
 - [ ] 7. Biometrics, backups, hardening
 
@@ -120,14 +120,14 @@ Mark items as they are completed.
 - **UI direction (owner, 2026-11-20):** grey surfaces instead of flat white in both themes (soft grey light, charcoal dark); red and green as the accent pair (red = spending/over budget, green = income/under budget). Monthly reports offer a pie (donut, category colors) and a treemap (tile size = spending, color = vs budget) that the user can toggle, with the default from `report_view`. Applies to web and Android.
 - **Categorization rules:** merchant rules, opt-in per edit (`create_rule` on a transaction edit). A rule matches the same merchant (or, without one, the cleaned bank description) and applies to past and future transactions. Precedence: manual category > rule > bank category. No "contains", amount, or account conditions.
 - **Budgets:** monthly, per expense category only. A recurring default per category plus optional one-month overrides. No rollover. `0` is a valid budget.
-- **Reports:** amounts are positive cents. Pending transactions count. A transaction belongs to the month of its `date`. Net savings = income - spending; net cash flow = net savings + received from people - sent to people.
+- **Reports:** amounts are positive cents. Pending transactions count. A transaction belongs to the month of its `date`. Net savings = income - spending; net cash flow = net savings + received from people (money sent out is already spending).
 - **CSV import:** deferred by owner (2026-11-20). All accounts (BofA checking, Amex Blue Cash Preferred, Chase Freedom Unlimited) are within Plaid's 730-day history.
 - **Pending → posted:** the posted transaction inherits the user's edits from the pending one.
 - **Removed by the bank:** keep the transaction, flag it (`removed_at`), and hide it from lists and reports. Never delete.
 - **Refunds:** positive amounts that offset spending in their category (not hidden, not income).
-- **Transfers:** categories have a kind (`expense`, `income`, `transfer`). Transfers between the owner's own accounts are paired automatically (opposite amounts, different accounts, within 5 days) and never counted. Credit-card spending counts at purchase, by category; card payments are internal transfers. The user overrides by changing the category.
+- **Transfers:** categories have a kind (`expense`, `income`, `transfer`). Transfers between the owner's own linked accounts are paired automatically (opposite amounts, different accounts, within 5 days) and never counted. Credit-card spending counts at purchase, by category; a card payment paired with its linked card is an internal transfer. An unpaired card payment or transfer out of checking/savings (the other account isn't linked) is spending, in its own category (e.g. "Credit Card Payment"); linking that account later pairs it and it stops counting. The user overrides by changing the category.
 - **Loan payments** (car, mortgage, student loan) are spending, like rent and utilities.
-- **Zelle/Venmo to or from people:** transfers by default (not spending or income), but shown in monthly statements as "sent to / received from people" and counted in net cash flow (`transfer_external`).
+- **Zelle/Venmo to or from people:** money sent is spending (category "Transfer Out" unless recategorized; owner decision, 2026-11-20). Money received is not income but counts in net cash flow (`transfer_external`). `sent_to_people_cents` stays in the API and is always 0.
 - **History:** request the maximum 730 days when an Item is created (cannot be changed later).
 - **Sync:** poll every 24h (`PF_PLAID_SYNC_INTERVAL`) plus a manual sync endpoint. No webhooks.
 - **Token encryption key:** `PF_TOKEN_ENCRYPTION_KEY`, generated and held by the owner. Losing it means re-linking banks; include it in backups (step 7).
