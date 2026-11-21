@@ -16,6 +16,7 @@ export const queryKeys = {
   budgets: ['budgets'] as const,
   monthBudget: (month: string) => ['budgets', month] as const,
   settings: ['settings'] as const,
+  rules: ['rules'] as const,
   transactions: ['transactions'] as const,
   monthTransactions: (month: string) => ['transactions', 'month', month] as const,
 }
@@ -104,19 +105,71 @@ export function useUpdateSettings() {
   })
 }
 
-export function useUpdateCategoryColor() {
+/**
+ * After a category or rule changes: categories and colors are embedded in
+ * reports, budgets, transactions, and rules, and a rule change recategorizes
+ * transactions, so refresh all of them.
+ */
+function useInvalidateCategorized() {
   const qc = useQueryClient()
+  return () =>
+    Promise.all(
+      [queryKeys.categories, queryKeys.rules, queryKeys.reports, queryKeys.budgets, queryKeys.transactions].map(
+        (queryKey) => qc.invalidateQueries({ queryKey }),
+      ),
+    )
+}
+
+export function useCreateCategory() {
+  const invalidate = useInvalidateCategorized()
   return useMutation({
-    mutationFn: ({ id, color }: { id: number; color: string }) =>
-      unwrap(api.PATCH('/api/v1/categories/{categoryId}', { params: { path: { categoryId: id } }, body: { color } })),
-    // Category colors are embedded in reports, budgets, and transactions too.
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.categories }),
-        qc.invalidateQueries({ queryKey: queryKeys.transactions }),
-        qc.invalidateQueries({ queryKey: queryKeys.reports }),
-        qc.invalidateQueries({ queryKey: queryKeys.budgets }),
-      ]),
+    mutationFn: (body: Schemas['CategoryCreate']) => unwrap(api.POST('/api/v1/categories', { body })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUpdateCategory() {
+  const invalidate = useInvalidateCategorized()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Schemas['CategoryUpdate'] }) =>
+      unwrap(api.PATCH('/api/v1/categories/{categoryId}', { params: { path: { categoryId: id } }, body })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeleteCategory() {
+  const invalidate = useInvalidateCategorized()
+  return useMutation({
+    mutationFn: (id: number) =>
+      unwrap(api.DELETE('/api/v1/categories/{categoryId}', { params: { path: { categoryId: id } } })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRules() {
+  return useQuery({
+    queryKey: queryKeys.rules,
+    queryFn: () => unwrap(api.GET('/api/v1/rules')),
+    select: (d) => d.rules,
+  })
+}
+
+export function useUpdateRule() {
+  const invalidate = useInvalidateCategorized()
+  return useMutation({
+    mutationFn: ({ id, categoryId }: { id: number; categoryId: number }) =>
+      unwrap(
+        api.PATCH('/api/v1/rules/{ruleId}', { params: { path: { ruleId: id } }, body: { category_id: categoryId } }),
+      ),
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeleteRule() {
+  const invalidate = useInvalidateCategorized()
+  return useMutation({
+    mutationFn: (id: number) => unwrap(api.DELETE('/api/v1/rules/{ruleId}', { params: { path: { ruleId: id } } })),
+    onSuccess: invalidate,
   })
 }
 
@@ -132,6 +185,7 @@ export function useUpdateTransaction() {
         qc.invalidateQueries({ queryKey: queryKeys.reports }),
         qc.invalidateQueries({ queryKey: queryKeys.budgets }),
         qc.invalidateQueries({ queryKey: queryKeys.transactions }),
+        qc.invalidateQueries({ queryKey: queryKeys.rules }),
       ]),
   })
 }

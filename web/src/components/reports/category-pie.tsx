@@ -3,7 +3,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { formatCents } from '@/lib/money'
 import { formatShare, type Slice } from '@/lib/report-chart'
 
-import { ChartTooltip } from './chart-tooltip'
+import { ChartTooltip, TOOLTIP_WRAPPER_STYLE } from './chart-tooltip'
 
 /** Donut of category shares with the month's total in the middle. */
 export function CategoryPie({
@@ -41,10 +41,10 @@ export function CategoryPie({
               <Cell key={s.key} fill={s.color} />
             ))}
           </Pie>
-          <Tooltip content={<ChartTooltip />} />
+          <Tooltip content={<ChartTooltip />} wrapperStyle={TOOLTIP_WRAPPER_STYLE} />
         </PieChart>
       </ResponsiveContainer>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+      <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center">
         <span className="text-muted-foreground text-xs">{label}</span>
         <span className="text-2xl font-semibold tabular-nums">{formatCents(totalCents)}</span>
       </div>

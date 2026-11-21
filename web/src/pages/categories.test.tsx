@@ -1,0 +1,161 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import { clearSession, setSession } from '@/auth/session'
+import { json, serve } from '@/test/fetch-mock'
+import { renderAt } from '@/test/render'
+
+const future = new Date(Date.now() + 3600_000).toISOString()
+const cat = (id: number, name: string, color: string, kind = 'expense', custom = false) => ({
+  id, name, color, kind, plaid_primary: null, custom,
+})
+const food = cat(8, 'Food & Drink', '#f59e0b')
+const income = cat(1, 'Income', '#22c55e', 'income')
+const coffee = cat(30, 'Coffee', '#f43f5e', 'expense', true)
+
+type Call = { method: string; path: string; body?: unknown }
+
+function api(calls: Call[], opts: { deleteCategory?: 'ok' | 'in-use'; rules?: unknown[] } = {}) {
+  let categories = [food, income, coffee]
+  let rules = opts.rules ?? [
+    { id: 5, label: 'Starbucks', category: coffee, transaction_count: 12, created_at: future, updated_at: future },
+  ]
+  const record = async (req: Request) => {
+    const path = new URL(req.url).pathname
+    const text = await req.text()
+    calls.push({ method: req.method, path, ...(text ? { body: JSON.parse(text) } : {}) })
+  }
+  serve({
+    'GET /api/v1/categories': () => json(200, { categories }),
+    'POST /api/v1/categories': (req) => {
+      void record(req)
+      const created = cat(31, 'Side gig', '#0369a1', 'income', true)
+      categories = [...categories, created]
+      return json(201, created)
+    },
+    'PATCH /api/v1/categories/30': (req) => {
+      void record(req)
+      categories = categories.map((c) => (c.id === 30 ? { ...c, name: 'Cafés' } : c))
+      return json(200, { ...coffee, name: 'Cafés' })
+    },
+    'DELETE /api/v1/categories/30': (req) => {
+      void record(req)
+      if (opts.deleteCategory === 'in-use') {
+        return json(409, {
+          error: { code: 'conflict', message: 'Category has 3 transactions. Re-categorize them before deleting it.' },
+        })
+      }
+      categories = categories.filter((c) => c.id !== 30)
+      return new Response(null, { status: 204 })
+    },
+    'GET /api/v1/rules': () => json(200, { rules }),
+    'PATCH /api/v1/rules/5': (req) => {
+      void record(req)
+      return json(200, { ...(rules[0] as object), category: food })
+    },
+    'DELETE /api/v1/rules/5': (req) => {
+      void record(req)
+      rules = []
+      return new Response(null, { status: 204 })
+    },
+  })
+}
+
+describe('categories page', () => {
+  beforeEach(() => setSession({ token: 'tok', expiresAt: future }))
+  afterEach(() => clearSession())
+
+  it('creates a custom category', async () => {
+    const calls: Call[] = []
+    api(calls)
+    renderAt('/categories')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'New category' }))
+    const form = screen.getByRole('form', { name: 'New category' })
+    expect(within(form).getByRole('button', { name: 'Create' })).toBeDisabled()
+    await userEvent.type(within(form).getByLabelText('Name'), '  Side gig ')
+    await userEvent.selectOptions(within(form).getByLabelText('Type'), 'income')
+    await userEvent.click(within(form).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: 'POST', path: '/api/v1/categories', body: { name: 'Side gig', kind: 'income' } }]),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await within(screen.getByRole('list', { name: 'Income' })).findByText('Side gig')).toBeInTheDocument()
+  })
+
+  it('renames a custom category; built-ins only change color', async () => {
+    const calls: Call[] = []
+    api(calls)
+    renderAt('/categories')
+
+    const expenses = await screen.findByRole('list', { name: 'Expenses' })
+    expect(within(expenses).getByText('Coffee')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Food & Drink' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete Food & Drink' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Coffee' }))
+    const name = within(screen.getByRole('form', { name: 'Edit Coffee' })).getByLabelText('Name')
+    expect(name).toHaveValue('Coffee')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Cafés')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/categories/30', body: { name: 'Cafés' } }]),
+    )
+    expect(await within(screen.getByRole('list', { name: 'Expenses' })).findByText('Cafés')).toBeInTheDocument()
+  })
+
+  it("explains why a category in use can't be deleted", async () => {
+    const calls: Call[] = []
+    api(calls, { deleteCategory: 'in-use' })
+    renderAt('/categories')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Coffee' }))
+    expect(screen.getByRole('heading', { name: 'Delete “Coffee”?' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete category' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Category has 3 transactions. Re-categorize them before deleting it.',
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument() // stays open
+    expect(calls).toEqual([{ method: 'DELETE', path: '/api/v1/categories/30' }])
+  })
+
+  it('deletes an unused custom category', async () => {
+    const calls: Call[] = []
+    api(calls, { deleteCategory: 'ok' })
+    renderAt('/categories')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Coffee' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete category' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(within(screen.getByRole('list', { name: 'Expenses' })).queryByText('Coffee')).not.toBeInTheDocument(),
+    )
+  })
+
+  it('re-points and deletes a merchant rule', async () => {
+    const calls: Call[] = []
+    api(calls)
+    renderAt('/categories')
+
+    const rules = await screen.findByRole('list', { name: 'Merchant rules' })
+    expect(within(rules).getByText('Starbucks')).toBeInTheDocument()
+    expect(within(rules).getByText('12 transactions')).toBeInTheDocument()
+    const select = within(rules).getByRole('combobox', { name: 'Category for Starbucks' })
+    expect(select).toHaveValue('30')
+
+    await userEvent.selectOptions(select, '8')
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/rules/5', body: { category_id: 8 } }]),
+    )
+
+    await userEvent.click(within(rules).getByRole('button', { name: 'Delete rule for Starbucks' }))
+    expect(screen.getByText(/go back to the bank’s category/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete rule' }))
+    await waitFor(() => expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/api/v1/rules/5' }))
+    expect(await screen.findByText('No rules yet')).toBeInTheDocument()
+  })
+})

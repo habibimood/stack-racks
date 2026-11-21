@@ -2,7 +2,7 @@ import { ResponsiveContainer, Tooltip, Treemap } from 'recharts'
 
 import { formatCents } from '@/lib/money'
 
-import { ChartTooltip } from './chart-tooltip'
+import { ChartTooltip, TOOLTIP_WRAPPER_STYLE } from './chart-tooltip'
 
 export type Tile = {
   /** The slice key; React strips `key`, so Recharts passes this through instead. */
@@ -24,7 +24,7 @@ export function CategoryTreemap({ tiles, onSelect }: { tiles: Tile[]; onSelect?:
     <div className="h-80 w-full sm:h-96">
       <ResponsiveContainer width="100%" height="100%">
         <Treemap data={tiles} dataKey="amountCents" nameKey="name" isAnimationActive={false} content={<TileShape onSelect={onSelect} />}>
-          <Tooltip content={<ChartTooltip />} />
+          <Tooltip content={<ChartTooltip />} wrapperStyle={TOOLTIP_WRAPPER_STYLE} />
         </Treemap>
       </ResponsiveContainer>
     </div>
