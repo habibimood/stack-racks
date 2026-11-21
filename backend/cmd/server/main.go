@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -176,11 +177,12 @@ func newBankSync(ctx context.Context, cfg config.PlaidConfig, conn *sql.DB, logg
 	if err != nil {
 		return nil, err
 	}
+	client.SetLinkCustomization(cfg.LinkCustomization)
 	svc := banksync.NewService(conn, client, box, logger)
 	if err := svc.CheckEnvironment(ctx); err != nil {
 		return nil, err
 	}
-	logger.Info("plaid enabled", "env", cfg.Env)
+	logger.Info("plaid enabled", "env", cfg.Env, "link_customization", cmp.Or(cfg.LinkCustomization, "default"))
 	return svc, nil
 }
 

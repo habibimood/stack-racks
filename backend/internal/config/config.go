@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,9 @@ type PlaidConfig struct {
 	// TokenKey is the base64 32-byte key that encrypts Plaid access tokens.
 	TokenKey     string
 	SyncInterval time.Duration
+	// LinkCustomization is the Plaid Dashboard Link customization to use;
+	// empty means the one named "default".
+	LinkCustomization string
 }
 
 // Enabled reports whether Plaid credentials were provided.
@@ -51,6 +55,8 @@ func Load() (Config, error) {
 		ClientID: os.Getenv("PF_PLAID_CLIENT_ID"),
 		Secret:   os.Getenv("PF_PLAID_SECRET"),
 		TokenKey: os.Getenv("PF_TOKEN_ENCRYPTION_KEY"),
+
+		LinkCustomization: strings.TrimSpace(os.Getenv("PF_PLAID_LINK_CUSTOMIZATION")),
 	}
 	interval, err := time.ParseDuration(getenv("PF_PLAID_SYNC_INTERVAL", "24h"))
 	if err != nil {
