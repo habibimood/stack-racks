@@ -80,6 +80,19 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("plaid %s/%s (request %s)", e.ErrorType, e.ErrorCode, e.RequestID)
 }
 
+// ConfigDetail returns Plaid's error_message for errors about the request
+// itself (INVALID_REQUEST, INVALID_INPUT: a bad field, a Dashboard setting such
+// as a Link customization), and "" otherwise. Those messages describe our
+// request, not the user's accounts, so they are safe to log; other types'
+// messages may mention the bank or accounts and stay out of logs.
+func (e *Error) ConfigDetail() string {
+	switch e.ErrorType {
+	case "INVALID_REQUEST", "INVALID_INPUT":
+		return e.ErrorMessage
+	}
+	return ""
+}
+
 // Error codes this project reacts to.
 const (
 	CodeItemLoginRequired            = "ITEM_LOGIN_REQUIRED"

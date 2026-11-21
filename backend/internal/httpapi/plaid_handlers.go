@@ -206,7 +206,11 @@ func (s *server) plaidError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusServiceUnavailable, codeUpstreamError, "the bank's transactions are not ready yet; try again in a few minutes (PRODUCT_NOT_READY)")
 	case errors.As(err, &pe):
 		// The Plaid error code is safe to surface; the message may not be.
-		s.Logger.WarnContext(r.Context(), "plaid error", "route", routePattern(r), "err", err)
+		attrs := []any{"route", routePattern(r), "err", err}
+		if d := pe.ConfigDetail(); d != "" {
+			attrs = append(attrs, "detail", d)
+		}
+		s.Logger.WarnContext(r.Context(), "plaid error", attrs...)
 		writeError(w, http.StatusBadGateway, codeUpstreamError, "bank data provider error: "+pe.ErrorCode)
 	default:
 		s.internalError(w, r, err)
