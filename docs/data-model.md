@@ -288,6 +288,20 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
   spent, and remaining (negative when over), plus totals including spending outside budgeted
   categories. Spending is computed exactly as in the monthly report.
 
+## Category colors and settings (migration 9)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `categories` | `color` | TEXT | Lowercase `#rrggbb` chart color. Editable for every category, built-in included |
+| `settings` | `id` | INTEGER | Always 1: exactly one row |
+| | `report_view` | TEXT | `pie` or `treemap`: the monthly report's default chart, shared by web and Android |
+| | `updated_at` | TEXT | Timestamp |
+
+- Built-in categories get fixed distinct colors in the migration. New custom categories take the
+  first unused color of a 10-color custom palette (cycling once all are used); custom categories
+  that existed before migration 9 took the palette in creation order.
+- `GET /settings` and `PATCH /settings` read and change the settings row.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

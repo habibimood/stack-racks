@@ -28,6 +28,7 @@ tags:
   - name: transactions
   - name: reports
   - name: budgets
+  - name: settings
 
 paths:
   /healthz:
@@ -480,8 +481,8 @@ paths:
     patch:
       tags: [transactions]
       operationId: updateCategory
-      summary: Rename a custom category or change its kind
-      description: Changing the kind re-checks transfer pairs. Built-in categories return 409.
+      summary: Change a category's color, or rename a custom category or change its kind
+      description: Changing the kind re-checks transfer pairs. Built-in categories accept only `color` (409 otherwise).
       requestBody:
         required: true
         content:
@@ -502,7 +503,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Built-in category, or the new name is taken.
+          description: Renaming or re-kinding a built-in category, or the new name is taken.
           content:
             application/json:
               schema:
@@ -599,6 +600,46 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/settings:
+    get:
+      tags: [settings]
+      operationId: getSettings
+      summary: App-wide settings shared by the web and Android apps
+      responses:
+        '200':
+          description: Current settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [settings]
+      operationId: updateSettings
+      summary: Change settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsUpdate'
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1164,7 +1205,7 @@ components:
 
     Category:
       type: object
-      required: [id, name, kind, plaid_primary, custom]
+      required: [id, name, kind, plaid_primary, custom, color]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
@@ -1177,7 +1218,10 @@ components:
           type: boolean
           description: >-
             Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment)
-            cannot be renamed or deleted.
+            cannot be renamed, deleted, or change kind; their color can change.
+        color:
+          $ref: '#/components/schemas/CategoryColor'
+          description: Chart color, lowercase #rrggbb.
 
     CategoryKind:
       type: string
@@ -1200,15 +1244,21 @@ components:
         kind:
           $ref: '#/components/schemas/CategoryKind'
           default: expense
+        color:
+          $ref: '#/components/schemas/CategoryColor'
+          description: Defaults to the next unused color of the custom palette.
 
     CategoryUpdate:
       type: object
       additionalProperties: false
       minProperties: 1
+      description: Built-in categories accept only `color`.
       properties:
         name: {type: string, minLength: 1, maxLength: 50}
         kind:
           $ref: '#/components/schemas/CategoryKind'
+        color:
+          $ref: '#/components/schemas/CategoryColor'
 
     Rule:
       type: object
@@ -1247,6 +1297,33 @@ components:
       required: [category_id]
       properties:
         category_id: {type: integer, format: int64}
+
+    Settings:
+      type: object
+      required: [report_view, updated_at]
+      properties:
+        report_view:
+          $ref: '#/components/schemas/ReportView'
+        updated_at: {type: string, format: date-time}
+
+    SettingsUpdate:
+      type: object
+      additionalProperties: false
+      required: [report_view]
+      properties:
+        report_view:
+          $ref: '#/components/schemas/ReportView'
+
+    ReportView:
+      type: string
+      enum: [pie, treemap]
+      description: The monthly report's default chart. Clients may switch views; this is where they start.
+
+    CategoryColor:
+      type: string
+      pattern: '^#[0-9a-fA-F]{6}$'
+      examples: ['#f59e0b']
+      description: Hex color. Stored and returned lowercase.
 
     CategoryList:
       type: object

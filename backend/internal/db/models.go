@@ -48,6 +48,7 @@ type Category struct {
 	Kind          string
 	PlaidDetailed sql.NullString
 	Custom        int64
+	Color         string
 }
 
 type CategoryRule struct {
@@ -93,6 +94,12 @@ type Session struct {
 	CreatedAt  string
 	ExpiresAt  string
 	LastUsedAt string
+}
+
+type Setting struct {
+	ID         int64
+	ReportView string
+	UpdatedAt  string
 }
 
 type Transaction struct {

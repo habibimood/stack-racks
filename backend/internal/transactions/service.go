@@ -46,6 +46,8 @@ type Category struct {
 	// Custom categories are created by the owner; built-in ones (Plaid
 	// primaries, Credit Card Payment) cannot be renamed or deleted.
 	Custom bool
+	// Color is the chart color, lowercase #rrggbb.
+	Color string
 }
 
 type Transaction struct {

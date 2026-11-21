@@ -12,8 +12,9 @@ import (
 )
 
 type categoryInputJSON struct {
-	Name *string `json:"name"`
-	Kind *string `json:"kind"`
+	Name  *string `json:"name"`
+	Kind  *string `json:"kind"`
+	Color *string `json:"color"`
 }
 
 func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {
@@ -22,7 +23,7 @@ func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
 	}
-	c, err := s.Transactions.CreateCategory(r.Context(), transactions.CategoryInput{Name: in.Name, Kind: in.Kind})
+	c, err := s.Transactions.CreateCategory(r.Context(), transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color})
 	if err != nil {
 		s.categoryError(w, r, err)
 		return
@@ -40,11 +41,11 @@ func (s *server) updateCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
 	}
-	if in.Name == nil && in.Kind == nil {
-		writeError(w, http.StatusBadRequest, codeInvalidRequest, "request body must contain at least one of name, kind")
+	if in.Name == nil && in.Kind == nil && in.Color == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "request body must contain at least one of name, kind, color")
 		return
 	}
-	c, err := s.Transactions.UpdateCategory(r.Context(), id, transactions.CategoryInput{Name: in.Name, Kind: in.Kind})
+	c, err := s.Transactions.UpdateCategory(r.Context(), id, transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color})
 	if err != nil {
 		s.categoryError(w, r, err)
 		return

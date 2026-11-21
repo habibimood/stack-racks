@@ -19,6 +19,7 @@ import (
 	"personalfinance/backend/internal/dbtest"
 	"personalfinance/backend/internal/httpapi"
 	"personalfinance/backend/internal/reports"
+	"personalfinance/backend/internal/settings"
 	"personalfinance/backend/internal/transactions"
 )
 
@@ -51,6 +52,7 @@ func newAPI(t *testing.T, setPassword bool) *testAPI {
 		Transactions: txnSvc,
 		Reports:      reportSvc,
 		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
+		Settings:     settings.NewService(conn),
 		Logger:       slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	return &testAPI{t: t, handler: h, logs: logs, limiter: limiter}
@@ -148,6 +150,8 @@ func TestProtectedRoutesRequireValidToken(t *testing.T) {
 		{"PATCH", "/api/v1/accounts/1", `{"name":"x"}`},
 		{"GET", "/api/v1/auth/session", ""},
 		{"POST", "/api/v1/auth/logout", ""},
+		{"GET", "/api/v1/settings", ""},
+		{"PATCH", "/api/v1/settings", `{"report_view":"treemap"}`},
 	}
 	for _, rt := range routes {
 		for _, tok := range []string{"", "bogus-token"} {
