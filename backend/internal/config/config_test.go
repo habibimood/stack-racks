@@ -11,7 +11,7 @@ import (
 
 func clearEnv(t *testing.T) {
 	for _, k := range []string{"PF_DB_PATH", "PF_LISTEN_ADDR", "PF_SESSION_TTL", "PF_PLAID_ENV", "PF_PLAID_CLIENT_ID",
-		"PF_PLAID_SECRET", "PF_TOKEN_ENCRYPTION_KEY", "PF_PLAID_SYNC_INTERVAL", "PF_TEST_A", "PF_TEST_B", "PF_TEST_C", "PF_TEST_D"} {
+		"PF_PLAID_SECRET", "PF_TOKEN_ENCRYPTION_KEY", "PF_PLAID_SYNC_INTERVAL", "PF_PLAID_LINK_CUSTOMIZATION", "PF_TEST_A", "PF_TEST_B", "PF_TEST_C", "PF_TEST_D"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}

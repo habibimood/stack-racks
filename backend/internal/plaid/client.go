@@ -38,6 +38,8 @@ type Client struct {
 	clientID string
 	secret   string
 	http     *http.Client
+	// linkCustomization names the Dashboard Link customization; "" uses "default".
+	linkCustomization string
 }
 
 // New returns a client for env ("sandbox" or "production").
@@ -65,6 +67,10 @@ func NewWithBaseURL(baseURL, env string) *Client {
 
 func (c *Client) Env() string { return c.env }
 
+// SetLinkCustomization makes Link sessions use the named Link customization
+// from the Plaid Dashboard instead of the one named "default".
+func (c *Client) SetLinkCustomization(name string) { c.linkCustomization = name }
+
 // Error is Plaid's error object. Error() includes only the type and code, so
 // it is safe to log. Never put request bodies (which hold tokens) in errors.
 type Error struct {
@@ -78,6 +84,19 @@ type Error struct {
 
 func (e *Error) Error() string {
 	return fmt.Sprintf("plaid %s/%s (request %s)", e.ErrorType, e.ErrorCode, e.RequestID)
+}
+
+// ConfigDetail returns Plaid's error_message for errors about the request
+// itself (INVALID_REQUEST, INVALID_INPUT: a bad field, a Dashboard setting such
+// as a Link customization), and "" otherwise. Those messages describe our
+// request, not the user's accounts, so they are safe to log; other types'
+// messages may mention the bank or accounts and stay out of logs.
+func (e *Error) ConfigDetail() string {
+	switch e.ErrorType {
+	case "INVALID_REQUEST", "INVALID_INPUT":
+		return e.ErrorMessage
+	}
+	return ""
 }
 
 // Error codes this project reacts to.
@@ -196,6 +215,9 @@ func (c *Client) LinkTokenCreate(ctx context.Context, r LinkTokenRequest) (LinkT
 		"country_codes": []string{"US"},
 		"user":          map[string]any{"client_user_id": clientUserID},
 		"hosted_link":   hosted,
+	}
+	if c.linkCustomization != "" {
+		req["link_customization_name"] = c.linkCustomization
 	}
 	if r.AccessToken != "" {
 		req["access_token"] = r.AccessToken // update mode: products must be omitted
