@@ -4,8 +4,8 @@ import {
   Landmark,
   LayoutDashboard,
   PiggyBank,
-  Settings,
   Tags,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -24,4 +24,4 @@ export const mainNav: NavItem[] = [
   { title: 'Categories & Rules', path: '/categories', icon: Tags },
 ]
 
-export const secondaryNav: NavItem[] = [{ title: 'Settings', path: '/settings', icon: Settings }]
+export const secondaryNav: NavItem[] = [{ title: 'Profile', path: '/profile', icon: UserRound }]
