@@ -37,15 +37,23 @@ const page2 = [
   }),
   txn(1, '2026-11-03', -880, 'Sweetgreen', null, { pending: true }),
 ]
+const cardTxn = txn(6, '2026-11-12', -1999, 'Netflix', null, { account_id: 4 })
 
 function api(requests: string[] = [], extra: Parameters<typeof serve>[0] = {}) {
   serve({
-    'GET /api/v1/accounts': () => json(200, { accounts: [{ id: 3, name: 'Checking', mask: '0352' }] }),
+    'GET /api/v1/accounts': () =>
+      json(200, {
+        accounts: [
+          { id: 4, name: 'Blue Cash', mask: '1005', institution: 'American Express' },
+          { id: 3, name: 'Checking', mask: '0352', institution: null },
+        ],
+      }),
     'GET /api/v1/categories': () => json(200, { categories: [food, rent, income, ccp] }),
     'GET /api/v1/transactions': (req) => {
       const q = new URL(req.url).searchParams
       requests.push(q.toString())
       if (q.get('from') !== '2026-11-01') return json(200, { transactions: [], next_cursor: null })
+      if (q.get('account_id') === '4') return json(200, { transactions: [cardTxn], next_cursor: null })
       return q.get('cursor') === 'p2'
         ? json(200, { transactions: page2, next_cursor: null })
         : json(200, { transactions: page1, next_cursor: 'p2' })
@@ -115,6 +123,42 @@ describe('transactions page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(names()).toHaveLength(5)
     expect(router.state.location.search).toBe('?month=2026-11&sort=cost-asc') // sort is kept
+  })
+
+  it('filters by account on the server and shows each row’s account', async () => {
+    const requests: string[] = []
+    api(requests)
+    const router = renderAt('/transactions?month=2026-11')
+    await screen.findByRole('list', { name: 'Transactions' })
+    const select = screen.getByRole('combobox', { name: 'Account' })
+    await within(select).findByRole('option', { name: 'Blue Cash ••1005 · American Express' })
+    expect(within(select).getByRole('option', { name: 'All accounts' })).toBeInTheDocument()
+    expect(within(select).getByRole('option', { name: 'Checking ••0352' })).toBeInTheDocument()
+
+    await userEvent.selectOptions(select, '4')
+    await waitFor(() => expect(names()).toEqual(['Netflix']))
+    expect(requests.at(-1)).toBe('from=2026-11-01&to=2026-11-30&limit=500&account_id=4')
+    expect(router.state.location.search).toBe('?month=2026-11&account=4')
+    expect(screen.getByText('1 transaction')).toBeInTheDocument()
+    const row = within(screen.getByRole('list', { name: 'Transactions' })).getByRole('listitem')
+    expect(within(row).getByText('· Blue Cash ••1005')).toBeInTheDocument()
+
+    // Category and search filters narrow within the account; clearing drops the account too.
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'zzz')
+    expect(screen.getByText('Nothing matching “zzz” on Blue Cash ••1005 this month.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(names()).toHaveLength(5))
+    expect(router.state.location.search).toBe('?month=2026-11')
+    expect(select).toHaveValue('')
+  })
+
+  it('offers all accounts when an account has nothing that month', async () => {
+    api()
+    const router = renderAt('/transactions?month=2026-10&account=4')
+    expect(await screen.findByText('No transactions in October 2026')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing on Blue Cash ••1005 this month.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show all accounts' }))
+    expect(router.state.location.search).toBe('?month=2026-10')
   })
 
   it('opens the edit form on a row', async () => {
