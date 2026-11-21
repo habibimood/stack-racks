@@ -123,7 +123,7 @@ describe('transactions page', () => {
     await screen.findByRole('list', { name: 'Transactions' })
     await userEvent.click(screen.getByRole('button', { name: 'Edit Chipotle' }))
     const form = await screen.findByRole('form', { name: 'Edit Chipotle' })
-    expect(within(screen.getByRole('dialog')).getByText('· -$23.45')).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).getByText('-$23.45 · Tue, Nov 10')).toBeInTheDocument()
     await waitFor(() => expect(within(form).getByLabelText('Category')).toHaveValue('8'))
     expect(within(form).getByLabelText('Notes')).toHaveValue('team lunch')
 

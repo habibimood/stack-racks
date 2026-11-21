@@ -32,7 +32,7 @@ export function CategoryTransactionsDialog({
 
   return (
     <Dialog open={slice !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0">
         {current && <Body key={current.key} month={month} flow={flow} slice={current} />}
       </DialogContent>
     </Dialog>

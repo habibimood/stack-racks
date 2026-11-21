@@ -43,7 +43,7 @@ export function CategoryDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent>
         {/* Remount per open so the fields start from the category each time. */}
         {open && <CategoryForm category={category} onDone={() => onOpenChange(false)} />}
       </DialogContent>

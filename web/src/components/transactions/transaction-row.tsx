@@ -53,7 +53,7 @@ export function TransactionRow({
       <MerchantMark name={title} logo={t.merchant_logo_url} color={color} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <p className="min-w-0 truncate text-sm font-medium">{title}</p>
+          <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{title}</p>
           <div className="flex shrink-0 items-center gap-1">
             <p className={cn('text-sm font-medium tabular-nums', credit && 'text-positive')}>
               {formatCents(t.amount_cents, { plusSign: true })}
@@ -98,13 +98,14 @@ export function TransactionRow({
         )}
       </div>
       <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit transaction</DialogTitle>
-            <DialogDescription className="flex flex-wrap gap-x-1.5">
-              <span className="text-foreground truncate font-medium">{title}</span>
-              <span>· {formatCents(t.amount_cents, { plusSign: true })}</span>
-              <span>· {formatDay(t.date)}</span>
+            <DialogDescription>
+              <span className="text-foreground block font-medium">{title}</span>
+              <span>
+                {formatCents(t.amount_cents, { plusSign: true })} · {formatDay(t.date)}
+              </span>
             </DialogDescription>
           </DialogHeader>
           <TransactionEditForm t={t} onDone={() => setEditing(false)} />

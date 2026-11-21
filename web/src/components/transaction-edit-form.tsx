@@ -71,9 +71,6 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
           disabled={update.isPending}
           onChange={(e) => setName(e.target.value)}
         />
-        <p className="text-muted-foreground text-xs">
-          Shown instead of the bank&rsquo;s name. Leave empty to show &ldquo;{merchant}&rdquo;.
-        </p>
       </div>
 
       <div className="space-y-1.5">
