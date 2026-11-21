@@ -43,7 +43,7 @@ const (
 // Alert levels for a category's spending against its budget.
 const (
 	AlertNone    = "none"
-	AlertNear    = "near"    // at least 80% spent
+	AlertNear    = "near"    // at least the alert percent (a setting, default 80) spent
 	AlertReached = "reached" // 100% or more
 )
 
@@ -109,6 +109,8 @@ type MonthBudget struct {
 	Categories []CategoryBudget // every expense category, by name
 	Totals     Totals
 	TopOver    []OverCategory // up to 3, largest overspend first
+	// AlertPercent is the setting that alerts were computed with.
+	AlertPercent int64
 }
 
 // HistoryMonth is one month of budget vs. actual totals.
@@ -157,7 +159,11 @@ func (s *Service) Month(ctx context.Context, month string) (MonthBudget, error) 
 	if err != nil {
 		return MonthBudget{}, err
 	}
-	return build(m, periodOf(m, s.now()), cats, defaults, overrides, txns), nil
+	st, err := s.q.GetSettings(ctx)
+	if err != nil {
+		return MonthBudget{}, fmt.Errorf("get settings: %w", err)
+	}
+	return build(m, periodOf(m, s.now()), st.BudgetAlertPercent, cats, defaults, overrides, txns), nil
 }
 
 // History returns budget vs. actual totals for n months ending at month,
@@ -217,22 +223,22 @@ func project(spent int64, p Period) int64 {
 	return spent * int64(p.DaysInMonth) / int64(p.DaysElapsed)
 }
 
-// alertFor is near at 80% of the budget and reached at 100% (any spending
-// against a $0 budget).
-func alertFor(budgeted *int64, spent int64) string {
+// alertFor is near at percent% of the budget and reached at 100% (any
+// spending against a $0 budget).
+func alertFor(budgeted *int64, spent, percent int64) string {
 	switch {
 	case budgeted == nil || spent <= 0:
 		return AlertNone
 	case spent >= *budgeted:
 		return AlertReached
-	case spent*5 >= *budgeted*4:
+	case spent*100 >= *budgeted*percent:
 		return AlertNear
 	}
 	return AlertNone
 }
 
 // build is the pure budget-vs-actual computation.
-func build(m reports.Month, period Period, cats []transactions.Category, defaults []db.ListBudgetDefaultsAsOfRow,
+func build(m reports.Month, period Period, alertPercent int64, cats []transactions.Category, defaults []db.ListBudgetDefaultsAsOfRow,
 	overrides []db.ListBudgetOverridesRow, txns []transactions.Transaction) MonthBudget {
 	def := map[int64]int64{}
 	for _, d := range defaults {
@@ -249,7 +255,7 @@ func build(m reports.Month, period Period, cats []transactions.Category, default
 		}
 	}
 
-	out := MonthBudget{Month: m, Period: period}
+	out := MonthBudget{Month: m, Period: period, AlertPercent: alertPercent}
 	out.Totals.SpentCents = reports.Summarize(txns).SpendingCents
 	for _, c := range cats {
 		if c.Kind != transfers.KindExpense {
@@ -268,7 +274,7 @@ func build(m reports.Month, period Period, cats []transactions.Category, default
 			cb.BudgetedCents = ptr(v)
 		}
 		cb.ProjectedCents = project(cb.SpentCents, period)
-		cb.Alert = alertFor(cb.BudgetedCents, cb.SpentCents)
+		cb.Alert = alertFor(cb.BudgetedCents, cb.SpentCents, alertPercent)
 		if cb.BudgetedCents != nil {
 			cb.RemainingCents = ptr(*cb.BudgetedCents - cb.SpentCents)
 			out.Totals.BudgetedCents += *cb.BudgetedCents

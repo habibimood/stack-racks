@@ -27,13 +27,15 @@ type ValidationError struct {
 func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 
 type Settings struct {
-	ReportView string
-	UpdatedAt  time.Time
+	ReportView         string
+	BudgetAlertPercent int64
+	UpdatedAt          time.Time
 }
 
 // Update changes the given fields; nil fields are left unchanged.
 type Update struct {
-	ReportView *string
+	ReportView         *string
+	BudgetAlertPercent *int64
 }
 
 type Service struct {
@@ -62,6 +64,17 @@ func (s *Service) Update(ctx context.Context, in Update) (Settings, error) {
 			return Settings{}, fmt.Errorf("set report view: %w", err)
 		}
 	}
+	if in.BudgetAlertPercent != nil {
+		p := *in.BudgetAlertPercent
+		if p < 1 || p > 99 {
+			return Settings{}, &ValidationError{"budget_alert_percent", "must be between 1 and 99"}
+		}
+		if err := s.q.SetBudgetAlertPercent(ctx, db.SetBudgetAlertPercentParams{
+			BudgetAlertPercent: p, Now: database.FormatTimestamp(s.now()),
+		}); err != nil {
+			return Settings{}, fmt.Errorf("set budget alert percent: %w", err)
+		}
+	}
 	return get(ctx, s.q)
 }
 
@@ -74,5 +87,5 @@ func get(ctx context.Context, q *db.Queries) (Settings, error) {
 	if err != nil {
 		return Settings{}, fmt.Errorf("parse settings timestamp: %w", err)
 	}
-	return Settings{ReportView: r.ReportView, UpdatedAt: updated}, nil
+	return Settings{ReportView: r.ReportView, BudgetAlertPercent: r.BudgetAlertPercent, UpdatedAt: updated}, nil
 }

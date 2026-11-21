@@ -69,7 +69,7 @@ INSERT INTO accounts (
     ?1, ?2, ?3, 0, ?4, ?5, ?6,
     ?7, ?8, ?9, ?10, ?10, ?10
 )
-RETURNING id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at
+RETURNING id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at, color
 `
 
 type CreatePlaidAccountParams struct {
@@ -116,6 +116,7 @@ func (q *Queries) CreatePlaidAccount(ctx context.Context, arg CreatePlaidAccount
 		&i.AvailableBalanceCents,
 		&i.CreditLimitCents,
 		&i.BalanceUpdatedAt,
+		&i.Color,
 	)
 	return i, err
 }
@@ -200,7 +201,7 @@ func (q *Queries) FinishLinkSession(ctx context.Context, arg FinishLinkSessionPa
 }
 
 const getAccountByPlaidAccountID = `-- name: GetAccountByPlaidAccountID :one
-SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at FROM accounts WHERE plaid_account_id = ?1
+SELECT id, name, type, institution, opening_balance_cents, opening_balance_date, archived_at, created_at, updated_at, plaid_item_id, plaid_account_id, mask, current_balance_cents, available_balance_cents, credit_limit_cents, balance_updated_at, color FROM accounts WHERE plaid_account_id = ?1
 `
 
 func (q *Queries) GetAccountByPlaidAccountID(ctx context.Context, plaidAccountID sql.NullString) (Account, error) {
@@ -223,6 +224,7 @@ func (q *Queries) GetAccountByPlaidAccountID(ctx context.Context, plaidAccountID
 		&i.AvailableBalanceCents,
 		&i.CreditLimitCents,
 		&i.BalanceUpdatedAt,
+		&i.Color,
 	)
 	return i, err
 }

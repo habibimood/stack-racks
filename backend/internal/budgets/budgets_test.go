@@ -45,7 +45,7 @@ func TestBuild(t *testing.T) {
 		{CategoryID: travel.ID, AmountCents: 100000}, // December trip, say
 	}
 	m, _ := reports.ParseMonth("2026-11")
-	got := build(m, Period{Status: PeriodPast, DaysInMonth: 30, DaysElapsed: 30}, cats, defaults, overrides, txns)
+	got := build(m, Period{Status: PeriodPast, DaysInMonth: 30, DaysElapsed: 30}, 80, cats, defaults, overrides, txns)
 
 	type row struct {
 		name               string
@@ -110,7 +110,7 @@ func TestTopOverKeepsThree(t *testing.T) {
 		defaults = append(defaults, db.ListBudgetDefaultsAsOfRow{CategoryID: i, AmountCents: 1000})
 		txns = append(txns, transactions.Transaction{Date: "2026-11-02", AmountCents: -(1000 + i*100), Category: &cats[len(cats)-1], Flow: transfers.FlowSpending})
 	}
-	got := build(m, Period{Status: PeriodPast, DaysInMonth: 30, DaysElapsed: 30}, cats, defaults, nil, txns)
+	got := build(m, Period{Status: PeriodPast, DaysInMonth: 30, DaysElapsed: 30}, 80, cats, defaults, nil, txns)
 	if len(got.TopOver) != 3 || got.TopOver[0].OverCents != 500 || got.TopOver[2].OverCents != 300 {
 		t.Fatalf("top over = %+v", got.TopOver)
 	}
@@ -135,8 +135,17 @@ func TestAlertFor(t *testing.T) {
 		{p(10000), -500, AlertNone}, // net refund
 	}
 	for _, c := range cases {
-		if got := alertFor(c.budget, c.spent); got != c.want {
+		if got := alertFor(c.budget, c.spent, 80); got != c.want {
 			t.Errorf("alertFor(%v, %d) = %q, want %q", c.budget, c.spent, got, c.want)
+		}
+	}
+	// A lower setting flags earlier.
+	for _, c := range []struct {
+		spent int64
+		want  string
+	}{{6499, AlertNone}, {6500, AlertNear}, {9999, AlertNear}, {10000, AlertReached}} {
+		if got := alertFor(p(10000), c.spent, 65); got != c.want {
+			t.Errorf("alertFor(65%%, %d) = %q, want %q", c.spent, got, c.want)
 		}
 	}
 }
@@ -168,7 +177,7 @@ func TestPeriodAndProjection(t *testing.T) {
 func TestBuildEmptyMonth(t *testing.T) {
 	m, _ := reports.ParseMonth("2026-11")
 	food := transactions.Category{ID: 1, Name: "Food & Drink", Kind: "expense"}
-	got := build(m, Period{Status: PeriodFuture, DaysInMonth: 30}, []transactions.Category{food}, []db.ListBudgetDefaultsAsOfRow{{CategoryID: 1, AmountCents: 50000}}, nil, nil)
+	got := build(m, Period{Status: PeriodFuture, DaysInMonth: 30}, 80, []transactions.Category{food}, []db.ListBudgetDefaultsAsOfRow{{CategoryID: 1, AmountCents: 50000}}, nil, nil)
 	c := got.Categories[0]
 	if c.SpentCents != 0 || *c.RemainingCents != 50000 || got.Totals.RemainingCents != 50000 || got.Totals.SpentCents != 0 {
 		t.Fatalf("empty month: %+v %+v", c, got.Totals)

@@ -24,6 +24,7 @@ SET name                  = sqlc.arg(name),
     opening_balance_cents = sqlc.arg(opening_balance_cents),
     opening_balance_date  = sqlc.narg(opening_balance_date),
     archived_at           = sqlc.narg(archived_at),
+    color                 = sqlc.narg(color),
     updated_at            = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
 RETURNING *;
