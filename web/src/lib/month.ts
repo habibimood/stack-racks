@@ -34,3 +34,10 @@ export function formatDay(date: string): string {
   const [y, m, d] = date.split('-').map(Number)
   return dayName.format(new Date(Date.UTC(y, m - 1, d)))
 }
+
+/** monthRange("2026-02") === ["2026-02-01", "2026-02-28"] (inclusive). */
+export function monthRange(month: string): [string, string] {
+  const [y, m] = month.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`]
+}

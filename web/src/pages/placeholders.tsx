@@ -25,12 +25,6 @@ export const DashboardPage = () => (
   </ComingSoon>
 )
 
-export const TransactionsPage = () => (
-  <ComingSoon path="/transactions" title="Transactions coming soon">
-    Every transaction across your accounts, with search, filters, and recategorizing.
-  </ComingSoon>
-)
-
 export const BudgetsPage = () => (
   <ComingSoon path="/budgets" title="Budgets coming soon">
     Monthly budgets per category: budgeted vs. spent, with one-month overrides.

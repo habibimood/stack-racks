@@ -200,7 +200,9 @@ describe('reports page', () => {
     const dialog = await screen.findByRole('dialog')
 
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Edit Starbucks' }))
-    const form = within(dialog).getByRole('form', { name: 'Edit Starbucks' })
+    // The form opens in its own popup on top of the category popup.
+    const form = await screen.findByRole('form', { name: 'Edit Starbucks' })
+    expect(screen.getByRole('heading', { name: 'Edit transaction' })).toBeInTheDocument()
     const category = within(form).getByLabelText('Category')
     await waitFor(() => expect(category).toHaveValue('8'))
     expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled() // nothing changed yet
@@ -217,7 +219,8 @@ describe('reports page', () => {
       ]),
     )
     // The form closes and the popup refetches.
-    await waitFor(() => expect(within(dialog).queryByRole('form')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument())
+    expect(within(dialog).getByRole('list', { name: 'Transactions' })).toBeInTheDocument() // the category popup stays open
     await waitFor(() => expect(detailRequests).toBeGreaterThan(1))
   })
 
