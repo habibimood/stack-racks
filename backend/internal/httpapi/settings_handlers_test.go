@@ -34,7 +34,7 @@ func TestCategoryColors(t *testing.T) {
 			food = c
 		}
 	}
-	if len(list.Categories) != 19 || food.Color != "#f59e0b" {
+	if len(list.Categories) != 20 || food.Color != "#f59e0b" {
 		t.Fatalf("built-ins: %d categories, Food & Drink %q", len(list.Categories), food.Color)
 	}
 

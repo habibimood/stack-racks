@@ -165,15 +165,29 @@ type categoryBudgetJSON struct {
 	BudgetedCents    *int64        `json:"budgeted_cents"`
 	SpentCents       int64         `json:"spent_cents"`
 	RemainingCents   *int64        `json:"remaining_cents"`
+	ProjectedCents   int64         `json:"projected_cents"`
+	Alert            string        `json:"alert"`
 	TransactionCount int           `json:"transaction_count"`
 }
 
+type budgetPeriodJSON struct {
+	Status      string `json:"status"`
+	DaysInMonth int    `json:"days_in_month"`
+	DaysElapsed int    `json:"days_elapsed"`
+}
+
+type overCategoryJSON struct {
+	Category  *categoryJSON `json:"category"`
+	OverCents int64         `json:"over_cents"`
+}
+
 type budgetTotalsJSON struct {
-	BudgetedCents           int64 `json:"budgeted_cents"`
-	SpentCents              int64 `json:"spent_cents"`
-	SpentInBudgetedCents    int64 `json:"spent_in_budgeted_cents"`
-	RemainingCents          int64 `json:"remaining_cents"`
-	UnbudgetedSpendingCents int64 `json:"unbudgeted_spending_cents"`
+	BudgetedCents            int64 `json:"budgeted_cents"`
+	SpentCents               int64 `json:"spent_cents"`
+	SpentInBudgetedCents     int64 `json:"spent_in_budgeted_cents"`
+	RemainingCents           int64 `json:"remaining_cents"`
+	UnbudgetedSpendingCents  int64 `json:"unbudgeted_spending_cents"`
+	ProjectedInBudgetedCents int64 `json:"projected_in_budgeted_cents"`
 }
 
 func (s *server) monthBudget(w http.ResponseWriter, r *http.Request) {
@@ -184,18 +198,27 @@ func (s *server) monthBudget(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		Month      string               `json:"month"`
+		Period     budgetPeriodJSON     `json:"period"`
 		Categories []categoryBudgetJSON `json:"categories"`
 		Totals     budgetTotalsJSON     `json:"totals"`
+		TopOver    []overCategoryJSON   `json:"top_over"`
 	}{
 		Month:      b.Month.String(),
+		Period:     budgetPeriodJSON{Status: b.Period.Status, DaysInMonth: b.Period.DaysInMonth, DaysElapsed: b.Period.DaysElapsed},
+		TopOver:    make([]overCategoryJSON, 0, len(b.TopOver)),
 		Categories: make([]categoryBudgetJSON, 0, len(b.Categories)),
 		Totals: budgetTotalsJSON{
-			BudgetedCents:           b.Totals.BudgetedCents,
-			SpentCents:              b.Totals.SpentCents,
-			SpentInBudgetedCents:    b.Totals.SpentInBudgetedCents,
-			RemainingCents:          b.Totals.RemainingCents,
-			UnbudgetedSpendingCents: b.Totals.UnbudgetedSpendingCents,
+			BudgetedCents:            b.Totals.BudgetedCents,
+			SpentCents:               b.Totals.SpentCents,
+			SpentInBudgetedCents:     b.Totals.SpentInBudgetedCents,
+			RemainingCents:           b.Totals.RemainingCents,
+			UnbudgetedSpendingCents:  b.Totals.UnbudgetedSpendingCents,
+			ProjectedInBudgetedCents: b.Totals.ProjectedInBudgetedCents,
 		},
+	}
+	for i := range b.TopOver {
+		o := &b.TopOver[i]
+		out.TopOver = append(out.TopOver, overCategoryJSON{Category: toCategoryJSON(&o.Category), OverCents: o.OverCents})
 	}
 	for i := range b.Categories {
 		c := &b.Categories[i]
@@ -206,7 +229,48 @@ func (s *server) monthBudget(w http.ResponseWriter, r *http.Request) {
 			BudgetedCents:    c.BudgetedCents,
 			SpentCents:       c.SpentCents,
 			RemainingCents:   c.RemainingCents,
+			ProjectedCents:   c.ProjectedCents,
+			Alert:            c.Alert,
 			TransactionCount: c.TransactionCount,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type budgetHistoryMonthJSON struct {
+	Month                string `json:"month"`
+	BudgetedCents        int64  `json:"budgeted_cents"`
+	SpentInBudgetedCents int64  `json:"spent_in_budgeted_cents"`
+	RemainingCents       int64  `json:"remaining_cents"`
+	OverCategoryCount    int    `json:"over_category_count"`
+}
+
+func (s *server) budgetHistory(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	n := 12
+	if v := q.Get("months"); v != "" {
+		parsed, err := strconv.Atoi(v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest, "months must be an integer")
+			return
+		}
+		n = parsed
+	}
+	h, err := s.Budgets.History(r.Context(), q.Get("month"), n)
+	if err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	out := struct {
+		Months []budgetHistoryMonthJSON `json:"months"`
+	}{Months: make([]budgetHistoryMonthJSON, 0, len(h))}
+	for _, m := range h {
+		out.Months = append(out.Months, budgetHistoryMonthJSON{
+			Month:                m.Month.String(),
+			BudgetedCents:        m.BudgetedCents,
+			SpentInBudgetedCents: m.SpentInBudgetedCents,
+			RemainingCents:       m.RemainingCents,
+			OverCategoryCount:    m.OverCategoryCount,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -240,11 +304,20 @@ func (s *server) setBudgetDefault(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	amount, ok := decodeAmount(w, r)
-	if !ok {
+	var in struct {
+		AmountCents *int64 `json:"amount_cents"`
+		AppliesFrom string `json:"applies_from"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
 	}
-	if err := s.Budgets.SetDefault(r.Context(), id, amount); err != nil {
+	if in.AmountCents == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "amount_cents is required")
+		return
+	}
+	amount := *in.AmountCents
+	if err := s.Budgets.SetDefault(r.Context(), id, amount, in.AppliesFrom); err != nil {
 		s.reportError(w, r, err)
 		return
 	}

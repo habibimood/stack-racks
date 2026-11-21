@@ -488,9 +488,29 @@ export interface paths {
         };
         /**
          * Budget vs. actual for every expense category in a month
-         * @description A category's budget for the month is its override, else its recurring default, else none. No rollover. Spending is net of refunds and includes pending transactions, as in the monthly report.
+         * @description A category's budget for the month is its override, else the recurring budget in effect that month, else none. Recurring budgets take effect from a month, so past months keep the budget they had. No rollover. Spending is net of refunds and includes pending transactions, as in the monthly report.
          */
         get: operations["getMonthBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Budget vs. actual totals for a run of months
+         * @description One entry per month, oldest first, ending at `month`. Totals cover budgeted categories only, as in `MonthBudget.totals`.
+         */
+        get: operations["getBudgetHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -512,11 +532,14 @@ export interface paths {
         get?: never;
         /**
          * Set a category's recurring monthly budget
-         * @description Applies to every month without an override. Expense categories only (400 otherwise).
+         * @description Applies to months without an override. By default it takes effect from the current month and past months keep the budget they had; a category's first recurring budget also applies to past months. `applies_from: all_months` replaces the budget for every month. Expense categories only (400 otherwise).
          */
         put: operations["setBudgetDefault"];
         post?: never;
-        /** Remove a category's recurring budget (overrides are kept) */
+        /**
+         * Remove a category's recurring budget from the current month on
+         * @description Past months keep their budget. One-month overrides are kept.
+         */
         delete: operations["clearBudgetDefault"];
         options?: never;
         head?: never;
@@ -951,12 +974,29 @@ export interface components {
         };
         MonthBudget: {
             month: string;
+            /** @description Where the month stands relative to today (server's local date). */
+            period: {
+                /** @enum {string} */
+                status: "past" | "current" | "future";
+                days_in_month: number;
+                /** @description Days of the month so far, today included. All of them for a past month, 0 for a future one. */
+                days_elapsed: number;
+            };
+            /** @description Up to 3 budgeted categories that went over budget, largest overspend first. */
+            top_over: {
+                category: components["schemas"]["Category"];
+                /**
+                 * Format: int64
+                 * @description spent - budgeted (positive).
+                 */
+                over_cents: number;
+            }[];
             /** @description Every expense category (built-in and custom), by name. */
             categories: {
                 category: components["schemas"]["Category"];
                 /**
                  * Format: int64
-                 * @description Recurring monthly budget.
+                 * @description Recurring budget in effect this month.
                  */
                 default_cents: number | null;
                 /**
@@ -979,6 +1019,16 @@ export interface components {
                  * @description budgeted - spent; negative when over budget. Null without a budget.
                  */
                 remaining_cents: number | null;
+                /**
+                 * Format: int64
+                 * @description Month-end spending at the current pace (spent / days elapsed * days in month) for the current month; equals spent_cents for past and future months.
+                 */
+                projected_cents: number;
+                /**
+                 * @description near: at least 80% of the budget spent; reached: 100% or more (any spending against a $0 budget). none without a budget.
+                 * @enum {string}
+                 */
+                alert: "none" | "near" | "reached";
                 transaction_count: number;
             }[];
             totals: {
@@ -1001,6 +1051,11 @@ export interface components {
                  * @description Spending in categories without a budget, uncategorized, or outside expense categories.
                  */
                 unbudgeted_spending_cents: number;
+                /**
+                 * Format: int64
+                 * @description Sum of projected_cents over budgeted categories.
+                 */
+                projected_in_budgeted_cents: number;
             };
         };
         BudgetAmount: {
@@ -1009,6 +1064,35 @@ export interface components {
              * @description Whole cents. 0 is a valid budget ("don't spend here").
              */
             amount_cents: number;
+        };
+        BudgetDefaultAmount: {
+            /**
+             * Format: int64
+             * @description Whole cents. 0 is a valid budget ("don't spend here").
+             */
+            amount_cents: number;
+            /**
+             * @description this_month keeps past months' budgets; all_months rewrites them.
+             * @default this_month
+             * @enum {string}
+             */
+            applies_from: "this_month" | "all_months";
+        };
+        BudgetHistory: {
+            months: {
+                month: string;
+                /** Format: int64 */
+                budgeted_cents: number;
+                /** Format: int64 */
+                spent_in_budgeted_cents: number;
+                /**
+                 * Format: int64
+                 * @description budgeted - spent in budgeted categories; negative when over.
+                 */
+                remaining_cents: number;
+                /** @description Budgeted categories that went over budget that month. */
+                over_category_count: number;
+            }[];
         };
         BudgetSaved: {
             /** Format: int64 */
@@ -1939,6 +2023,34 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getBudgetHistory: {
+        parameters: {
+            query: {
+                /** @description Calendar month, YYYY-MM. */
+                month: components["parameters"]["MonthQuery"];
+                /** @description How many months, 1-24. Default 12. */
+                months?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetHistory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     setBudgetDefault: {
         parameters: {
             query?: never;
@@ -1951,7 +2063,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BudgetAmount"];
+                "application/json": components["schemas"]["BudgetDefaultAmount"];
             };
         };
         responses: {

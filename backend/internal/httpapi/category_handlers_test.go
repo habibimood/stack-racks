@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"personalfinance/backend/internal/budgets"
+	"personalfinance/backend/internal/plaid"
 	"personalfinance/backend/internal/plaid/plaidtest"
 )
 
@@ -35,17 +37,19 @@ type ruleTxn struct {
 }
 
 type ruleEnv struct {
-	t      *testing.T
-	api    *testAPI
-	fake   *plaidtest.Fake
-	tok    string
-	itemID int64
-	cursor int
+	t       *testing.T
+	api     *testAPI
+	fake    *plaidtest.Fake
+	tok     string
+	itemID  int64
+	cursor  int
+	budgets *budgets.Service
 }
 
 func newRuleEnv(t *testing.T) *ruleEnv {
-	api, fake := newPlaidAPI(t)
-	e := &ruleEnv{t: t, api: api, fake: fake, tok: api.login()}
+	env := newPlaidEnv(t, plaid.EnvSandbox)
+	api := env.api
+	e := &ruleEnv{t: t, api: api, fake: env.fake, tok: api.login(), budgets: env.budgets}
 	var item struct {
 		ID int64 `json:"id"`
 	}

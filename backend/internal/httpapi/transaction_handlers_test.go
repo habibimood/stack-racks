@@ -89,8 +89,8 @@ func TestTransactionsSyncListAndEdit(t *testing.T) {
 		} `json:"categories"`
 	}
 	mustJSON(t, api.do("GET", "/api/v1/categories", tok, "").body, &cats)
-	if len(cats.Categories) != 19 {
-		t.Fatalf("categories = %d, want 19", len(cats.Categories))
+	if len(cats.Categories) != 20 {
+		t.Fatalf("categories = %d, want 20", len(cats.Categories))
 	}
 	var shopping int64
 	for _, c := range cats.Categories {

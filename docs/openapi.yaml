@@ -831,9 +831,10 @@ paths:
       operationId: getMonthBudget
       summary: Budget vs. actual for every expense category in a month
       description: >-
-        A category's budget for the month is its override, else its recurring default, else
-        none. No rollover. Spending is net of refunds and includes pending transactions, as in
-        the monthly report.
+        A category's budget for the month is its override, else the recurring budget in effect
+        that month, else none. Recurring budgets take effect from a month, so past months keep
+        the budget they had. No rollover. Spending is net of refunds and includes pending
+        transactions, as in the monthly report.
       parameters:
         - $ref: '#/components/parameters/MonthQuery'
       responses:
@@ -850,6 +851,35 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/budgets/history:
+    get:
+      tags: [budgets]
+      operationId: getBudgetHistory
+      summary: Budget vs. actual totals for a run of months
+      description: >-
+        One entry per month, oldest first, ending at `month`. Totals cover budgeted
+        categories only, as in `MonthBudget.totals`.
+      parameters:
+        - $ref: '#/components/parameters/MonthQuery'
+        - name: months
+          in: query
+          required: false
+          description: How many months, 1-24. Default 12.
+          schema: {type: integer, minimum: 1, maximum: 24, default: 12}
+      responses:
+        '200':
+          description: The months
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetHistory'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/budgets/{categoryId}:
     parameters:
       - $ref: '#/components/parameters/BudgetCategoryId'
@@ -857,13 +887,17 @@ paths:
       tags: [budgets]
       operationId: setBudgetDefault
       summary: Set a category's recurring monthly budget
-      description: Applies to every month without an override. Expense categories only (400 otherwise).
+      description: >-
+        Applies to months without an override. By default it takes effect from the current
+        month and past months keep the budget they had; a category's first recurring budget
+        also applies to past months. `applies_from: all_months` replaces the budget for every
+        month. Expense categories only (400 otherwise).
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BudgetAmount'
+              $ref: '#/components/schemas/BudgetDefaultAmount'
       responses:
         '200':
           description: Saved
@@ -882,7 +916,8 @@ paths:
     delete:
       tags: [budgets]
       operationId: clearBudgetDefault
-      summary: Remove a category's recurring budget (overrides are kept)
+      summary: Remove a category's recurring budget from the current month on
+      description: Past months keep their budget. One-month overrides are kept.
       responses:
         '204':
           description: Removed (or there was none)
@@ -1600,22 +1635,45 @@ components:
 
     MonthBudget:
       type: object
-      required: [month, categories, totals]
+      required: [month, period, categories, totals, top_over]
       properties:
         month: {type: string}
+        period:
+          type: object
+          description: Where the month stands relative to today (server's local date).
+          required: [status, days_in_month, days_elapsed]
+          properties:
+            status: {type: string, enum: [past, current, future]}
+            days_in_month: {type: integer}
+            days_elapsed:
+              type: integer
+              description: Days of the month so far, today included. All of them for a past month, 0 for a future one.
+        top_over:
+          type: array
+          description: Up to 3 budgeted categories that went over budget, largest overspend first.
+          items:
+            type: object
+            required: [category, over_cents]
+            properties:
+              category:
+                $ref: '#/components/schemas/Category'
+              over_cents:
+                type: integer
+                format: int64
+                description: spent - budgeted (positive).
         categories:
           type: array
           description: Every expense category (built-in and custom), by name.
           items:
             type: object
-            required: [category, default_cents, override_cents, budgeted_cents, spent_cents, remaining_cents, transaction_count]
+            required: [category, default_cents, override_cents, budgeted_cents, spent_cents, remaining_cents, projected_cents, alert, transaction_count]
             properties:
               category:
                 $ref: '#/components/schemas/Category'
               default_cents:
                 type: [integer, 'null']
                 format: int64
-                description: Recurring monthly budget.
+                description: Recurring budget in effect this month.
               override_cents:
                 type: [integer, 'null']
                 format: int64
@@ -1632,10 +1690,22 @@ components:
                 type: [integer, 'null']
                 format: int64
                 description: budgeted - spent; negative when over budget. Null without a budget.
+              projected_cents:
+                type: integer
+                format: int64
+                description: >-
+                  Month-end spending at the current pace (spent / days elapsed * days in month)
+                  for the current month; equals spent_cents for past and future months.
+              alert:
+                type: string
+                enum: [none, near, reached]
+                description: >-
+                  near: at least 80% of the budget spent; reached: 100% or more (any spending
+                  against a $0 budget). none without a budget.
               transaction_count: {type: integer}
         totals:
           type: object
-          required: [budgeted_cents, spent_cents, spent_in_budgeted_cents, remaining_cents, unbudgeted_spending_cents]
+          required: [budgeted_cents, spent_cents, spent_in_budgeted_cents, remaining_cents, unbudgeted_spending_cents, projected_in_budgeted_cents]
           properties:
             budgeted_cents: {type: integer, format: int64}
             spent_cents:
@@ -1651,6 +1721,10 @@ components:
               type: integer
               format: int64
               description: Spending in categories without a budget, uncategorized, or outside expense categories.
+            projected_in_budgeted_cents:
+              type: integer
+              format: int64
+              description: Sum of projected_cents over budgeted categories.
 
     BudgetAmount:
       type: object
@@ -1663,6 +1737,44 @@ components:
           minimum: 0
           maximum: 1000000000
           description: Whole cents. 0 is a valid budget ("don't spend here").
+
+    BudgetDefaultAmount:
+      type: object
+      additionalProperties: false
+      required: [amount_cents]
+      properties:
+        amount_cents:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1000000000
+          description: Whole cents. 0 is a valid budget ("don't spend here").
+        applies_from:
+          type: string
+          enum: [this_month, all_months]
+          default: this_month
+          description: this_month keeps past months' budgets; all_months rewrites them.
+
+    BudgetHistory:
+      type: object
+      required: [months]
+      properties:
+        months:
+          type: array
+          items:
+            type: object
+            required: [month, budgeted_cents, spent_in_budgeted_cents, remaining_cents, over_category_count]
+            properties:
+              month: {type: string}
+              budgeted_cents: {type: integer, format: int64}
+              spent_in_budgeted_cents: {type: integer, format: int64}
+              remaining_cents:
+                type: integer
+                format: int64
+                description: budgeted - spent in budgeted categories; negative when over.
+              over_category_count:
+                type: integer
+                description: Budgeted categories that went over budget that month.
 
     BudgetSaved:
       type: object

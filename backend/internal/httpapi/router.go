@@ -76,6 +76,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Get("/reports/monthly", s.monthlyReport)
 			r.Get("/reports/monthly/transactions", s.monthlyCategoryTransactions)
 			r.Get("/budgets", s.monthBudget)
+			r.Get("/budgets/history", s.budgetHistory)
 			r.Put("/budgets/{categoryId}", s.setBudgetDefault)
 			r.Delete("/budgets/{categoryId}", s.clearBudgetDefault)
 			r.Put("/budgets/{categoryId}/months/{month}", s.setBudgetOverride)

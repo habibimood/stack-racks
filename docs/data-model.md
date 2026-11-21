@@ -192,6 +192,9 @@ Columns added:
 Category kinds: Income → `income`; Transfer In, Transfer Out, Loan Disbursements, and the added
 **Credit Card Payment** category (Plaid detailed `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`) → `transfer`;
 everything else, **including Loan Payments** (car, mortgage, student loan), → `expense`.
+**Groceries** (migration 10, Plaid detailed `FOOD_AND_DRINK_GROCERIES`) is a built-in `expense`
+category split out of Food & Drink; migration 10 also added merchant rules for the owner's grocery
+stores (H-E-B, Kroger, Walmart, Aldi, Target) where they had transactions.
 
 **Matching** (`internal/transfers`, run by the ingestion pipeline after every batch and after a
 category edit): an outflow and an inflow pair when they are posted, not removed, in different
@@ -273,24 +276,32 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
   posted transactions only), so it shows as sent to / received from people for a day or two.
   It never counts as spending.
 
-## Budgets (migration 8)
+## Budgets (migrations 8 and 11)
 
 | Table | Column | Type | Notes |
 | --- | --- | --- | --- |
-| `budget_defaults` | `category_id` | INTEGER | Primary key. FK to `categories.id`, `ON DELETE CASCADE` |
-| | `amount_cents` | INTEGER | ≥ 0. Recurring monthly budget |
+| `budget_default_history` | `category_id`, `from_month` | INTEGER, TEXT | Primary key. FK to `categories.id`, `ON DELETE CASCADE`. `from_month` is `YYYY-MM`; `0000-01` = since the beginning |
+| | `amount_cents` | INTEGER | ≥ 0, or NULL = recurring budget removed from that month on |
 | | `updated_at` | TEXT | Timestamp |
 | `budget_overrides` | `category_id`, `month` | INTEGER, TEXT | Primary key. `month` is `YYYY-MM`. FK cascades like above |
 | | `amount_cents` | INTEGER | ≥ 0. Replaces the default for that month |
 | | `updated_at` | TEXT | Timestamp |
 
-- A month's budget for a category = its override, else its default, else none. **No rollover.**
+- A month's budget for a category = its override, else the recurring budget in effect that month
+  (the history row with the latest `from_month` ≤ the month), else none. **No rollover.**
+- Recurring budgets take effect from a month (migration 11 replaced `budget_defaults`), so past
+  months keep the budget they had. A change applies from the current month (server's local date);
+  a category's first recurring budget applies since the beginning; `applies_from: all_months`
+  rewrites every month. Removing one ends it from the current month.
 - **Expense categories only** (built-in or custom). Budgets on a category whose kind later changes
   away from `expense` are kept but ignored. `0` is a valid budget. Maximum $10,000,000.
 - Budgets are deleted with their (custom) category; they don't block deleting it.
 - `GET /budgets?month=` returns every expense category with default, override, effective budget,
   spent, and remaining (negative when over), plus totals including spending outside budgeted
-  categories. Spending is computed exactly as in the monthly report.
+  categories. Spending is computed exactly as in the monthly report. It also returns the month's
+  period (past/current/future, days elapsed), each category's alert (`near` at 80%, `reached` at
+  100%) and projected month-end spending (straight-line pace, current month only), and the top 3
+  over-budget categories. `GET /budgets/history` returns budget vs. actual totals per month.
 
 ## Category colors and settings (migration 9)
 
