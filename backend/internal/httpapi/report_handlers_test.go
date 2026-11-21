@@ -48,6 +48,7 @@ type monthlyReport struct {
 	Accounts []struct {
 		ID       int64  `json:"account_id"`
 		Type     string `json:"type"`
+		Color    string `json:"color"`
 		Spending int64  `json:"spending_cents"`
 		Income   int64  `json:"income_cents"`
 	} `json:"accounts"`
@@ -120,6 +121,9 @@ func TestMonthlyReport(t *testing.T) {
 				t.Errorf("checking account: %+v", a)
 			}
 		}
+	}
+	if len(rep.Accounts) == 2 && (len(rep.Accounts[0].Color) != 7 || rep.Accounts[0].Color == rep.Accounts[1].Color) {
+		t.Errorf("account colors: %+v", rep.Accounts)
 	}
 	if len(rep.Accounts) != 2 || cardID == 0 {
 		t.Errorf("accounts: %+v", rep.Accounts)

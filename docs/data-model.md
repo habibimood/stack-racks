@@ -299,8 +299,8 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
 - `GET /budgets?month=` returns every expense category with default, override, effective budget,
   spent, and remaining (negative when over), plus totals including spending outside budgeted
   categories. Spending is computed exactly as in the monthly report. It also returns the month's
-  period (past/current/future, days elapsed), each category's alert (`near` at 80%, `reached` at
-  100%) and projected month-end spending (straight-line pace, current month only), and the top 3
+  period (past/current/future, days elapsed), each category's alert (`near` at the `budget_alert_percent` setting,
+  default 80%, `reached` at 100%; the setting is echoed as `alert_percent`) and projected month-end spending (straight-line pace, current month only), and the top 3
   over-budget categories. `GET /budgets/history` returns budget vs. actual totals per month.
 
 ## Category colors and settings (migration 9)
@@ -316,6 +316,16 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
   first unused color of a 10-color custom palette (cycling once all are used); custom categories
   that existed before migration 9 took the palette in creation order.
 - `GET /settings` and `PATCH /settings` read and change the settings row.
+
+## Account colors and budget alert percent (migration 12)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `accounts` | `color` | TEXT NULL | Lowercase `#rrggbb` chart color chosen by the owner. NULL = not chosen: the API returns a color from a fixed 8-color palette (blues, purples, neutrals; no red or green) picked by account id |
+| `settings` | `budget_alert_percent` | INTEGER | 1-99, default 80. A budgeted category is `near` once spending reaches this percent of its budget; one setting for every category |
+
+- `PATCH /accounts/{id}` takes `color`, bank-linked accounts included. Monthly report accounts
+  carry their color (the spend-by-account chart).
 
 ## Plaid sync
 

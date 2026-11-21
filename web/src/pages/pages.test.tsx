@@ -301,4 +301,31 @@ describe('settings page', () => {
     await waitFor(() => expect(patches).toEqual([{ report_view: 'treemap' }]))
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Squares' })).toHaveAttribute('aria-checked', 'true'))
   })
+
+  it('saves the budget alert percent, whole numbers 1 to 99 only', async () => {
+    const user = userEvent.setup()
+    const patches: unknown[] = []
+    serve({
+      'GET /api/v1/settings': () => json(200, { report_view: 'pie', budget_alert_percent: 80, updated_at: future }),
+      'PATCH /api/v1/settings': (req) => {
+        void req.json().then((body) => patches.push(body))
+        return json(200, { report_view: 'pie', budget_alert_percent: 65, updated_at: future })
+      },
+    })
+    renderAt('/settings')
+
+    const input = await screen.findByLabelText('Flag a budget at')
+    expect(input).toHaveValue('80')
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, '100')
+    expect(screen.getByText('Enter a whole number from 1 to 99.')).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, '65')
+    await user.click(save)
+    await waitFor(() => expect(patches).toEqual([{ budget_alert_percent: 65 }]))
+    await waitFor(() => expect(screen.getByLabelText('Flag a budget at')).toHaveValue('65'))
+  })
 })

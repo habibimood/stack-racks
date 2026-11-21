@@ -25,6 +25,7 @@ type Account struct {
 	AvailableBalanceCents sql.NullInt64
 	CreditLimitCents      sql.NullInt64
 	BalanceUpdatedAt      sql.NullString
+	Color                 sql.NullString
 }
 
 type BudgetDefaultHistory struct {
@@ -98,9 +99,10 @@ type Session struct {
 }
 
 type Setting struct {
-	ID         int64
-	ReportView string
-	UpdatedAt  string
+	ID                 int64
+	ReportView         string
+	UpdatedAt          string
+	BudgetAlertPercent int64
 }
 
 type Transaction struct {

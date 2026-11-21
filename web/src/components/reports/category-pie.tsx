@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 
 import { formatCents } from '@/lib/money'
@@ -5,16 +6,19 @@ import { formatShare, type Slice } from '@/lib/report-chart'
 
 import { ChartTooltip, TOOLTIP_WRAPPER_STYLE } from './chart-tooltip'
 
-/** Donut of category shares with the month's total in the middle. */
+/** Donut of shares with the month's total (or `center`) in the middle. */
 export function CategoryPie({
   slices,
   totalCents,
   label,
+  center,
   onSelect,
 }: {
   slices: Slice[]
   totalCents: number
   label: string
+  /** Replaces the total in the middle. */
+  center?: ReactNode
   onSelect?: (key: string) => void
 }) {
   const data = slices
@@ -46,7 +50,7 @@ export function CategoryPie({
       </ResponsiveContainer>
       <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center">
         <span className="text-muted-foreground text-xs">{label}</span>
-        <span className="text-2xl font-semibold tabular-nums">{formatCents(totalCents)}</span>
+        {center ?? <span className="text-2xl font-semibold tabular-nums">{formatCents(totalCents)}</span>}
       </div>
     </div>
   )

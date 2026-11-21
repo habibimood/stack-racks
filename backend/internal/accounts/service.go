@@ -58,6 +58,7 @@ type Account struct {
 	Institution         *string
 	OpeningBalanceCents int64
 	OpeningBalanceDate  *string // YYYY-MM-DD
+	Color               string  // #rrggbb: chosen, or the palette default
 	ArchivedAt          *time.Time
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
@@ -100,6 +101,7 @@ type UpdateInput struct {
 	SetOpeningBalanceDate bool
 	OpeningBalanceDate    *string
 	Archived              *bool
+	Color                 *string // #rrggbb
 }
 
 type Service struct {
@@ -229,6 +231,15 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Account
 		return Account{}, err
 	}
 
+	color := row.Color
+	if in.Color != nil {
+		c := strings.ToLower(strings.TrimSpace(*in.Color))
+		if !validColor(c) {
+			return Account{}, &ValidationError{"color", "must be a hex color like #3b82f6"}
+		}
+		color = sql.NullString{String: c, Valid: true}
+	}
+
 	now := database.FormatTimestamp(s.now())
 	archivedAt := row.ArchivedAt
 	if in.Archived != nil {
@@ -247,6 +258,7 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Account
 		OpeningBalanceCents: f.OpeningBalanceCents,
 		OpeningBalanceDate:  nullString(f.OpeningBalanceDate),
 		ArchivedAt:          archivedAt,
+		Color:               color,
 		UpdatedAt:           now,
 		ID:                  id,
 	})
@@ -327,6 +339,7 @@ func fromRow(r db.Account) (Account, error) {
 		Institution:         ptrFromNull(r.Institution),
 		OpeningBalanceCents: r.OpeningBalanceCents,
 		OpeningBalanceDate:  ptrFromNull(r.OpeningBalanceDate),
+		Color:               ColorOf(r.ID, r.Color),
 		CreatedAt:           created,
 		UpdatedAt:           updated,
 	}
@@ -381,4 +394,28 @@ func ptrFromNull(n sql.NullString) *string {
 	}
 	s := n.String
 	return &s
+}
+
+// Palette is the default account colors, by account id. Blues, purples and
+// neutrals: red and green mean spending and income in the apps.
+var Palette = []string{"#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#6366f1", "#ec4899", "#64748b", "#0ea5e9"}
+
+// ColorOf is an account's chart color: the one chosen, else a palette color.
+func ColorOf(id int64, chosen sql.NullString) string {
+	if chosen.Valid {
+		return chosen.String
+	}
+	return Palette[(id-1+int64(len(Palette)))%int64(len(Palette))]
+}
+
+func validColor(c string) bool {
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range c[1:] {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
 }

@@ -21,6 +21,7 @@ type accountJSON struct {
 	Institution         *string    `json:"institution"`
 	OpeningBalanceCents int64      `json:"opening_balance_cents"`
 	OpeningBalanceDate  *string    `json:"opening_balance_date"`
+	Color               string     `json:"color"`
 	Archived            bool       `json:"archived"`
 	ArchivedAt          *time.Time `json:"archived_at"`
 	CreatedAt           time.Time  `json:"created_at"`
@@ -60,6 +61,7 @@ func toAccountJSON(a accounts.Account) accountJSON {
 		Institution:         a.Institution,
 		OpeningBalanceCents: a.OpeningBalanceCents,
 		OpeningBalanceDate:  a.OpeningBalanceDate,
+		Color:               a.Color,
 		Archived:            a.ArchivedAt != nil,
 		ArchivedAt:          a.ArchivedAt,
 		CreatedAt:           a.CreatedAt,
@@ -212,6 +214,12 @@ func parseAccountUpdate(raw map[string]json.RawMessage) (accounts.UpdateInput, s
 				return in, "archived must be a boolean"
 			}
 			in.Archived = &b
+		case "color":
+			var c string
+			if isNull || json.Unmarshal(v, &c) != nil {
+				return in, "color must be a string"
+			}
+			in.Color = &c
 		default:
 			return in, "unknown field \"" + k + "\""
 		}

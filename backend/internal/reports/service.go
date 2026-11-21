@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"personalfinance/backend/internal/accounts"
 	"personalfinance/backend/internal/db"
 	"personalfinance/backend/internal/transactions"
 	"personalfinance/backend/internal/transfers"
@@ -54,8 +55,9 @@ func (m Month) Contains(date string) bool {
 
 type AccountTotalNamed struct {
 	AccountTotal
-	Name string
-	Type string
+	Name  string
+	Type  string
+	Color string
 }
 
 type TrendPoint struct {
@@ -102,14 +104,14 @@ func (s *Service) Monthly(ctx context.Context, month string, accountID *int64, t
 		return Monthly{}, &ValidationError{"months", fmt.Sprintf("must be between 1 and %d", MaxTrendMonths)}
 	}
 
-	accounts, err := s.q.ListAllAccounts(ctx)
+	accts, err := s.q.ListAllAccounts(ctx)
 	if err != nil {
 		return Monthly{}, fmt.Errorf("list accounts: %w", err)
 	}
-	type acctInfo struct{ name, typ string }
-	info := make(map[int64]acctInfo, len(accounts))
-	for _, a := range accounts {
-		info[a.ID] = acctInfo{a.Name, a.Type}
+	type acctInfo struct{ name, typ, color string }
+	info := make(map[int64]acctInfo, len(accts))
+	for _, a := range accts {
+		info[a.ID] = acctInfo{a.Name, a.Type, accounts.ColorOf(a.ID, a.Color)}
 	}
 	if accountID != nil {
 		if _, ok := info[*accountID]; !ok {
@@ -153,7 +155,7 @@ func (s *Service) Monthly(ctx context.Context, month string, accountID *int64, t
 	out.IncomeCategory = IncomeByCategory(current)
 	out.TopMerchants = TopMerchants(current, TopMerchantCount)
 	for _, a := range ByAccount(current) {
-		out.Accounts = append(out.Accounts, AccountTotalNamed{AccountTotal: a, Name: info[a.AccountID].name, Type: info[a.AccountID].typ})
+		out.Accounts = append(out.Accounts, AccountTotalNamed{AccountTotal: a, Name: info[a.AccountID].name, Type: info[a.AccountID].typ, Color: info[a.AccountID].color})
 	}
 	return out, nil
 }

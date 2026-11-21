@@ -49,6 +49,7 @@ type accountTotalJSON struct {
 	AccountID     int64  `json:"account_id"`
 	Name          string `json:"name"`
 	Type          string `json:"type"`
+	Color         string `json:"color"`
 	SpendingCents int64  `json:"spending_cents"`
 	IncomeCents   int64  `json:"income_cents"`
 }
@@ -112,7 +113,7 @@ func (s *server) monthlyReport(w http.ResponseWriter, r *http.Request) {
 		Trend:              make([]trendPointJSON, 0, len(rep.Trend)),
 	}
 	for _, a := range rep.Accounts {
-		out.Accounts = append(out.Accounts, accountTotalJSON{AccountID: a.AccountID, Name: a.Name, Type: a.Type, SpendingCents: a.SpendingCents, IncomeCents: a.IncomeCents})
+		out.Accounts = append(out.Accounts, accountTotalJSON{AccountID: a.AccountID, Name: a.Name, Type: a.Type, Color: a.Color, SpendingCents: a.SpendingCents, IncomeCents: a.IncomeCents})
 	}
 	for _, m := range rep.TopMerchants {
 		out.TopMerchants = append(out.TopMerchants, merchantTotalJSON{Name: m.Name, SpendingCents: m.SpendingCents, TransactionCount: m.TransactionCount})
@@ -202,8 +203,10 @@ func (s *server) monthBudget(w http.ResponseWriter, r *http.Request) {
 		Categories []categoryBudgetJSON `json:"categories"`
 		Totals     budgetTotalsJSON     `json:"totals"`
 		TopOver    []overCategoryJSON   `json:"top_over"`
+		AlertPct   int64                `json:"alert_percent"`
 	}{
 		Month:      b.Month.String(),
+		AlertPct:   b.AlertPercent,
 		Period:     budgetPeriodJSON{Status: b.Period.Status, DaysInMonth: b.Period.DaysInMonth, DaysElapsed: b.Period.DaysElapsed},
 		TopOver:    make([]overCategoryJSON, 0, len(b.TopOver)),
 		Categories: make([]categoryBudgetJSON, 0, len(b.Categories)),

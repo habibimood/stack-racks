@@ -1057,6 +1057,7 @@ components:
         - institution
         - opening_balance_cents
         - opening_balance_date
+        - color
         - archived
         - archived_at
         - created_at
@@ -1082,6 +1083,10 @@ components:
         opening_balance_date:
           type: [string, 'null']
           format: date
+        color:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+          description: Chart color, lowercase #rrggbb. The owner's choice, else a default from a fixed palette by account id.
         archived:
           type: boolean
         archived_at:
@@ -1259,6 +1264,10 @@ components:
         archived:
           type: boolean
           description: true archives the account; false unarchives it.
+        color:
+          type: string
+          pattern: '^#[0-9a-fA-F]{6}$'
+          description: Chart color (#rrggbb), stored lowercase. Allowed on bank-linked accounts.
 
     SyncResult:
       type: object
@@ -1372,19 +1381,31 @@ components:
 
     Settings:
       type: object
-      required: [report_view, updated_at]
+      required: [report_view, budget_alert_percent, updated_at]
       properties:
         report_view:
           $ref: '#/components/schemas/ReportView'
+        budget_alert_percent:
+          $ref: '#/components/schemas/BudgetAlertPercent'
         updated_at: {type: string, format: date-time}
 
     SettingsUpdate:
       type: object
       additionalProperties: false
-      required: [report_view]
+      minProperties: 1
       properties:
         report_view:
           $ref: '#/components/schemas/ReportView'
+        budget_alert_percent:
+          $ref: '#/components/schemas/BudgetAlertPercent'
+
+    BudgetAlertPercent:
+      type: integer
+      minimum: 1
+      maximum: 99
+      description: >-
+        A budgeted category is flagged "near" once spending reaches this percent of its budget
+        (one setting for every category; default 80). 100% and over is always "reached".
 
     ReportView:
       type: string
@@ -1603,11 +1624,12 @@ components:
           description: Accounts with spending or income this month. Card purchases count on the card.
           items:
             type: object
-            required: [account_id, name, type, spending_cents, income_cents]
+            required: [account_id, name, type, color, spending_cents, income_cents]
             properties:
               account_id: {type: integer, format: int64}
               name: {type: string}
               type: {$ref: '#/components/schemas/AccountType'}
+              color: {type: string, description: "The account's chart color (see Account.color)."}
               spending_cents: {type: integer, format: int64}
               income_cents: {type: integer, format: int64}
         top_merchants:
@@ -1635,9 +1657,11 @@ components:
 
     MonthBudget:
       type: object
-      required: [month, period, categories, totals, top_over]
+      required: [month, period, categories, totals, top_over, alert_percent]
       properties:
         month: {type: string}
+        alert_percent:
+          $ref: '#/components/schemas/BudgetAlertPercent'
         period:
           type: object
           description: Where the month stands relative to today (server's local date).
@@ -1700,7 +1724,7 @@ components:
                 type: string
                 enum: [none, near, reached]
                 description: >-
-                  near: at least 80% of the budget spent; reached: 100% or more (any spending
+                  near: at least alert_percent (a setting, default 80) of the budget spent; reached: 100% or more (any spending
                   against a $0 budget). none without a budget.
               transaction_count: {type: integer}
         totals:

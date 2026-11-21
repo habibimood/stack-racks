@@ -10,7 +10,7 @@ export const queryKeys = {
   accounts: ['accounts'] as const,
   categories: ['categories'] as const,
   reports: ['reports'] as const,
-  monthlyReport: (month: string) => ['reports', 'monthly', month] as const,
+  monthlyReport: (month: string, trendMonths: number) => ['reports', 'monthly', month, 'trend', trendMonths] as const,
   categoryTransactions: (month: string, flow: string, categoryId: number | null) =>
     ['reports', 'monthly', month, 'transactions', flow, categoryId ?? 'none'] as const,
   budgets: ['budgets'] as const,
@@ -39,10 +39,12 @@ export function useCategories() {
   })
 }
 
-export function useMonthlyReport(month: string) {
+/** The monthly report; its `trend` covers trendMonths months ending at month. */
+export function useMonthlyReport(month: string, trendMonths = 6) {
   return useQuery({
-    queryKey: queryKeys.monthlyReport(month),
-    queryFn: () => unwrap(api.GET('/api/v1/reports/monthly', { params: { query: { month } } })),
+    queryKey: queryKeys.monthlyReport(month, trendMonths),
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/reports/monthly', { params: { query: { month, months: trendMonths } } })),
   })
 }
 
@@ -166,7 +168,24 @@ export function useUpdateSettings() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: Schemas['SettingsUpdate']) => unwrap(api.PATCH('/api/v1/settings', { body })),
-    onSuccess: (data) => qc.setQueryData(queryKeys.settings, data),
+    onSuccess: (data, body) => {
+      qc.setQueryData(queryKeys.settings, data)
+      // Budget alerts are computed with the alert percent.
+      if (body.budget_alert_percent !== undefined) return qc.invalidateQueries({ queryKey: queryKeys.budgets })
+    },
+  })
+}
+
+/** Edits an account (e.g. its chart color); reports embed account colors. */
+export function useUpdateAccount() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Schemas['AccountUpdate'] }) =>
+      unwrap(api.PATCH('/api/v1/accounts/{accountId}', { params: { path: { accountId: id } }, body })),
+    onSuccess: () =>
+      Promise.all(
+        [queryKeys.accounts, queryKeys.reports].map((queryKey) => qc.invalidateQueries({ queryKey })),
+      ),
   })
 }
 

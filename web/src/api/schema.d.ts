@@ -607,6 +607,8 @@ export interface components {
             opening_balance_cents: number;
             /** Format: date */
             opening_balance_date: string | null;
+            /** @description Chart color, lowercase */
+            color: string;
             archived: boolean;
             /** Format: date-time */
             archived_at: string | null;
@@ -718,6 +720,8 @@ export interface components {
             opening_balance_date?: string | null;
             /** @description true archives the account; false unarchives it. */
             archived?: boolean;
+            /** @description Chart color (#rrggbb), stored lowercase. Allowed on bank-linked accounts. */
+            color?: string;
         };
         SyncResult: {
             added: number;
@@ -789,12 +793,16 @@ export interface components {
         };
         Settings: {
             report_view: components["schemas"]["ReportView"];
+            budget_alert_percent: components["schemas"]["BudgetAlertPercent"];
             /** Format: date-time */
             updated_at: string;
         };
         SettingsUpdate: {
-            report_view: components["schemas"]["ReportView"];
+            report_view?: components["schemas"]["ReportView"];
+            budget_alert_percent?: components["schemas"]["BudgetAlertPercent"];
         };
+        /** @description A budgeted category is flagged "near" once spending reaches this percent of its budget (one setting for every category; default 80). 100% and over is always "reached". */
+        BudgetAlertPercent: number;
         /**
          * @description The monthly report's default chart. Clients may switch views; this is where they start.
          * @enum {string}
@@ -955,6 +963,8 @@ export interface components {
                 account_id: number;
                 name: string;
                 type: components["schemas"]["AccountType"];
+                /** @description The account's chart color (see Account.color). */
+                color: string;
                 /** Format: int64 */
                 spending_cents: number;
                 /** Format: int64 */
@@ -974,6 +984,7 @@ export interface components {
         };
         MonthBudget: {
             month: string;
+            alert_percent: components["schemas"]["BudgetAlertPercent"];
             /** @description Where the month stands relative to today (server's local date). */
             period: {
                 /** @enum {string} */
@@ -1025,7 +1036,7 @@ export interface components {
                  */
                 projected_cents: number;
                 /**
-                 * @description near: at least 80% of the budget spent; reached: 100% or more (any spending against a $0 budget). none without a budget.
+                 * @description near: at least alert_percent (a setting, default 80) of the budget spent; reached: 100% or more (any spending against a $0 budget). none without a budget.
                  * @enum {string}
                  */
                 alert: "none" | "near" | "reached";

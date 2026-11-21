@@ -1,15 +1,21 @@
-import { PartyPopper, Pencil, PiggyBank, Plus, TrendingUp, TriangleAlert } from 'lucide-react'
+import { ChevronRight, PartyPopper, Pencil, PiggyBank, Plus, TrendingUp, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
-import { useBudgetHistory, useMonthBudget } from '@/api/queries'
+import { useBudgetHistory, useMonthBudget, useMonthlyReport } from '@/api/queries'
 import { BudgetDialog } from '@/components/budgets/budget-dialog'
 import { BudgetHistoryChart } from '@/components/budgets/budget-history-chart'
+import { IncomeExpenseChart } from '@/components/budgets/income-expense-chart'
+import { AccountSpendCard, SavingsCard } from '@/components/budgets/month-charts'
+import { OtherDialog } from '@/components/budgets/other-dialog'
+import { CategoryTransactionsDialog } from '@/components/reports/category-transactions-dialog'
 import { MonthPicker } from '@/components/reports/month-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { usedPercent } from '@/lib/budget-charts'
 import {
   barPercent,
   projectionText,
@@ -20,6 +26,7 @@ import {
 } from '@/lib/budgets'
 import { formatCents } from '@/lib/money'
 import { currentMonth, formatMonth, isMonth } from '@/lib/month'
+import type { Slice } from '@/lib/report-chart'
 import { cn } from '@/lib/utils'
 
 export function BudgetsPage() {
@@ -39,7 +46,28 @@ export function BudgetsPage() {
     )
 
   const budget = useMonthBudget(month)
+  const report = useMonthlyReport(month)
   const [editing, setEditing] = useState<CategoryBudget | null>(null)
+  const [otherOpen, setOtherOpen] = useState(false)
+  const [shown, setShown] = useState<Slice | null>(null)
+  const show = (slice: Slice) => {
+    setOtherOpen(false)
+    setShown(slice)
+  }
+  const showRow = (c: CategoryBudget) =>
+    show({
+      key: String(c.category.id),
+      categoryId: c.category.id,
+      name: c.category.name,
+      color: c.category.color,
+      amountCents: c.spent_cents,
+      transactionCount: c.transaction_count,
+      share: 0,
+    })
+  const edit = (c: CategoryBudget) => {
+    setOtherOpen(false)
+    setEditing(c)
+  }
 
   return (
     <div className="space-y-6">
@@ -52,7 +80,19 @@ export function BudgetsPage() {
       ) : (
         <>
           <SummaryBanner b={budget.data} />
-          <CategoryCards b={budget.data} onEdit={setEditing} />
+          <MonthCharts report={report} />
+          <BudgetsCard b={budget.data} onEdit={edit} onShow={showRow} onOther={() => setOtherOpen(true)} />
+          <OtherDialog
+            open={otherOpen}
+            month={month}
+            categories={budget.data.categories}
+            spending={report.data?.spending_by_category}
+            totalCents={budget.data.totals.unbudgeted_spending_cents}
+            onClose={() => setOtherOpen(false)}
+            onShow={show}
+            onSetBudget={edit}
+          />
+          <CategoryTransactionsDialog month={month} flow="spending" slice={shown} onClose={() => setShown(null)} />
           <BudgetDialog
             row={editing}
             month={month}
@@ -101,192 +141,313 @@ function SummaryBanner({ b }: { b: MonthBudget }) {
   )
 }
 
-function CategoryCards({ b, onEdit }: { b: MonthBudget; onEdit: (row: CategoryBudget) => void }) {
-  const [budgeted, unbudgeted] = splitBudgeted(b.categories)
-  const showPace = b.period.status === 'current'
-  const pace = b.period.days_in_month > 0 ? (b.period.days_elapsed / b.period.days_in_month) * 100 : 0
-  return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <Card>
-        <CardHeader>
-          <CardTitle>Budgets</CardTitle>
-          {showPace && (
-            <CardDescription>
-              Day {b.period.days_elapsed} of {b.period.days_in_month}. The line on each bar marks how far through the
-              month you are.
-            </CardDescription>
-          )}
-        </CardHeader>
-        <CardContent>
-          {budgeted.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No category has a budget this month yet.</p>
-          ) : (
-            <ul className="divide-border divide-y" aria-label="Budgeted categories">
-              {budgeted.map((c) => (
-                <BudgetRow key={c.category.id} c={c} pace={showPace ? pace : null} onEdit={() => onEdit(c)} />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>No budget</CardTitle>
-          <CardDescription>
-            {b.totals.unbudgeted_spending_cents > 0
-              ? `${formatCents(b.totals.unbudgeted_spending_cents)} spent outside your budgets this month, including uncategorized spending and payments to unlinked accounts.`
-              : 'Nothing spent outside your budgets this month.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-border divide-y" aria-label="Categories without a budget">
-            {unbudgeted.map((c) => (
-              <li key={c.category.id} className="flex items-center gap-3 py-2">
-                <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.category.color }} aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-sm">{c.category.name}</span>
-                {c.spent_cents !== 0 && (
-                  <span className="text-muted-foreground text-sm tabular-nums">{formatCents(c.spent_cents)}</span>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="-my-1 h-7 px-2 text-xs"
-                  aria-label={`Set budget for ${c.category.name}`}
-                  onClick={() => onEdit(c)}
-                >
-                  <Plus className="size-3.5" />
-                  Set budget
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+function MonthCharts({ report }: { report: ReturnType<typeof useMonthlyReport> }) {
+  if (report.isPending) return <LoadingState rows={4} />
+  if (report.error) return <ErrorState error={report.error} onRetry={() => report.refetch()} />
+  return (
+    <div className="grid gap-6 md:grid-cols-2">
+      <AccountSpendCard report={report.data} />
+      <SavingsCard report={report.data} />
     </div>
   )
 }
 
-function BudgetRow({ c, pace, onEdit }: { c: CategoryBudget; pace: number | null; onEdit: () => void }) {
+function BudgetsCard({
+  b,
+  onEdit,
+  onShow,
+  onOther,
+}: {
+  b: MonthBudget
+  onEdit: (row: CategoryBudget) => void
+  onShow: (row: CategoryBudget) => void
+  onOther: () => void
+}) {
+  const [budgeted] = splitBudgeted(b.categories)
+  const showPace = b.period.status === 'current'
+  const pace = b.period.days_in_month > 0 ? (b.period.days_elapsed / b.period.days_in_month) * 100 : 0
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Budgets</CardTitle>
+        <CardDescription className="col-span-2">
+          {showPace && (
+            <>
+              Day {b.period.days_elapsed} of {b.period.days_in_month}; the line on each bar marks how far through the
+              month you are.{' '}
+            </>
+          )}
+          Click a category for its transactions. Flagged at {b.alert_percent}% used (
+          <Link to="/settings" className="underline underline-offset-2">
+            change
+          </Link>
+          ).
+        </CardDescription>
+        <CardAction>
+          <Button variant="outline" size="sm" onClick={onOther}>
+            <Plus className="size-3.5" />
+            Add budget
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-border divide-y" aria-label="Budgeted categories">
+          {budgeted.length === 0 && (
+            <li className="text-muted-foreground py-3 text-sm">No category has a budget this month yet.</li>
+          )}
+          {budgeted.map((c) => (
+            <BudgetRow
+              key={c.category.id}
+              c={c}
+              pace={showPace ? pace : null}
+              onShow={() => onShow(c)}
+              onEdit={() => onEdit(c)}
+            />
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={onOther}
+              aria-haspopup="dialog"
+              className="hover:bg-muted/60 -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-3 text-left"
+            >
+              <span className="bg-muted-foreground/50 size-2.5 shrink-0 rounded-full" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">Other</span>
+                <span className="text-muted-foreground block text-xs">Categories without a budget</span>
+              </span>
+              <span className="text-sm font-medium tabular-nums">
+                {formatCents(b.totals.unbudgeted_spending_cents)}
+              </span>
+              <ChevronRight className="text-muted-foreground size-4 shrink-0" aria-hidden />
+            </button>
+          </li>
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** The flag on a budget row: solid amber at the alert percent, solid red at 100%. */
+function UsageBadge({ c }: { c: CategoryBudget }) {
+  if (c.alert === 'none') return null
+  const pct = usedPercent(c)
+  const over = (c.remaining_cents ?? 0) < 0
+  const text =
+    c.alert === 'near'
+      ? `${pct}% used`
+      : over
+        ? pct === null
+          ? 'Over budget'
+          : `Over budget · ${pct}%`
+        : '100% used'
+  return (
+    <Badge
+      className={cn(
+        'gap-1 border-transparent px-2 py-0.5 text-xs font-semibold text-white',
+        c.alert === 'near' ? 'bg-amber-500 dark:bg-amber-600' : 'bg-destructive',
+      )}
+    >
+      <TriangleAlert className="size-3" aria-hidden />
+      {text}
+    </Badge>
+  )
+}
+
+function BudgetRow({
+  c,
+  pace,
+  onShow,
+  onEdit,
+}: {
+  c: CategoryBudget
+  pace: number | null
+  onShow: () => void
+  onEdit: () => void
+}) {
   const budget = c.budgeted_cents ?? 0
   const remaining = c.remaining_cents ?? 0
   const over = remaining < 0
   const fill = c.alert === 'reached' ? 'bg-destructive' : c.alert === 'near' ? 'bg-amber-500' : 'bg-positive'
   return (
-    <li className="space-y-2 py-3" aria-label={c.category.name}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.category.color }} aria-hidden />
-          <span className="text-sm font-medium [overflow-wrap:anywhere]">{c.category.name}</span>
-          {c.override_cents !== null && (
-            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-              This month only
-            </Badge>
-          )}
-          {c.alert === 'near' && (
-            <Badge variant="outline" className="border-amber-500/50 px-1.5 py-0 text-[10px] text-amber-600 dark:text-amber-400">
-              80% used
-            </Badge>
-          )}
-          {c.alert === 'reached' && (
-            <Badge variant="outline" className="border-destructive/50 text-destructive px-1.5 py-0 text-[10px]">
-              {over ? 'Over budget' : 'At limit'}
-            </Badge>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <span className="text-sm tabular-nums">
+    <li className="flex items-start gap-1 py-1" aria-label={c.category.name}>
+      <button
+        type="button"
+        onClick={onShow}
+        aria-haspopup="dialog"
+        aria-label={`${c.category.name} transactions`}
+        className="hover:bg-muted/60 -ml-2 min-w-0 flex-1 space-y-2 rounded-md px-2 py-2 text-left"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.category.color }} aria-hidden />
+            <span className="text-sm font-medium [overflow-wrap:anywhere]">{c.category.name}</span>
+            <UsageBadge c={c} />
+            {c.override_cents !== null && (
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                This month only
+              </Badge>
+            )}
+          </div>
+          <span className="shrink-0 text-sm tabular-nums">
             <span className="font-medium">{formatCents(c.spent_cents)}</span>
             <span className="text-muted-foreground"> of {formatCents(budget)}</span>
           </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground -my-1 size-7"
-            aria-label={`Edit budget for ${c.category.name}`}
-            aria-haspopup="dialog"
-            onClick={onEdit}
-          >
-            <Pencil className="size-3.5" />
-          </Button>
         </div>
-      </div>
-      <div
-        className="bg-muted relative h-2 rounded-full"
-        role="progressbar"
-        aria-label={`${c.category.name} spending`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(barPercent(c))}
+        <div
+          className="bg-muted relative h-2 rounded-full"
+          role="progressbar"
+          aria-label={`${c.category.name} spending`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(barPercent(c))}
+        >
+          <div className={cn('h-full rounded-full', fill)} style={{ width: `${barPercent(c)}%` }} />
+          {pace !== null && (
+            <div
+              className="bg-foreground/70 absolute -top-1 -bottom-1 w-0.5 rounded-full"
+              style={{ left: `calc(${pace}% - 1px)` }}
+              aria-hidden
+            />
+          )}
+        </div>
+        <div className="text-muted-foreground flex justify-between gap-3 text-xs tabular-nums">
+          <span>{pace !== null ? `Projected ${formatCents(c.projected_cents)}` : ''}</span>
+          <span className={cn(over && 'text-destructive font-medium')}>
+            {over ? `${formatCents(-remaining)} over` : `${formatCents(remaining)} left`}
+          </span>
+        </div>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="text-muted-foreground mt-1.5 size-7 shrink-0"
+        aria-label={`Edit budget for ${c.category.name}`}
+        aria-haspopup="dialog"
+        onClick={onEdit}
       >
-        <div className={cn('h-full rounded-full', fill)} style={{ width: `${barPercent(c)}%` }} />
-        {pace !== null && (
-          <div
-            className="bg-foreground/70 absolute -top-1 -bottom-1 w-0.5 rounded-full"
-            style={{ left: `calc(${pace}% - 1px)` }}
-            aria-hidden
-          />
-        )}
-      </div>
-      <div className="text-muted-foreground flex justify-between gap-3 text-xs tabular-nums">
-        <span>{pace !== null ? `Projected ${formatCents(c.projected_cents)}` : ''}</span>
-        <span className={cn(over && 'text-destructive font-medium')}>
-          {over ? `${formatCents(-remaining)} over` : `${formatCents(remaining)} left`}
-        </span>
-      </div>
+        <Pencil className="size-3.5" />
+      </Button>
     </li>
   )
 }
 
+type HistoryView = 'income' | 'budget'
+
 function HistoryCard({ month, today, onSelect }: { month: string; today: string; onSelect: (m: string) => void }) {
-  // Always the last 12 months up to now, so the chart stays put while you
-  // click through months.
-  const history = useBudgetHistory(today, 12)
+  const [view, setView] = useState<HistoryView>('income')
   return (
     <Card>
       <CardHeader>
         <CardTitle>Last 12 months</CardTitle>
-        <CardDescription>Spent in budgeted categories against the budget. Click a month to open it.</CardDescription>
+        <CardDescription className="col-span-2">
+          {view === 'income'
+            ? 'Income against spending each month. Click a month to open it.'
+            : 'Spent in budgeted categories against the budget. Click a month to open it.'}
+        </CardDescription>
+        <CardAction>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={view}
+            onValueChange={(v) => v && setView(v as HistoryView)}
+            aria-label="Chart"
+          >
+            <ToggleGroupItem value="income" className="px-3 text-xs">
+              Income vs spending
+            </ToggleGroupItem>
+            <ToggleGroupItem value="budget" className="px-3 text-xs">
+              Budget
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </CardAction>
       </CardHeader>
       <CardContent>
-        {history.isPending ? (
-          <LoadingState rows={3} />
-        ) : history.error ? (
-          <ErrorState error={history.error} onRetry={() => history.refetch()} />
-        ) : !history.data.some((m) => m.budgeted_cents > 0) ? (
-          <p className="text-muted-foreground text-sm">Once you set budgets, each month's result shows up here.</p>
+        {view === 'income' ? (
+          <IncomeHistory month={month} today={today} onSelect={onSelect} />
         ) : (
-          <>
-            <BudgetHistoryChart months={history.data} selected={month} onSelect={onSelect} />
-            <table className="sr-only" aria-label="Budget history">
-              <thead>
-                <tr>
-                  <th>Month</th>
-                  <th>Budgeted</th>
-                  <th>Spent</th>
-                  <th>Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.data.map((m) => (
-                  <tr key={m.month}>
-                    <td>{formatMonth(m.month)}</td>
-                    <td>{m.budgeted_cents > 0 ? formatCents(m.budgeted_cents) : 'No budget'}</td>
-                    <td>{formatCents(m.spent_in_budgeted_cents)}</td>
-                    <td>
-                      {m.budgeted_cents === 0
-                        ? ''
-                        : m.remaining_cents < 0
-                          ? `${formatCents(-m.remaining_cents)} over`
-                          : `${formatCents(m.remaining_cents)} under`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
+          <BudgetHistory month={month} today={today} onSelect={onSelect} />
         )}
       </CardContent>
     </Card>
+  )
+}
+
+// Both charts always show the last 12 months up to now, so they stay put while
+// you click through months.
+function IncomeHistory({ month, today, onSelect }: { month: string; today: string; onSelect: (m: string) => void }) {
+  const report = useMonthlyReport(today, 12)
+  if (report.isPending) return <LoadingState rows={3} />
+  if (report.error) return <ErrorState error={report.error} onRetry={() => report.refetch()} />
+  const trend = report.data.trend
+  return (
+    <>
+      <IncomeExpenseChart trend={trend} selected={month} onSelect={onSelect} />
+      <table className="sr-only" aria-label="Income and spending by month">
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>Income</th>
+            <th>Spending</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trend.map((t) => (
+            <tr key={t.month}>
+              <td>{formatMonth(t.month)}</td>
+              <td>{formatCents(t.income_cents)}</td>
+              <td>{formatCents(t.spending_cents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
+function BudgetHistory({ month, today, onSelect }: { month: string; today: string; onSelect: (m: string) => void }) {
+  const history = useBudgetHistory(today, 12)
+  return (
+    <>
+      {history.isPending ? (
+        <LoadingState rows={3} />
+      ) : history.error ? (
+        <ErrorState error={history.error} onRetry={() => history.refetch()} />
+      ) : !history.data.some((m) => m.budgeted_cents > 0) ? (
+        <p className="text-muted-foreground text-sm">Once you set budgets, each month's result shows up here.</p>
+      ) : (
+        <>
+          <BudgetHistoryChart months={history.data} selected={month} onSelect={onSelect} />
+          <table className="sr-only" aria-label="Budget history">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th>Budgeted</th>
+                <th>Spent</th>
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.data.map((m) => (
+                <tr key={m.month}>
+                  <td>{formatMonth(m.month)}</td>
+                  <td>{m.budgeted_cents > 0 ? formatCents(m.budgeted_cents) : 'No budget'}</td>
+                  <td>{formatCents(m.spent_in_budgeted_cents)}</td>
+                  <td>
+                    {m.budgeted_cents === 0
+                      ? ''
+                      : m.remaining_cents < 0
+                        ? `${formatCents(-m.remaining_cents)} over`
+                        : `${formatCents(m.remaining_cents)} under`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
   )
 }
