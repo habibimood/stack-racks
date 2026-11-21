@@ -123,6 +123,41 @@ func (s *server) monthlyReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// monthlyCategoryTransactions lists the transactions behind one category
+// total of the monthly report. category_id is an id or "none".
+func (s *server) monthlyCategoryTransactions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var categoryID *int64
+	switch v := q.Get("category_id"); v {
+	case "":
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, `category_id is required (an id or "none")`)
+		return
+	case "none":
+	default:
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id < 1 {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest, `category_id must be a positive integer or "none"`)
+			return
+		}
+		categoryID = &id
+	}
+	d, err := s.Reports.CategoryTransactions(r.Context(), q.Get("month"), q.Get("flow"), categoryID)
+	if err != nil {
+		s.reportError(w, r, err)
+		return
+	}
+	out := struct {
+		Month        string            `json:"month"`
+		Flow         string            `json:"flow"`
+		TotalCents   int64             `json:"total_cents"`
+		Transactions []transactionJSON `json:"transactions"`
+	}{Month: d.Month.String(), Flow: d.Flow, TotalCents: d.TotalCents, Transactions: make([]transactionJSON, 0, len(d.Transactions))}
+	for _, t := range d.Transactions {
+		out.Transactions = append(out.Transactions, toTransactionJSON(t))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 type categoryBudgetJSON struct {
 	Category         *categoryJSON `json:"category"`
 	DefaultCents     *int64        `json:"default_cents"`

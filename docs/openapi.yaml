@@ -758,9 +758,9 @@ paths:
       description: |
         Every amount is a **positive** number of cents ("spent 123456" = $1,234.56 out), unlike
         transactions, where negative = money out. Each transaction counts by its `flow`:
-        `spending` (refunds reduce it, so a category can be negative), `income`,
-        `transfer_external` (sent to / received from people); internal transfers, card payments,
-        and hidden or removed transactions count nowhere. Pending transactions count. A
+        `spending` (refunds reduce it, so a category can be negative; includes card payments to
+        unlinked cards and money sent to people), `income`, `transfer_external` (received from
+        people); transfers between linked accounts and hidden or removed transactions count nowhere. Pending transactions count. A
         transaction belongs to the month of its `date`.
       parameters:
         - $ref: '#/components/parameters/MonthQuery'
@@ -785,6 +785,43 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/monthly/transactions:
+    get:
+      tags: [reports]
+      operationId: getMonthlyCategoryTransactions
+      summary: The transactions behind one category total of the monthly report
+      description: |
+        The month's transactions that make up one entry of `spending_by_category`
+        (`flow=spending`) or `income_by_category` (`flow=income`), newest first, counted
+        exactly as the report counts them. `total_cents` equals that entry's `amount_cents`.
+      parameters:
+        - $ref: '#/components/parameters/MonthQuery'
+        - name: flow
+          in: query
+          required: true
+          schema: {type: string, enum: [spending, income]}
+        - name: category_id
+          in: query
+          required: true
+          description: A category id, or `none` for transactions without a category.
+          schema:
+            oneOf:
+              - {type: integer, format: int64, minimum: 1}
+              - {type: string, enum: [none]}
+      responses:
+        '200':
+          description: The category's transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonthlyCategoryTransactions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1395,12 +1432,14 @@ components:
           enum: [spending, income, transfer_internal, transfer_external, excluded]
           description: >-
             How this transaction counts in reports, decided by the server.
-            `spending`: counts toward spending (positive amounts are refunds and offset it).
+            `spending`: counts toward spending (positive amounts are refunds and offset it). Includes
+            money leaving for an account that is not linked: card payments to unlinked cards,
+            Zelle sent to people, transfers to other banks.
             `income`: counts as income.
-            `transfer_internal`: money between your own accounts, including credit-card payments
-            (the card purchases are the spending); not counted.
-            `transfer_external`: money sent to or received from other people (e.g. Zelle); not
-            spending or income, but shown in monthly statements and counted in net cash flow.
+            `transfer_internal`: money between your own linked accounts, including card payments
+            paired with a linked card (the card purchases are the spending); not counted.
+            `transfer_external`: money received from other people (e.g. Zelle); not income, but
+            counted in net cash flow.
             `excluded`: hidden or removed.
         transfer_match_id:
           type: [integer, 'null']
@@ -1470,7 +1509,7 @@ components:
         sent_to_people_cents:
           type: integer
           format: int64
-          description: Money sent to other people (transfer_external out), e.g. Zelle.
+          description: Always 0. Money sent to people counts as spending; kept for compatibility.
         received_from_people_cents: {type: integer, format: int64}
         net_cash_flow_cents: {type: integer, format: int64}
 
@@ -1488,6 +1527,21 @@ components:
           format: int64
           description: Positive cents; spending is net of refunds and can be negative.
         transaction_count: {type: integer}
+
+    MonthlyCategoryTransactions:
+      type: object
+      required: [month, flow, total_cents, transactions]
+      properties:
+        month: {type: string, examples: ['2026-11']}
+        flow: {type: string, enum: [spending, income]}
+        total_cents:
+          type: integer
+          format: int64
+          description: Positive cents, like the report; spending is net of refunds.
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transaction'
 
     MonthlyReport:
       type: object

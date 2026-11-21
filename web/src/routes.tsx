@@ -3,16 +3,15 @@ import type { RouteObject } from 'react-router'
 import { RequireAuth } from '@/auth/require-auth'
 import { AppLayout, type RouteHandle } from '@/components/app-layout'
 import { AccountsPage } from '@/pages/accounts'
+import { CategoriesPage } from '@/pages/categories'
 import { LoginPage } from '@/pages/login'
 import {
   BudgetsPage,
-  CategoriesPage,
   DashboardPage,
   NotFoundPage,
-  ReportsPage,
-  SettingsPage,
   TransactionsPage,
 } from '@/pages/placeholders'
+import { SettingsPage } from '@/pages/settings'
 
 const page = (title: string) => ({ handle: { title } satisfies RouteHandle })
 
@@ -28,7 +27,12 @@ export const routes: RouteObject[] = [
       { index: true, element: <DashboardPage />, ...page('Dashboard') },
       { path: 'transactions', element: <TransactionsPage />, ...page('Transactions') },
       { path: 'budgets', element: <BudgetsPage />, ...page('Budgets') },
-      { path: 'reports', element: <ReportsPage />, ...page('Reports') },
+      // Lazy: the charts library is most of the bundle.
+      {
+        path: 'reports',
+        lazy: () => import('@/pages/reports').then((m) => ({ Component: m.ReportsPage })),
+        ...page('Reports'),
+      },
       { path: 'accounts', element: <AccountsPage />, ...page('Accounts') },
       { path: 'categories', element: <CategoriesPage />, ...page('Categories & Rules') },
       { path: 'settings', element: <SettingsPage />, ...page('Settings') },

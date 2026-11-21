@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"personalfinance/backend/internal/db"
 	"personalfinance/backend/internal/transactions"
+	"personalfinance/backend/internal/transfers"
 )
 
 const (
@@ -153,5 +155,58 @@ func (s *Service) Monthly(ctx context.Context, month string, accountID *int64, t
 	for _, a := range ByAccount(current) {
 		out.Accounts = append(out.Accounts, AccountTotalNamed{AccountTotal: a, Name: info[a.AccountID].name, Type: info[a.AccountID].typ})
 	}
+	return out, nil
+}
+
+// CategoryDetail is the transactions behind one category total of a monthly
+// report, newest first. TotalCents matches that total (positive cents).
+type CategoryDetail struct {
+	Month        Month
+	Flow         string
+	TotalCents   int64
+	Transactions []transactions.Transaction
+}
+
+// CategoryTransactions returns the month's transactions that make up one
+// entry of spending_by_category (flow "spending") or income_by_category (flow
+// "income"). categoryID nil selects transactions without a category.
+func (s *Service) CategoryTransactions(ctx context.Context, month, flow string, categoryID *int64) (CategoryDetail, error) {
+	m, err := ParseMonth(month)
+	if err != nil {
+		return CategoryDetail{}, err
+	}
+	var sign int64
+	switch flow {
+	case transfers.FlowSpending:
+		sign = -1
+	case transfers.FlowIncome:
+		sign = 1
+	default:
+		return CategoryDetail{}, &ValidationError{"flow", "must be spending or income"}
+	}
+	all, err := s.MonthTransactions(ctx, m)
+	if err != nil {
+		return CategoryDetail{}, err
+	}
+	out := CategoryDetail{Month: m, Flow: flow, Transactions: []transactions.Transaction{}}
+	for _, x := range all {
+		if x.Flow != flow {
+			continue
+		}
+		if categoryID == nil && x.Category != nil ||
+			categoryID != nil && (x.Category == nil || x.Category.ID != *categoryID) {
+			continue
+		}
+		out.TotalCents += sign * x.AmountCents
+		out.Transactions = append(out.Transactions, x)
+	}
+	// Range is oldest first; show newest first like the transaction list.
+	sort.SliceStable(out.Transactions, func(i, j int) bool {
+		a, b := out.Transactions[i], out.Transactions[j]
+		if a.Date != b.Date {
+			return a.Date > b.Date
+		}
+		return a.ID > b.ID
+	})
 	return out, nil
 }

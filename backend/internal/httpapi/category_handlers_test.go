@@ -362,7 +362,7 @@ func TestMerchantRules(t *testing.T) {
 	if x := got["Zelle payment to Jane Roe Conf# QQPZX"]; x.Category.Name != "Gifts" || x.Flow != "spending" {
 		t.Errorf("same payee: %+v", x)
 	}
-	if x := got["Zelle payment to John Moe Conf# AB12C"]; x.Category.Name != "Transfer Out" || x.Flow != "transfer_external" {
+	if x := got["Zelle payment to John Moe Conf# AB12C"]; x.Category.Name != "Transfer Out" || x.Flow != "spending" {
 		t.Errorf("other payee: %+v", x)
 	}
 

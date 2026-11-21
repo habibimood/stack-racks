@@ -206,13 +206,16 @@ a side to a non-transfer category unpairs it.
 | Flow | When |
 | --- | --- |
 | `excluded` | Hidden or removed |
-| `spending` | Expense category (refunds offset). Also the paying side of a paired loan payment |
+| `spending` | Expense category (refunds offset). Also the paying side of a paired loan payment, and an unpaired transfer *out* of an asset account (card payment to an unlinked card, Zelle sent, transfer to another bank) |
 | `income` | Income category on an asset account |
-| `transfer_internal` | Both sides of a paired transfer or card payment; the loan-account side of a loan payment; an unpaired transfer on a card or loan account; any Credit Card Payment; income or a credit landing on a liability account |
-| `transfer_external` | Unpaired transfer on an asset account, e.g. Zelle to or from a person. Not spending or income, but listed in monthly statements and counted in net cash flow |
+| `transfer_internal` | Both sides of a paired transfer or card payment; the loan-account side of a loan payment; an unpaired transfer on a card or loan account; an unpaired Credit Card Payment coming *in* to an asset account; income or a credit landing on a liability account |
+| `transfer_external` | Unpaired transfer *into* an asset account, e.g. Zelle received from a person. Not income, but counted in net cash flow |
 
-Credit-card spending is counted at purchase time, by category. The card payment is never spending
-(it would count the same dollars twice).
+Credit-card spending is counted at purchase time, by category. A card payment paired with its
+linked card is never spending (it would count the same dollars twice). While the card is not
+linked its purchases are invisible, so the payment counts as spending instead (owner decision,
+2026-11-20); linking the card pairs the payment and it stops counting. Flows are computed when
+transactions are read, so this switch needs no data migration.
 
 ### Custom categories and merchant rules (migration 7)
 
@@ -259,9 +262,10 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
 - **Report amounts are positive cents** ("spent `123456`" = $1,234.56 out). Transactions keep
   their stored sign (negative = money out).
 - **Spending** = `spending` flow, net of refunds. A category can be negative in a month whose
-  refunds exceed its purchases. **Income** = `income` flow. **Sent to / received from people** =
-  `transfer_external` out / in. `transfer_internal` and `excluded` count nowhere.
-- **Net savings** = income − spending. **Net cash flow** = net savings + received − sent.
+  refunds exceed its purchases. **Income** = `income` flow. **Received from people** =
+  `transfer_external` (always money in; money sent to people is spending, so
+  `sent_to_people_cents` is always 0). `transfer_internal` and `excluded` count nowhere.
+- **Net savings** = income − spending. **Net cash flow** = net savings + received from people.
 - Breakdowns: spending and income by category, spending and income by account (card purchases
   count on the card), top 10 merchants (grouped by the rules' merchant key, net spending, only
   positive), and a trend of the last N months (default 6, max 24). Optional account filter.
