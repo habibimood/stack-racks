@@ -33,9 +33,13 @@ export function TransactionRow({
   const color = t.category?.color ?? UNCATEGORIZED_COLOR
 
   const fields: [string, string][] = []
+  // With a name of the user's own, keep the bank's name in view.
+  if (t.display_name) fields.push(['Bank name', t.merchant_name ?? t.description])
   if (details) {
-    if (t.merchant_name && t.merchant_name !== title) fields.push(['Merchant', t.merchant_name])
-    if (t.description !== title) fields.push(['Bank description', t.description])
+    if (t.merchant_name && t.merchant_name !== title && !t.display_name) fields.push(['Merchant', t.merchant_name])
+    // Already shown as "Bank name" when the bank gave no merchant.
+    const shownAsBankName = t.display_name && !t.merchant_name
+    if (t.description !== title && !shownAsBankName) fields.push(['Bank description', t.description])
     const detailed = detailedCategoryLabel(t.plaid_category_detailed, t.category?.plaid_primary)
     if (detailed) fields.push(['Bank category', detailed])
     const source = categorySourceLabel(t.category_source)

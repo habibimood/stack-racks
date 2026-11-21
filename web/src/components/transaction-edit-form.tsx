@@ -3,17 +3,20 @@ import { useId, useState } from 'react'
 import type { Schemas } from '@/api/client'
 import { useCategories, useUpdateTransaction } from '@/api/queries'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { fieldClass, NativeSelect } from '@/components/ui/native-select'
 import { groupByKind, KIND_LABELS } from '@/lib/categories'
 import type { Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
+const NAME_MAX = 100
 const NOTES_MAX = 2000
 
 /**
- * Edits what the user may change on a transaction (CLAUDE.md): its category,
- * optionally as a merchant rule, and its notes. Sends only what changed.
+ * Edits what the user may change on a transaction (CLAUDE.md): its display
+ * name, its category (optionally as a merchant rule), and its notes. Sends
+ * only what changed.
  */
 export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () => void }) {
   const id = useId()
@@ -24,11 +27,15 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
   const [categoryId, setCategoryId] = useState<number | null>(currentCategory)
   const [createRule, setCreateRule] = useState(false)
   const [notes, setNotes] = useState(t.notes ?? '')
+  const [name, setName] = useState(t.display_name ?? '')
 
   const categoryChanged = categoryId !== null && categoryId !== currentCategory
   const newNotes = notes.trim() === '' ? null : notes.trim()
   const notesChanged = newNotes !== (t.notes ?? null)
   const merchant = t.merchant_name ?? t.description
+  // A blank name clears it, and the merchant or bank text shows again.
+  const newName = name.trim() === '' ? null : name.trim()
+  const nameChanged = newName !== (t.display_name ?? null)
 
   const body: Schemas['TransactionUpdate'] = {}
   if (categoryChanged) {
@@ -36,6 +43,7 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
     if (createRule) body.create_rule = true
   }
   if (notesChanged) body.notes = newNotes
+  if (nameChanged) body.display_name = newName
 
   const save = () => {
     if (Object.keys(body).length === 0) return onDone()
@@ -53,6 +61,21 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
         save()
       }}
     >
+      <div className="space-y-1.5">
+        <Label htmlFor={`${id}-name`}>Name</Label>
+        <Input
+          id={`${id}-name`}
+          value={name}
+          maxLength={NAME_MAX}
+          placeholder={merchant}
+          disabled={update.isPending}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <p className="text-muted-foreground text-xs">
+          Shown instead of the bank&rsquo;s name. Leave empty to show &ldquo;{merchant}&rdquo;.
+        </p>
+      </div>
+
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-category`}>Category</Label>
         <NativeSelect

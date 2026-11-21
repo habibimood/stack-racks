@@ -32,11 +32,13 @@ const page1 = [
   txn(3, '2026-11-10', -2345, 'Chipotle', food, { notes: 'team lunch' }),
 ]
 const page2 = [
-  txn(2, '2026-11-05', -50000, 'Amex payment', ccp),
+  txn(2, '2026-11-05', -50000, 'Amex payment', ccp, {
+    merchant_name: null, description: 'LIVBLE REPAYMENT DES:XXXXX44554', display_name: 'Amex payment',
+  }),
   txn(1, '2026-11-03', -880, 'Sweetgreen', null, { pending: true }),
 ]
 
-function api(requests: string[] = []) {
+function api(requests: string[] = [], extra: Parameters<typeof serve>[0] = {}) {
   serve({
     'GET /api/v1/accounts': () => json(200, { accounts: [{ id: 3, name: 'Checking', mask: '0352' }] }),
     'GET /api/v1/categories': () => json(200, { categories: [food, rent, income, ccp] }),
@@ -48,6 +50,7 @@ function api(requests: string[] = []) {
         ? json(200, { transactions: page2, next_cursor: null })
         : json(200, { transactions: page1, next_cursor: 'p2' })
     },
+    ...extra,
   })
 }
 
@@ -132,5 +135,52 @@ describe('transactions page', () => {
     api()
     renderAt('/transactions?month=2026-10')
     expect(await screen.findByText('No transactions in October 2026')).toBeInTheDocument()
+  })
+
+  it('renames a transaction and shows the bank name beside it', async () => {
+    const patches: { path: string; body: unknown }[] = []
+    api([], {
+      'PATCH /api/v1/transactions/3': (req) => {
+        void req.json().then((b) => patches.push({ path: new URL(req.url).pathname, body: b }))
+        return json(200, page1[2])
+      },
+      'PATCH /api/v1/transactions/2': (req) => {
+        void req.json().then((b) => patches.push({ path: new URL(req.url).pathname, body: b }))
+        return json(200, page2[0])
+      },
+    })
+    renderAt('/transactions?month=2026-11')
+    await screen.findByRole('list', { name: 'Transactions' })
+
+    // A renamed transaction keeps the bank's text in view, and search finds it by either.
+    const rows = within(screen.getByRole('list', { name: 'Transactions' })).getAllByRole('listitem')
+    expect(within(rows[3]).getByText('Bank name')).toBeInTheDocument()
+    expect(within(rows[3]).getByText('LIVBLE REPAYMENT DES:XXXXX44554')).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'livble')
+    expect(names()).toEqual(['Amex payment'])
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search transactions' }))
+
+    // Give Chipotle a name; the bank's name is the placeholder.
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Chipotle' }))
+    let form = await screen.findByRole('form', { name: 'Edit Chipotle' })
+    const name = within(form).getByLabelText('Name')
+    expect(name).toHaveValue('')
+    expect(name).toHaveAttribute('placeholder', 'Chipotle')
+    await userEvent.type(name, '  Lunch spot ')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(patches).toEqual([{ path: '/api/v1/transactions/3', body: { display_name: 'Lunch spot' } }]),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // Clearing a name sends null, so the bank's name shows again.
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Amex payment' }))
+    form = await screen.findByRole('form', { name: 'Edit Amex payment' })
+    expect(within(form).getByLabelText('Name')).toHaveValue('Amex payment')
+    await userEvent.clear(within(form).getByLabelText('Name'))
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(patches.at(-1)).toEqual({ path: '/api/v1/transactions/2', body: { display_name: null } }),
+    )
   })
 })

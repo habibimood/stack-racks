@@ -98,7 +98,7 @@ Mark items as they are completed.
 - [ ] 5. React web app
   - [x] 5a. App shell (sidebar, login, theme), generated API client, Accounts page
   - [ ] 5b. Docker Compose, nginx, and Tailscale deploy
-  - [ ] 5c. Pages: dashboard, transactions, budgets, reports, categories & rules, settings (from owner's design examples). Done so far: Reports (pie/treemap, click a category for its transactions, edit a transaction's category and notes there), Transactions (by month, search, category filter, sort by date or amount, edit), Categories & Rules (create, rename, delete categories; re-point and delete rules), category colors, default report view in Settings
+  - [ ] 5c. Pages: dashboard, transactions, budgets, reports, categories & rules, settings (from owner's design examples). Done so far: Reports (pie/treemap, click a category for its transactions, edit a transaction's category and notes there), Transactions (by month, search, category filter, sort by date or amount, edit), Categories & Rules (create, rename, delete categories; re-point and delete rules), transaction display names, category colors, default report view in Settings
 - [ ] 6. Kotlin Android app (read-heavy first)
 - [ ] 7. Biometrics, backups, hardening
 
