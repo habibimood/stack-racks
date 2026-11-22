@@ -19,6 +19,7 @@ export const queryKeys = {
   budgetBuilder: (template: string | null, incomeCents: number | null) =>
     ['budgets', 'builder', template ?? 'saved', incomeCents ?? 'default'] as const,
   settings: ['settings'] as const,
+  goals: ['goals'] as const,
   plaidItems: ['plaid', 'items'] as const,
   linkSession: (id: number) => ['plaid', 'link', id] as const,
   rules: ['rules'] as const,
@@ -193,6 +194,54 @@ export function useClearBudgetOverride() {
   })
 }
 
+/** Savings goals with their progress, and savings contributions by month. */
+export function useGoals() {
+  return useQuery({
+    queryKey: queryKeys.goals,
+    queryFn: () => unwrap(api.GET('/api/v1/goals')),
+  })
+}
+
+// Goal writes answer with the whole summary, so it replaces the cached one.
+function useSetGoals() {
+  const qc = useQueryClient()
+  return (data: Schemas['Goals']) => qc.setQueryData(queryKeys.goals, data)
+}
+
+export function useCreateGoal() {
+  const set = useSetGoals()
+  return useMutation({
+    mutationFn: (body: Schemas['GoalInput']) => unwrap(api.POST('/api/v1/goals', { body })),
+    onSuccess: set,
+  })
+}
+
+export function useUpdateGoal() {
+  const set = useSetGoals()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Schemas['GoalInput'] }) =>
+      unwrap(api.PUT('/api/v1/goals/{goalId}', { params: { path: { goalId: id } }, body })),
+    onSuccess: set,
+  })
+}
+
+export function useReorderGoals() {
+  const set = useSetGoals()
+  return useMutation({
+    mutationFn: (goalIds: number[]) => unwrap(api.PUT('/api/v1/goals/order', { body: { goal_ids: goalIds } })),
+    onSuccess: set,
+  })
+}
+
+/** Deletes a goal; its share of the balance moves to the others. */
+export function useDeleteGoal() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => unwrap(api.DELETE('/api/v1/goals/{goalId}', { params: { path: { goalId: id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.goals }),
+  })
+}
+
 export function useSettings() {
   return useQuery({
     queryKey: queryKeys.settings,
@@ -325,7 +374,15 @@ function useInvalidateBankData() {
   const qc = useQueryClient()
   return () =>
     Promise.all(
-      [queryKeys.plaidItems, queryKeys.accounts, queryKeys.transactions, queryKeys.reports, queryKeys.budgets].map(
+      [
+        queryKeys.plaidItems,
+        queryKeys.accounts,
+        queryKeys.transactions,
+        queryKeys.reports,
+        queryKeys.budgets,
+        // Goals follow the savings balance.
+        queryKeys.goals,
+      ].map(
         (queryKey) => qc.invalidateQueries({ queryKey }),
       ),
     )

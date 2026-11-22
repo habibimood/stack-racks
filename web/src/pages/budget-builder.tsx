@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { ApiError } from '@/api/client'
-import { useBudgetBuilder, useSaveBudgetBuilder, useUpdateCategory } from '@/api/queries'
+import { useBudgetBuilder, useGoals, useSaveBudgetBuilder, useUpdateCategory } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -398,6 +398,7 @@ function GroupCard({
   onAmount: (categoryId: number, value: string) => void
 }) {
   const [showUnused, setShowUnused] = useState(false)
+  const goalsNeed = useGoals().data?.needed_this_month_cents ?? 0
   const rows = data.categories.filter((c) => c.category.budget_group === group)
   const used = rows.filter((c) => !isUnused(c, amounts[c.category.id]))
   const unused = rows.filter((c) => isUnused(c, amounts[c.category.id]))
@@ -434,6 +435,15 @@ function GroupCard({
             <span className={cn(targetBad && 'text-destructive')}>
               Target {formatCents(target)}
               {targetNote}
+            </span>
+          )}
+          {group === 'savings' && goalsNeed > 0 && (
+            <span className="basis-full">
+              Your{' '}
+              <Link to="/goals" className="underline underline-offset-2">
+                goals
+              </Link>{' '}
+              need {formatCents(goalsNeed)} this month.
             </span>
           )}
         </CardDescription>
