@@ -96,6 +96,6 @@ describe('app', () => {
     for (const name of ['Dashboard', 'Transactions', 'Budgets', 'Goals', 'Recurring', 'Insights', 'Reports', 'Accounts', 'Categories & Rules', 'Profile']) {
       expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0)
     }
-    expect(screen.getByText('Dashboard coming soon')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Hello!' })).toBeInTheDocument()
   })
 })
