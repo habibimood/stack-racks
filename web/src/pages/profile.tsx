@@ -20,6 +20,21 @@ export function ProfilePage() {
 
   return (
     <div className="max-w-2xl space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Your name</CardTitle>
+          <CardDescription>The dashboard greets you with it. Leave it blank for a plain hello.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {settings.isPending ? (
+            <LoadingState rows={1} />
+          ) : settings.error ? (
+            <ErrorState error={settings.error} onRetry={() => settings.refetch()} />
+          ) : (
+            <DisplayNameForm key={settings.data.display_name} current={settings.data.display_name} />
+          )}
+        </CardContent>
+      </Card>
       <LinkedBanksCard />
       <Card>
         <CardHeader>
@@ -112,6 +127,45 @@ function SessionCard() {
         </ConfirmDialog>
       </CardContent>
     </Card>
+  )
+}
+
+const MAX_DISPLAY_NAME = 40
+
+function DisplayNameForm({ current }: { current: string }) {
+  const save = useUpdateSettings()
+  const [value, setValue] = useState(current)
+  const name = value.trim()
+  const valid = [...name].length <= MAX_DISPLAY_NAME
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid && name !== current) save.mutate({ display_name: name })
+      }}
+    >
+      <Label htmlFor="display-name">Name</Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id="display-name"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          aria-invalid={!valid}
+          autoComplete="given-name"
+          className="max-w-xs"
+        />
+        <Button type="submit" variant="outline" disabled={!valid || name === current || save.isPending}>
+          Save
+        </Button>
+      </div>
+      {!valid && <p className="text-destructive text-sm">Use {MAX_DISPLAY_NAME} characters or fewer.</p>}
+      {save.error && (
+        <p className="text-destructive text-sm">
+          {save.error instanceof ApiError ? save.error.message : "Couldn't save."}
+        </p>
+      )}
+    </form>
   )
 }
 

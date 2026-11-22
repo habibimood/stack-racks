@@ -26,7 +26,7 @@ function api(calls: Call[], routes: Record<string, (req: Request) => Response> =
     return r(req)
   }
   const all: Record<string, (req: Request) => Response> = {
-    'GET /api/v1/settings': () => json(200, { report_view: 'pie', budget_alert_percent: 80, updated_at: future }),
+    'GET /api/v1/settings': () => json(200, { report_view: 'pie', budget_alert_percent: 80, display_name: '', updated_at: future }),
     'GET /api/v1/plaid/items': () => json(200, { items: [bofa] }),
     ...routes,
   }
@@ -183,5 +183,32 @@ describe('profile page', () => {
     const router = renderAt('/settings')
     expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/profile')
+  })
+
+  it('saves the display name, trimmed', async () => {
+    const user = userEvent.setup()
+    const patches: unknown[] = []
+    let name = ''
+    api([], {
+      'GET /api/v1/settings': () => json(200, { report_view: 'pie', budget_alert_percent: 80, display_name: name, updated_at: future }),
+      'PATCH /api/v1/settings': (req) => {
+        void req.json().then((body: { display_name: string }) => patches.push(body))
+        name = 'Sam'
+        return json(200, { report_view: 'pie', budget_alert_percent: 80, display_name: name, updated_at: future })
+      },
+    })
+    renderAt('/profile')
+
+    const input = await screen.findByLabelText('Name')
+    const save = within(input.closest('form')!).getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    await user.type(input, 'x'.repeat(41))
+    expect(screen.getByText('Use 40 characters or fewer.')).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    await user.clear(input)
+    await user.type(input, '  Sam ')
+    await user.click(save)
+    await waitFor(() => expect(patches).toEqual([{ display_name: 'Sam' }]))
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Sam'))
   })
 })
