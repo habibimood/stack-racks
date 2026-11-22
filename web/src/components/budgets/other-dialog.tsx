@@ -4,6 +4,7 @@ import type { Schemas } from '@/api/client'
 import { LoadingState } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { CategoryIcon } from '@/components/category-icon'
 import { otherSpending } from '@/lib/budget-charts'
 import { splitBudgeted, type CategoryBudget } from '@/lib/budgets'
 import { formatCents } from '@/lib/money'
@@ -65,7 +66,7 @@ export function OtherDialog({
                     className="hover:bg-muted -mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm"
                     aria-label={`${slice.name} transactions`}
                   >
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: slice.color }} aria-hidden />
+                    <CategoryIcon icon={slice.icon} color={slice.color} className="text-base" />
                     <span className="min-w-0 flex-1 truncate">{slice.name}</span>
                     <span className="tabular-nums">{formatCents(slice.amountCents)}</span>
                     <ChevronRight className="text-muted-foreground size-4 shrink-0" aria-hidden />
@@ -88,7 +89,7 @@ export function OtherDialog({
               <ul className="mt-2 space-y-1">
                 {idle.map((c) => (
                   <li key={c.category.id} className="flex items-center gap-3">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.category.color }} aria-hidden />
+                    <CategoryIcon icon={c.category.icon} color={c.category.color} className="text-base" />
                     <span className="min-w-0 flex-1 truncate">{c.category.name}</span>
                     <SetBudgetButton name={c.category.name} onClick={() => onSetBudget(c)} />
                   </li>

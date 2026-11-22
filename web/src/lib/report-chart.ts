@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client'
+import { DEFAULT_ICON } from '@/lib/category-icons'
 
 // Turns report JSON into what the charts draw. The server does the money math
 // (CLAUDE.md rule 6); this only picks colors, labels, and proportions.
@@ -14,6 +15,8 @@ export interface Slice {
   categoryId: number | null
   name: string
   color: string
+  /** A category's Material Symbols name (the generic one for Uncategorized); none for account or income slices. */
+  icon?: string
   amountCents: number
   transactionCount: number
   /** Share of the chart's total (0..1); 0 for amounts the chart can't draw. */
@@ -33,6 +36,7 @@ export function toSlices(totals: CategoryTotal[]): Slice[] {
       categoryId: t.category?.id ?? null,
       name: t.category?.name ?? 'Uncategorized',
       color: t.category?.color ?? UNCATEGORIZED_COLOR,
+      icon: t.category?.icon ?? DEFAULT_ICON,
       amountCents: t.amount_cents,
       transactionCount: t.transaction_count,
       share: drawable > 0 && t.amount_cents > 0 ? t.amount_cents / drawable : 0,

@@ -10,10 +10,10 @@ const future = new Date(Date.now() + 3600_000).toISOString()
 const month = currentMonth()
 const next = shiftMonth(month, 1)
 
-const cat = (id: number, name: string, color: string) => ({
-  id, name, color, kind: 'expense', plaid_primary: null, custom: false, budget_group: 'wants',
+const cat = (id: number, name: string, color: string, icon = 'category') => ({
+  id, name, color, kind: 'expense', plaid_primary: null, custom: false, budget_group: 'wants', icon,
 })
-const food = cat(8, 'Food & Drink', '#f59e0b')
+const food = cat(8, 'Food & Drink', '#f59e0b', 'restaurant')
 const shopping = cat(9, 'General Merchandise', '#3b82f6')
 const travel = cat(16, 'Travel', '#14b8a6')
 const rent = cat(12, 'Rent & Utilities', '#6366f1')
@@ -113,6 +113,13 @@ function api(o: Record<string, unknown> = {}) {
   })
 }
 
+/** Text without aria-hidden parts (icons are font ligatures: their name is in the DOM). */
+const shownText = (el: HTMLElement) => {
+  const copy = el.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('[aria-hidden]').forEach((n) => n.remove())
+  return copy.textContent
+}
+
 /** A dashboard card's link (the sidebar has links with the same names). */
 const cellLink = (name: RegExp) =>
   screen.getAllByRole('link', { name }).find((a) => a.closest('[data-slot="sidebar"]') === null)!
@@ -146,6 +153,11 @@ describe('dashboard', () => {
     const rows = within(top).getAllByRole('listitem')
     expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Food & Drink', 'Travel', 'General Merchandise'])
     expect(rows[0]).toHaveTextContent('$420.00 of $300.00')
+    // Each category shows its icon in its color (unknown names fall back to the generic one).
+    const icon = rows[0].querySelector('.material-symbols-rounded') as HTMLElement
+    expect(icon).toHaveTextContent('restaurant')
+    expect(icon).toHaveStyle({ color: '#f59e0b' })
+    expect(rows[1].querySelector('.material-symbols-rounded')).toHaveTextContent('category')
     expect(rows[1]).toHaveTextContent('$77.00')
     expect(screen.getByText('$70.00 over budget')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Budget used' })).toHaveAttribute('aria-valuenow', '100')
@@ -172,7 +184,7 @@ describe('dashboard', () => {
     api()
     const router = renderAt('/')
     const legend = await screen.findByRole('list', { name: 'Spending by category' })
-    expect(within(legend).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    expect(within(legend).getAllByRole('listitem').map(shownText)).toEqual([
       'Food & Drink77%', 'Travel14%', 'General Merchandise9%',
     ])
     expect(screen.getByText('$547.00')).toBeInTheDocument()

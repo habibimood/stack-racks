@@ -5,6 +5,7 @@ import { useAccounts, useCategoryTransactions } from '@/api/queries'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { TransactionRow } from '@/components/transactions/transaction-row'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { CategoryIcon } from '@/components/category-icon'
 import { formatCents } from '@/lib/money'
 import { formatMonth } from '@/lib/month'
 import type { Slice } from '@/lib/report-chart'
@@ -60,7 +61,7 @@ function Body({ month, flow, slice }: { month: string; flow: Flow; slice: Slice 
           {formatCents(total)}
         </p>
         <DialogTitle className="flex items-center gap-2 text-base">
-          <span className="size-2.5 rounded-full" style={{ background: slice.color }} aria-hidden />
+          <CategoryIcon icon={slice.icon} color={slice.color} className="text-base" />
           {slice.name}
         </DialogTitle>
         <DialogDescription>

@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { CategoryIcon } from '@/components/category-icon'
 import { formatCents } from '@/lib/money'
 import { currentMonth, formatDay, formatMonth, isMonth, shiftMonth } from '@/lib/month'
 import { byDate, cadenceLabel, calendarWeeks, whatIf, type Bill, type BillEntry, type Recurring } from '@/lib/recurring'
@@ -336,7 +337,7 @@ function BillRow({
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
           {b.category && (
-            <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: b.category.color }} aria-hidden="true" />
+            <CategoryIcon icon={b.category.icon} color={b.category.color} className="text-sm" />
           )}
           <span className="[overflow-wrap:anywhere]">{b.name}</span>
           {b.varies && (

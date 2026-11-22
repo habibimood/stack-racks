@@ -1,3 +1,4 @@
+import { CategoryIcon } from '@/components/category-icon'
 import { formatCents } from '@/lib/money'
 
 /**
@@ -10,6 +11,8 @@ export const TOOLTIP_WRAPPER_STYLE = { zIndex: 50, opacity: 1, outline: 'none' }
 export interface TooltipDatum {
   name: string
   color: string
+  /** A category's icon; charts of accounts have none and show a dot. */
+  icon?: string
   amountCents: number
   detail?: string
 }
@@ -26,7 +29,11 @@ export function ChartTooltip({
   return (
     <div className="bg-popover text-popover-foreground rounded-lg border px-3 py-2 text-xs opacity-100 shadow-lg">
       <div className="flex items-center gap-2 font-medium">
-        <span className="size-2.5 rounded-full" style={{ background: d.color }} />
+        {d.icon ? (
+          <CategoryIcon icon={d.icon} color={d.color} className="text-sm" />
+        ) : (
+          <span className="size-2.5 rounded-full" style={{ background: d.color }} />
+        )}
         {d.name}
       </div>
       <div className="mt-0.5 tabular-nums">{formatCents(d.amountCents)}</div>

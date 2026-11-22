@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { CategoryIcon } from '@/components/category-icon'
 import { usedPercent } from '@/lib/budget-charts'
 import {
   barPercent,
@@ -60,6 +61,7 @@ export function BudgetsPage() {
       categoryId: c.category.id,
       name: c.category.name,
       color: c.category.color,
+      icon: c.category.icon,
       amountCents: c.spent_cents,
       transactionCount: c.transaction_count,
       share: 0,
@@ -287,7 +289,7 @@ function BudgetRow({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.category.color }} aria-hidden />
+            <CategoryIcon icon={c.category.icon} color={c.category.color} className="text-base" />
             <span className="text-sm font-medium [overflow-wrap:anywhere]">{c.category.name}</span>
             <UsageBadge c={c} />
             {c.override_cents !== null && (

@@ -1,4 +1,5 @@
 import { formatCents } from '@/lib/money'
+import { CategoryIcon } from '@/components/category-icon'
 import { formatShare, type Slice } from '@/lib/report-chart'
 
 /** The categories behind the chart, largest first (also its accessible form). */
@@ -28,7 +29,7 @@ export function CategoryList({
             style={{ background: `${s.color}2e` }}
             aria-hidden
           >
-            <span className="size-3 rounded-full" style={{ background: s.color }} />
+            <CategoryIcon icon={s.icon} color={s.color} className="text-lg" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{s.name}</p>
