@@ -39,18 +39,27 @@ func TestBuild(t *testing.T) {
 		// Weekly, dismissed.
 		pay("coffee", "2026-11-03", 500), pay("coffee", "2026-11-10", 500), pay("coffee", "2026-11-17", 500),
 	}
+	// A biweekly paycheck, paid on the 6th and 20th; next on Dec 4.
+	for _, d := range []string{"2026-10-09", "2026-10-23", "2026-11-06", "2026-11-20"} {
+		txns = append(txns, transactions.Transaction{MerchantKey: "acme", Name: "acme", Date: d, AmountCents: 200000, Flow: transfers.FlowIncome})
+	}
 	series := recurring.Payments(txns, today)
+	paychecks := recurring.Detect(txns, transfers.FlowIncome, true, today)
 	dismissed := []db.RecurringDismissal{{MerchantKey: "coffee", Name: "coffee", DismissedAt: "2026-11-20T00:00:00Z"}}
 
-	s := build(month("2026-11"), today, series, dismissed)
+	s := build(month("2026-11"), today, series, paychecks, dismissed)
 	if len(s.Bills) != 3 || s.Bills[0].Series.Key != "rent" || s.Bills[0].NextDate != "2026-11-25" {
 		t.Fatalf("bills = %+v", s.Bills)
 	}
 	var cal []string
 	for _, e := range s.Calendar {
-		cal = append(cal, fmt.Sprintf("%s %s %d %s", e.Date, e.Name, e.AmountCents, e.Status))
+		cal = append(cal, fmt.Sprintf("%s %s %s %d %s", e.Date, e.Kind, e.Name, e.AmountCents, e.Status))
 	}
-	want := []string{"2026-11-05 netflix 1599 paid", "2026-11-15 phone 5000 late", "2026-11-25 rent 150000 due"}
+	// Paychecks are on the calendar but in no total.
+	want := []string{
+		"2026-11-05 bill netflix 1599 paid", "2026-11-06 paycheck acme 200000 paid", "2026-11-15 bill phone 5000 late",
+		"2026-11-20 paycheck acme 200000 paid", "2026-11-25 bill rent 150000 due",
+	}
 	if fmt.Sprint(cal) != fmt.Sprint(want) {
 		t.Errorf("calendar = %v, want %v", cal, want)
 	}
@@ -62,7 +71,7 @@ func TestBuild(t *testing.T) {
 	}
 
 	// Next month: everything is still to come.
-	s = build(month("2026-12"), today, series, nil)
+	s = build(month("2026-12"), today, series, nil, nil)
 	if s.PaidCents != 0 || s.DueCents != 1599+150000+5000+5*500 || len(s.Calendar) != 8 {
 		t.Errorf("december: paid %d due %d calendar %+v", s.PaidCents, s.DueCents, s.Calendar)
 	}

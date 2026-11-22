@@ -27,7 +27,8 @@ type billJSON struct {
 
 type billEntryJSON struct {
 	Date        string `json:"date"`
-	BillID      string `json:"bill_id"`
+	Kind        string `json:"kind"`
+	SeriesID    string `json:"series_id"`
 	Name        string `json:"name"`
 	AmountCents int64  `json:"amount_cents"`
 	Status      string `json:"status"`
@@ -69,7 +70,7 @@ func toRecurringJSON(s bills.Summary) recurringJSON {
 		})
 	}
 	for _, e := range s.Calendar {
-		out.Calendar = append(out.Calendar, billEntryJSON{e.Date, e.BillID, e.Name, e.AmountCents, e.Status})
+		out.Calendar = append(out.Calendar, billEntryJSON{e.Date, e.Kind, e.SeriesID, e.Name, e.AmountCents, e.Status})
 	}
 	for _, d := range s.Dismissed {
 		out.Dismissed = append(out.Dismissed, dismissedBillJSON{d.ID, d.Name, d.DismissedAt})

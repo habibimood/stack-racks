@@ -1531,7 +1531,13 @@ export interface components {
         BillEntry: {
             /** Format: date */
             date: string;
-            bill_id: string;
+            /**
+             * @description Paychecks (recurring deposits) are shown for viewing only and count in no total.
+             * @enum {string}
+             */
+            kind: "bill" | "paycheck";
+            /** @description The bill's id */
+            series_id: string;
             name: string;
             /**
              * Format: int64
@@ -1557,7 +1563,7 @@ export interface components {
             today: string;
             /** @description Active bills, largest monthly amount first. */
             bills: components["schemas"]["Bill"][];
-            /** @description The month's paid and expected payments, by date then name. */
+            /** @description The month's paid and expected bills and paychecks, by date (paychecks first), then name. */
             calendar: components["schemas"]["BillEntry"][];
             /** @description Merchants marked "not a bill", most recent first. */
             dismissed: components["schemas"]["DismissedBill"][];

@@ -23,7 +23,7 @@ type recurringResp struct {
 	} `json:"bills"`
 	Calendar []struct {
 		Date   string `json:"date"`
-		BillID string `json:"bill_id"`
+		Kind   string `json:"kind"`
 		Status string `json:"status"`
 	} `json:"calendar"`
 	Dismissed []struct {
@@ -76,7 +76,8 @@ func TestRecurring(t *testing.T) {
 		b.NextDate[:7] != time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format("2006-01") {
 		t.Errorf("bill = %+v", b)
 	}
-	if rec.PaidCents != 1599 || len(rec.Calendar) == 0 || rec.Calendar[len(rec.Calendar)-1].Status != "paid" {
+	if rec.PaidCents != 1599 || len(rec.Calendar) == 0 || rec.Calendar[len(rec.Calendar)-1].Status != "paid" ||
+		rec.Calendar[len(rec.Calendar)-1].Kind != "bill" {
 		t.Errorf("calendar = %+v paid %d", rec.Calendar, rec.PaidCents)
 	}
 

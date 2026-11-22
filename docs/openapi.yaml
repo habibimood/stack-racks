@@ -2342,10 +2342,14 @@ components:
         next_date: {type: string, format: date, description: First expected date after the last payment.}
     BillEntry:
       type: object
-      required: [date, bill_id, name, amount_cents, status]
+      required: [date, kind, series_id, name, amount_cents, status]
       properties:
         date: {type: string, format: date}
-        bill_id: {type: string}
+        kind:
+          type: string
+          enum: [bill, paycheck]
+          description: Paychecks (recurring deposits) are shown for viewing only and count in no total.
+        series_id: {type: string, description: The bill's id, or the paycheck's (paychecks can't be dismissed).}
         name: {type: string}
         amount_cents: {type: integer, format: int64, description: The payment when paid, else the typical amount. Positive.}
         status:
@@ -2371,7 +2375,7 @@ components:
           items: {$ref: '#/components/schemas/Bill'}
         calendar:
           type: array
-          description: The month's paid and expected payments, by date then name.
+          description: The month's paid and expected bills and paychecks, by date (paychecks first), then name.
           items: {$ref: '#/components/schemas/BillEntry'}
         dismissed:
           type: array

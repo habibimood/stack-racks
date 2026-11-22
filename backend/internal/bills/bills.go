@@ -18,6 +18,7 @@ import (
 	"personalfinance/backend/internal/recurring"
 	"personalfinance/backend/internal/reports"
 	"personalfinance/backend/internal/transactions"
+	"personalfinance/backend/internal/transfers"
 )
 
 // HistoryMonths is how far back detection looks: the full 730 days the bank
@@ -42,6 +43,14 @@ const (
 	StatusLate = "late" // expected before today and not paid yet
 )
 
+// Calendar entry kinds. Paychecks (recurring deposits, as the budget builder
+// detects them) are on the calendar for viewing only: they are not bills and
+// count in no total.
+const (
+	KindBill     = "bill"
+	KindPaycheck = "paycheck"
+)
+
 // Bill is one detected recurring payment.
 type Bill struct {
 	// ID is an opaque id derived from the merchant key.
@@ -51,10 +60,13 @@ type Bill struct {
 	NextDate string
 }
 
-// Entry is one bill on one day of the calendar.
+// Entry is one bill or paycheck on one day of the calendar.
 type Entry struct {
-	Date        string
-	BillID      string
+	Date string
+	Kind string // KindBill or KindPaycheck
+	// SeriesID is the bill's id, or the paycheck's (same scheme; it can't be
+	// dismissed).
+	SeriesID    string
 	Name        string
 	AmountCents int64 // positive; the payment for paid entries, else typical
 	Status      string
@@ -73,7 +85,7 @@ type Summary struct {
 	Today string
 	// Bills are the active bills, largest monthly amount first.
 	Bills     []Bill
-	Calendar  []Entry // by date, then name
+	Calendar  []Entry // bills and paychecks, by date (paychecks first), then name
 	Dismissed []Dismissed
 	// MonthlyCents and YearlyCents add up every bill.
 	MonthlyCents int64
@@ -124,7 +136,7 @@ func (s *Service) Summary(ctx context.Context, month string) (Summary, error) {
 			return Summary{}, &ValidationError{fmt.Sprintf("month must be between %s and %s", this, this.Add(MonthsAhead))}
 		}
 	}
-	series, err := s.detect(ctx, today, this)
+	txns, err := s.history(ctx, this)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -132,18 +144,39 @@ func (s *Service) Summary(ctx context.Context, month string) (Summary, error) {
 	if err != nil {
 		return Summary{}, fmt.Errorf("list recurring dismissals: %w", err)
 	}
-	return build(m, today, series, dismissed), nil
+	paychecks := recurring.Detect(txns, transfers.FlowIncome, true, today)
+	return build(m, today, recurring.Payments(txns, today), paychecks, dismissed), nil
 }
 
-func (s *Service) detect(ctx context.Context, today time.Time, this reports.Month) ([]recurring.Series, error) {
-	txns, err := s.txns.Range(ctx, this.Add(-(HistoryMonths - 1)).FirstDay(), this.LastDay())
-	if err != nil {
-		return nil, err
+func (s *Service) history(ctx context.Context, this reports.Month) ([]transactions.Transaction, error) {
+	return s.txns.Range(ctx, this.Add(-(HistoryMonths - 1)).FirstDay(), this.LastDay())
+}
+
+// entries puts a series' payments in month m on the calendar (paid), and the
+// dates it is expected in m after its last payment (due or late).
+func entries(m reports.Month, today string, ser recurring.Series, kind string) []Entry {
+	id := ID(ser.Key)
+	var out []Entry
+	for _, p := range ser.Payments {
+		if m.Contains(p.Date) {
+			out = append(out, Entry{p.Date, kind, id, ser.Name, p.Cents, StatusPaid})
+		}
 	}
-	return recurring.Payments(txns, today), nil
+	last, _ := time.Parse("2006-01-02", m.LastDay())
+	for _, d := range ser.Expected(last) {
+		if !m.Contains(d) {
+			continue
+		}
+		status := StatusDue
+		if d < today {
+			status = StatusLate
+		}
+		out = append(out, Entry{d, kind, id, ser.Name, ser.TypicalCents, status})
+	}
+	return out
 }
 
-func build(m reports.Month, today time.Time, series []recurring.Series, dismissed []db.RecurringDismissal) Summary {
+func build(m reports.Month, today time.Time, series, paychecks []recurring.Series, dismissed []db.RecurringDismissal) Summary {
 	sum := Summary{Month: m, Today: today.Format("2006-01-02"), Bills: []Bill{}, Calendar: []Entry{}, Dismissed: []Dismissed{}}
 	hidden := map[string]bool{}
 	for _, d := range dismissed {
@@ -151,38 +184,34 @@ func build(m reports.Month, today time.Time, series []recurring.Series, dismisse
 		sum.Dismissed = append(sum.Dismissed, Dismissed{ID: ID(d.MerchantKey), Name: d.Name, DismissedAt: d.DismissedAt})
 	}
 
-	last, _ := time.Parse("2006-01-02", m.LastDay())
 	for _, ser := range series {
 		if hidden[ser.Key] {
 			continue
 		}
-		b := Bill{ID: ID(ser.Key), Series: ser, NextDate: ser.Next()}
-		sum.Bills = append(sum.Bills, b)
+		sum.Bills = append(sum.Bills, Bill{ID: ID(ser.Key), Series: ser, NextDate: ser.Next()})
 		sum.MonthlyCents += ser.MonthlyCents
 		sum.YearlyCents += ser.YearlyCents
-
-		for _, p := range ser.Payments {
-			if m.Contains(p.Date) {
-				sum.Calendar = append(sum.Calendar, Entry{p.Date, b.ID, ser.Name, p.Cents, StatusPaid})
-				sum.PaidCents += p.Cents
+		for _, e := range entries(m, sum.Today, ser, KindBill) {
+			if e.Status == StatusPaid {
+				sum.PaidCents += e.AmountCents
+			} else {
+				sum.DueCents += e.AmountCents
 			}
-		}
-		for _, d := range ser.Expected(last) {
-			if !m.Contains(d) {
-				continue
-			}
-			status := StatusDue
-			if d < sum.Today {
-				status = StatusLate
-			}
-			sum.Calendar = append(sum.Calendar, Entry{d, b.ID, ser.Name, ser.TypicalCents, status})
-			sum.DueCents += ser.TypicalCents
+			sum.Calendar = append(sum.Calendar, e)
 		}
 	}
+	// Paychecks are for viewing only: no totals.
+	for _, ser := range paychecks {
+		sum.Calendar = append(sum.Calendar, entries(m, sum.Today, ser, KindPaycheck)...)
+	}
+	// By date; on the same day paychecks come first.
 	sort.SliceStable(sum.Calendar, func(i, j int) bool {
 		a, b := sum.Calendar[i], sum.Calendar[j]
 		if a.Date != b.Date {
 			return a.Date < b.Date
+		}
+		if a.Kind != b.Kind {
+			return a.Kind == KindPaycheck
 		}
 		return a.Name < b.Name
 	})
@@ -193,11 +222,11 @@ func build(m reports.Month, today time.Time, series []recurring.Series, dismisse
 func (s *Service) Dismiss(ctx context.Context, id string) error {
 	today := s.today()
 	this, _ := reports.ParseMonth(today.Format("2006-01"))
-	series, err := s.detect(ctx, today, this)
+	txns, err := s.history(ctx, this)
 	if err != nil {
 		return err
 	}
-	for _, ser := range series {
+	for _, ser := range recurring.Payments(txns, today) {
 		if ID(ser.Key) == id {
 			err := s.q.InsertRecurringDismissal(ctx, db.InsertRecurringDismissalParams{
 				MerchantKey: ser.Key, Name: ser.Name, Now: database.FormatTimestamp(s.now()),
