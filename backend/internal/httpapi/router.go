@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"personalfinance/backend/internal/accounts"
+	"personalfinance/backend/internal/bills"
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/banksync"
 	"personalfinance/backend/internal/budgets"
@@ -33,6 +34,7 @@ type Deps struct {
 	Reports      *reports.Service
 	Budgets      *budgets.Service
 	Goals        *goals.Service
+	Bills        *bills.Service
 	Settings     *settings.Service
 	BankSync     *banksync.Service // nil when Plaid is not configured
 	Logger       *slog.Logger
@@ -90,6 +92,9 @@ func NewRouter(d Deps) http.Handler {
 			r.Put("/goals/order", s.reorderGoals)
 			r.Put("/goals/{goalId}", s.updateGoal)
 			r.Delete("/goals/{goalId}", s.deleteGoal)
+			r.Get("/recurring", s.listRecurring)
+			r.Put("/recurring/bills/{billId}/dismissal", s.dismissBill)
+			r.Delete("/recurring/bills/{billId}/dismissal", s.restoreBill)
 			r.Get("/settings", s.getSettings)
 			r.Patch("/settings", s.updateSettings)
 			r.Get("/transactions", s.listTransactions)

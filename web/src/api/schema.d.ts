@@ -432,6 +432,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recurring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recurring payments (bills and subscriptions) and a month's calendar
+         * @description Detected from spending: the same merchant at a steady cadence (weekly to
+         *     yearly). Not stored, so it follows new syncs; merchants marked "not a
+         *     bill" are left out and listed in `dismissed`.
+         */
+        get: operations["getRecurring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recurring/bills/{billId}/dismissal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A bill's opaque id (from `bills` or `dismissed`). */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a bill "not a bill"
+         * @description It stays hidden after later syncs. Dismissing twice is fine.
+         */
+        put: operations["dismissBill"];
+        post?: never;
+        /** Undo "not a bill" */
+        delete: operations["restoreBill"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -1439,6 +1485,103 @@ export interface components {
              */
             needed_this_month_cents: number;
         };
+        Bill: {
+            /** @description Opaque; stable while the merchant stays the same. */
+            id: string;
+            /** @description The latest payment's display name. */
+            name: string;
+            /** @description The latest payment's category. */
+            category: components["schemas"]["Category"] | null;
+            /** @enum {string} */
+            cadence: "weekly" | "biweekly" | "monthly" | "quarterly" | "semiannual" | "yearly";
+            /** @description Days with a payment (same-day payments combined). */
+            occurrences: number;
+            /**
+             * Format: int64
+             * @description Median payment
+             */
+            typical_cents: number;
+            /** @description A payment was more than 10% off the typical amount. */
+            varies: boolean;
+            /**
+             * Format: int64
+             * @description Typical amount at the cadence's pace per month.
+             */
+            monthly_cents: number;
+            /**
+             * Format: int64
+             * @description Typical amount times payments a year.
+             */
+            yearly_cents: number;
+            /** Format: date */
+            first_date: string;
+            /** Format: date */
+            last_date: string;
+            /**
+             * Format: int64
+             * @description The latest payment
+             */
+            last_cents: number;
+            /**
+             * Format: date
+             * @description First expected date after the last payment.
+             */
+            next_date: string;
+        };
+        BillEntry: {
+            /** Format: date */
+            date: string;
+            bill_id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description The payment when paid
+             */
+            amount_cents: number;
+            /**
+             * @description due = expected today or later; late = expected before today and not paid yet.
+             * @enum {string}
+             */
+            status: "paid" | "due" | "late";
+        };
+        DismissedBill: {
+            id: string;
+            /** @description The bill's name when it was dismissed. */
+            name: string;
+            /** Format: date-time */
+            dismissed_at: string;
+        };
+        Recurring: {
+            month: string;
+            /** Format: date */
+            today: string;
+            /** @description Active bills, largest monthly amount first. */
+            bills: components["schemas"]["Bill"][];
+            /** @description The month's paid and expected payments, by date then name. */
+            calendar: components["schemas"]["BillEntry"][];
+            /** @description Merchants marked "not a bill", most recent first. */
+            dismissed: components["schemas"]["DismissedBill"][];
+            /**
+             * Format: int64
+             * @description Every bill's monthly amount together.
+             */
+            monthly_cents: number;
+            /**
+             * Format: int64
+             * @description Every bill's yearly amount together.
+             */
+            yearly_cents: number;
+            /**
+             * Format: int64
+             * @description The month's paid entries together.
+             */
+            paid_cents: number;
+            /**
+             * Format: int64
+             * @description The month's due and late entries together.
+             */
+            due_cents: number;
+        };
         Error: {
             error: {
                 /**
@@ -1533,6 +1676,8 @@ export interface components {
         /** @description An expense category. */
         BudgetCategoryId: number;
         GoalId: number;
+        /** @description A bill's opaque id (from `bills` or `dismissed`). */
+        BillId: string;
         AccountId: number;
     };
     requestBodies: never;
@@ -2256,6 +2401,80 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRecurring: {
+        parameters: {
+            query?: {
+                /** @description Calendar month, YYYY-MM, from this month to 12 months ahead. Defaults to this month. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bills, calendar, and totals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recurring"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    dismissBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A bill's opaque id (from `bills` or `dismissed`). */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dismissed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    restoreBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A bill's opaque id (from `bills` or `dismissed`). */
+                billId: components["parameters"]["BillId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored */
             204: {
                 headers: {
                     [name: string]: unknown;

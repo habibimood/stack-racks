@@ -86,3 +86,78 @@ func TestDetectToleratesOneOddGap(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func pay(key, date string, cents int64) transactions.Transaction {
+	return transactions.Transaction{MerchantKey: key, Name: key, Date: date, AmountCents: -cents, Flow: transfers.FlowSpending}
+}
+
+func TestPayments(t *testing.T) {
+	txns := []transactions.Transaction{
+		// Yearly: two payments are enough.
+		pay("m:prime", "2025-03-02", 13900), pay("m:prime", "2026-03-01", 13900),
+		// Quarterly water bill.
+		pay("m:water", "2026-02-10", 6000), pay("m:water", "2026-05-11", 6200), pay("m:water", "2026-08-10", 5900),
+		pay("m:water", "2026-11-09", 6100),
+		// Twice-a-year car insurance.
+		pay("m:geico", "2025-06-15", 48000), pay("m:geico", "2025-12-15", 48000), pay("m:geico", "2026-06-15", 51000),
+		// Electricity varies by more than 10%.
+		pay("m:power", "2026-07-20", 14000), pay("m:power", "2026-08-20", 18000), pay("m:power", "2026-09-20", 12000),
+		pay("m:power", "2026-10-20", 9000),
+		// Only one quarterly payment: not enough.
+		pay("m:once", "2026-09-01", 5000),
+		// Yearly cadences don't count as income.
+		dep("m:bonus", "2025-03-15", 500000), dep("m:bonus", "2026-03-15", 500000),
+	}
+	got := Payments(txns, today)
+	type row struct {
+		key, cadence    string
+		typical, yearly int64
+		varies          bool
+		next            string
+	}
+	var rows []row
+	for _, s := range got {
+		rows = append(rows, row{s.Key, s.Cadence, s.TypicalCents, s.YearlyCents, s.Varies, s.Next()})
+	}
+	want := []row{
+		{"m:power", Monthly, 13000, 156000, true, "2026-11-20"},
+		{"m:geico", Semiannual, 48000, 96000, false, "2026-12-15"},
+		{"m:water", Quarterly, 6050, 24200, false, "2027-02-09"},
+		{"m:prime", Yearly, 13900, 13900, false, "2027-03-01"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("got %+v, want %+v", rows, want)
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("series %d = %+v, want %+v", i, rows[i], want[i])
+		}
+	}
+	if len(got[0].Payments) != 4 || got[0].Payments[3] != (Payment{"2026-10-20", 9000}) {
+		t.Errorf("payments = %+v", got[0].Payments)
+	}
+
+	if inc := Detect(txns, transfers.FlowIncome, true, today); len(inc) != 0 {
+		t.Errorf("yearly deposits counted as recurring income: %+v", inc)
+	}
+}
+
+func TestExpected(t *testing.T) {
+	txns := []transactions.Transaction{
+		pay("m:rent", "2026-10-31", 100), pay("m:rent", "2026-11-30", 100), pay("m:rent", "2026-12-31", 100),
+		pay("m:gym", "2026-12-01", 10), pay("m:gym", "2026-12-08", 10), pay("m:gym", "2026-12-15", 10),
+	}
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	got := map[string]Series{}
+	for _, s := range Payments(txns, now) {
+		got[s.Key] = s
+	}
+	end := time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC)
+	// The 31st clamps to each month's last day without drifting.
+	if e := got["m:rent"].Expected(end); len(e) != 3 || e[0] != "2027-01-31" || e[1] != "2027-02-28" || e[2] != "2027-03-31" {
+		t.Errorf("rent = %v", e)
+	}
+	if e := got["m:gym"].Expected(time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)); len(e) != 3 || e[2] != "2027-01-05" {
+		t.Errorf("gym = %v", e)
+	}
+}
