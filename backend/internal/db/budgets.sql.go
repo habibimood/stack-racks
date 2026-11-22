@@ -65,10 +65,10 @@ func (q *Queries) DeleteBudgetOverride(ctx context.Context, arg DeleteBudgetOver
 }
 
 const firstTransactionDate = `-- name: FirstTransactionDate :one
-SELECT CAST(MIN(date) AS TEXT) AS first_date FROM transactions WHERE removed_at IS NULL
+SELECT CAST(COALESCE(MIN(date), '') AS TEXT) AS first_date FROM transactions WHERE removed_at IS NULL
 `
 
-// The first day any transaction is dated (NULL when there are none): averages
+// The first day any transaction is dated (” when there are none): averages
 // only count months the data covers.
 func (q *Queries) FirstTransactionDate(ctx context.Context) (string, error) {
 	row := q.db.QueryRowContext(ctx, firstTransactionDate)
