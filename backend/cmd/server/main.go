@@ -29,6 +29,7 @@ import (
 	"personalfinance/backend/internal/config"
 	"personalfinance/backend/internal/database"
 	"personalfinance/backend/internal/goals"
+	"personalfinance/backend/internal/insights"
 	"personalfinance/backend/internal/httpapi"
 	"personalfinance/backend/internal/plaid"
 	"personalfinance/backend/internal/reports"
@@ -102,13 +103,15 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sq
 
 	txnSvc := transactions.NewService(conn)
 	reportSvc := reports.NewService(conn, txnSvc)
+	budgetSvc := budgets.NewService(conn, txnSvc, reportSvc)
 	handler := httpapi.NewRouter(httpapi.Deps{
 		Auth:         authSvc,
 		Limiter:      auth.NewLoginLimiter(),
 		Accounts:     accounts.NewService(conn),
 		Transactions: txnSvc,
 		Reports:      reportSvc,
-		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
+		Budgets:      budgetSvc,
+		Insights:     insights.NewService(txnSvc, budgetSvc),
 		Goals:        goals.NewService(conn, txnSvc),
 		Bills:        bills.NewService(conn, txnSvc),
 		Settings:     settings.NewService(conn),
