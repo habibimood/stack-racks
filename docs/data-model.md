@@ -356,6 +356,16 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
   override for the current month, and stores the planned income and template. Saving more than
   the income is allowed; the response's `left_cents` is then negative.
 
+## Savings goals (migration 14)
+
+`savings_goals`: `name`, `target_cents` (1 to $10M), optional `target_month` (YYYY-MM), `priority` (lower fills first among open goals), `completed_at` (NULL while open).
+
+- **Progress is never entered by hand.** The balance of the linked savings accounts (`accounts.type = 'savings'`, not archived, Plaid `current_balance_cents`) is split over the goals in order: completed goals first (oldest completion first; their money stays set aside), then open goals by priority. Each takes up to its target from what is left.
+- **Completion:** `GET /goals` completes (archives) any open goal the balance now covers. A completed goal never reopens and can't be changed; deleting it frees its money for the others. If the balance later drops below a completed goal, its `remaining_cents` shows the shortfall.
+- **Contributions** (by month, 12 months): money into the savings accounts minus money out. Interest (Plaid detailed `INCOME_INTEREST*`) raises the balance but is not a contribution. Removed transactions don't count; hidden ones do (the money still moved). `withdrawals_cents > 0` this month is flagged by the clients; a withdrawal lowers progress from the lowest-priority goal up.
+- **Monthly need** (open goals with a target month): (target - saved at the start of this month) / months left including this one, rounded up to the cent; a past-due goal needs it all now. The start-of-month balance is the balance minus this month's contributions and interest, so the need holds still while the month's deposits arrive.
+- **Pace:** average contribution over the 3 full months before this one. Open goals are projected in priority order (each waits for the ones ahead); `on_track` = projected month <= target month. With no positive average there is no projection and a dated goal is off track.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then
