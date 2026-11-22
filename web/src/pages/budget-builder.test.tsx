@@ -23,11 +23,11 @@ function row(c: ReturnType<typeof cat>, o: Record<string, unknown> = {}) {
 }
 
 /** Answers like the server: none = current budgets, 50/30/20 = targets split from the income. */
-function builder(template: string, income: number) {
+function builder(template: string, income: number, saved: string | null = null) {
   const percent = template === '50_30_20'
   return {
-    month: '2026-11', history_months: 6, template, saved_template: null, income_cents: income,
-    targets: percent ? { needs_cents: income / 2, wants_cents: (income * 3) / 10, savings_cents: income / 5 } : null,
+    month: '2026-11', history_months: 6, template, saved_template: saved, income_cents: income,
+    targets: percent ? { needs_cents: Math.round(income / 2), wants_cents: Math.round((income * 3) / 10), savings_cents: Math.round(income / 5) } : null,
     income: {
       planned_cents: null, last_month_cents: 500000, average_3_cents: 450000, average_6_cents: 420000,
       recurring_monthly_cents: 433333,
@@ -36,9 +36,9 @@ function builder(template: string, income: number) {
       ],
     },
     categories: [
-      row(dining, { current_budget_cents: 30000, average_6_cents: 32000, transaction_count: 20, suggested_cents: percent ? (income * 3) / 10 : 30000 }),
+      row(dining, { current_budget_cents: 30000, average_6_cents: 32000, transaction_count: 20, suggested_cents: percent ? Math.round((income * 3) / 10) : 30000 }),
       row(gifts),
-      row(rent, { current_budget_cents: 150000, average_6_cents: 150000, transaction_count: 6, suggested_cents: percent ? income / 2 : 150000 }),
+      row(rent, { current_budget_cents: 150000, average_6_cents: 150000, transaction_count: 6, suggested_cents: percent ? Math.round(income / 2) : 150000 }),
       row(travel, { average_6_cents: 9000, transaction_count: 2 }),
     ],
   }
@@ -50,7 +50,7 @@ interface Sent {
   body: unknown
 }
 
-function api(sent: Sent[] = [], queries: string[] = []) {
+function api(sent: Sent[] = [], queries: string[] = [], saved: string | null = null) {
   const record = (reply: unknown) => (req: Request) => {
     void req.json().then((body) => sent.push({ method: req.method, path: new URL(req.url).pathname, body }))
     return json(200, reply)
@@ -59,7 +59,7 @@ function api(sent: Sent[] = [], queries: string[] = []) {
     'GET /api/v1/budgets/builder': (req) => {
       const q = new URL(req.url).searchParams
       queries.push(q.toString())
-      return json(200, builder(q.get('template') ?? 'none', Number(q.get('income_cents') ?? 433333)))
+      return json(200, builder(q.get('template') ?? saved ?? 'none', Number(q.get('income_cents') ?? 433333), saved))
     },
     'PUT /api/v1/budgets/builder': record({
       budgeted_cents: 0, groups: { needs_cents: 0, wants_cents: 0, savings_cents: 0 }, planned_income_cents: 0, left_cents: 0,
@@ -122,6 +122,28 @@ describe('budget builder', () => {
     await user.type(budgetInput('Travel'), 'x')
     expect(within(bar).getByText(/Fix the highlighted amounts/)).toBeInTheDocument()
     expect(within(bar).getByRole('button', { name: 'Save budget' })).toBeDisabled()
+  })
+
+  it('opens a plan saved with a template on its current budgets', async () => {
+    const user = userEvent.setup()
+    api([], [], '50_30_20')
+    renderAt('/budgets/builder')
+    await summary()
+
+    expect(screen.getByRole('radio', { name: /50\/30\/20/ })).toBeChecked()
+    expect(screen.getByText(/Showing your current budgets/)).toBeInTheDocument()
+    expect(budgetInput('Rent & Utilities')).toHaveValue('1500.00')
+    expect(budgetInput('Food & Drink')).toHaveValue('300.00')
+
+    // A new income doesn't throw away the budgets being edited...
+    await user.click(screen.getByRole('radio', { name: /^6-month average/ }))
+    await waitFor(() => expect(screen.getByText(/Targets: needs \$2,100\.00/)).toBeInTheDocument())
+    expect(budgetInput('Rent & Utilities')).toHaveValue('1500.00')
+
+    // ...until asked for the template's amounts.
+    await user.click(screen.getByRole('button', { name: 'Use 50/30/20 amounts' }))
+    expect(budgetInput('Rent & Utilities')).toHaveValue('2100.00')
+    expect(screen.getByText(/Changing the template or income refills/)).toBeInTheDocument()
   })
 
   it('moves a category between groups', async () => {

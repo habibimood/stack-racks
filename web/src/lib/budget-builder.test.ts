@@ -1,6 +1,8 @@
 import {
   amountCents,
   budgetsToSave,
+  currentAmounts,
+  hasBudgets,
   incomeCents,
   initialIncome,
   isUnused,
@@ -75,6 +77,13 @@ describe('amounts', () => {
       invalid: [3],
     })
   })
+})
+
+it('reads the budgets as they stand for editing', () => {
+  const cats = [row(1, 'needs', { current_budget_cents: 150000, suggested_cents: 99 }), row(2, 'wants', { current_budget_cents: 0 }), row(3, 'wants')]
+  expect(currentAmounts(builder({}, cats))).toEqual({ 1: '1500.00', 2: '0.00', 3: '' })
+  expect(hasBudgets(builder({}, cats))).toBe(true)
+  expect(hasBudgets(builder({}, [row(3, 'wants')]))).toBe(false)
 })
 
 describe('budgetsToSave', () => {

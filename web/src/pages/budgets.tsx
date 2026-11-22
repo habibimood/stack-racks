@@ -188,7 +188,7 @@ function BudgetsCard({
           <Button variant="outline" size="sm" asChild>
             <Link to="/budgets/builder">
               <WandSparkles className="size-3.5" />
-              Build budget
+              {budgeted.length > 0 ? 'Edit budgets' : 'Build budget'}
             </Link>
           </Button>
           <Button variant="outline" size="sm" onClick={onOther}>

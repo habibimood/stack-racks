@@ -13,8 +13,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   amountCents,
   budgetsToSave,
+  currentAmounts,
   GROUP_LABELS,
   GROUPS,
+  hasBudgets,
   incomeCents,
   initialIncome,
   isUnused,
@@ -52,15 +54,27 @@ export function BudgetBuilderPage() {
   const [income, setIncome] = useState<IncomeChoice | null>(null)
   const [amounts, setAmounts] = useState<Amounts>({})
   const [appliedKey, setAppliedKey] = useState<string | null>(null)
+  // True while the amounts are the budgets as they stand (editing an existing
+  // plan) rather than a template's suggestions.
+  const [editing, setEditing] = useState(false)
 
-  // Fill the amounts from the server's suggestions when they first arrive and
-  // whenever the template or income changes them (adjusting state while
-  // rendering, so there's no flash of stale amounts).
+  // Fill the amounts when the server first answers and whenever the template
+  // or income changes the suggestions (adjusting state while rendering, so
+  // there's no flash of stale amounts). With budgets already set, the page
+  // opens on them; only picking a template replaces them.
   const data = builder.data
   if (data && suggestionKey(data) !== appliedKey) {
+    const first = income === null
+    const sameTemplate = appliedKey?.split(':')[0] === data.template
     setAppliedKey(suggestionKey(data))
-    setAmounts(suggestedAmounts(data))
-    if (income === null) {
+    if (first && hasBudgets(data)) {
+      setAmounts(currentAmounts(data))
+      setEditing(true)
+    } else if (!(editing && sameTemplate)) {
+      setAmounts(suggestedAmounts(data))
+      setEditing(false)
+    }
+    if (first) {
       setIncome(initialIncome(data))
       setTemplate(data.template)
       setRequestIncome(data.income_cents)
@@ -85,6 +99,11 @@ export function BudgetBuilderPage() {
       onIncome={changeIncome}
       template={template ?? data.template}
       onTemplate={setTemplate}
+      editing={editing}
+      onRefill={() => {
+        setAmounts(suggestedAmounts(data))
+        setEditing(false)
+      }}
       amounts={amounts}
       onAmount={(id, v) => setAmounts((a) => ({ ...a, [id]: v }))}
     />
@@ -98,6 +117,8 @@ function BuilderForm({
   onIncome,
   template,
   onTemplate,
+  editing,
+  onRefill,
   amounts,
   onAmount,
 }: {
@@ -107,6 +128,8 @@ function BuilderForm({
   onIncome: (c: IncomeChoice, commit?: boolean) => void
   template: BudgetTemplate
   onTemplate: (t: BudgetTemplate) => void
+  editing: boolean
+  onRefill: () => void
   amounts: Amounts
   onAmount: (categoryId: number, value: string) => void
 }) {
@@ -123,14 +146,23 @@ function BuilderForm({
           Budgets
         </Link>
         <p className="text-muted-foreground text-sm">
-          Pick your monthly income and a template, then adjust each category. Leave a category blank to give it no
-          budget; its spending counts under "Other".
+          {editing
+            ? 'Change any budget below, or pick a template to start over.'
+            : 'Pick your monthly income and a template, then adjust each category.'}{' '}
+           Leave a category blank to give it no budget; its spending counts under "Other".
         </p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <IncomeCard data={data} income={income} onChange={onIncome} />
-        <TemplateCard template={template} onChange={onTemplate} data={data} loading={loading} />
+        <TemplateCard
+          template={template}
+          onChange={onTemplate}
+          editing={editing}
+          onRefill={onRefill}
+          data={data}
+          loading={loading}
+        />
       </div>
 
       {GROUPS.map((g) => (
@@ -280,11 +312,15 @@ function IncomeCard({
 function TemplateCard({
   template,
   onChange,
+  editing,
+  onRefill,
   data,
   loading,
 }: {
   template: BudgetTemplate
   onChange: (t: BudgetTemplate) => void
+  editing: boolean
+  onRefill: () => void
   data: Builder
   loading: boolean
 }) {
@@ -293,7 +329,18 @@ function TemplateCard({
     <Card>
       <CardHeader>
         <CardTitle>Template</CardTitle>
-        <CardDescription>Changing the template or income refills the amounts below.</CardDescription>
+        <CardDescription>
+          {editing
+            ? 'Showing your current budgets. Picking a template replaces them with its amounts.'
+            : 'Changing the template or income refills the amounts below.'}
+        </CardDescription>
+        {editing && template !== 'none' && (
+          <CardAction>
+            <Button variant="outline" size="sm" onClick={onRefill}>
+              Use {TEMPLATES.find((t) => t.value === template)?.label} amounts
+            </Button>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="space-y-3">
         <fieldset className="grid gap-2 sm:grid-cols-2" aria-label="Template">

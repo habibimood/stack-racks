@@ -66,6 +66,14 @@ export function suggestedAmounts(b: Builder): Amounts {
   return Object.fromEntries(b.categories.map((c) => [c.category.id, toInput(c.suggested_cents)]))
 }
 
+/** Every category's budget as it stands now, for editing an existing plan. */
+export function currentAmounts(b: Builder): Amounts {
+  return Object.fromEntries(b.categories.map((c) => [c.category.id, toInput(c.current_budget_cents)]))
+}
+
+/** True once any category has a budget: the builder then opens on those budgets. */
+export const hasBudgets = (b: Builder) => b.categories.some((c) => c.current_budget_cents !== null)
+
 export const MAX_BUDGET_CENTS = 1_000_000_000
 
 /** A typed amount as cents: null = blank (no budget), undefined = not a valid amount. */
