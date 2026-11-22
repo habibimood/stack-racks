@@ -255,7 +255,7 @@ describe('budgets page', () => {
     const goals = await screen.findByRole('region', { name: 'Savings goals' })
     expect(goals).toHaveTextContent('Moved to savings$200.00 of $250.00 your goals need')
     expect(within(goals).getByRole('alert')).toHaveTextContent('You took $50.00 out of savings this month.')
-    expect(within(goals).getByRole('link', { name: 'See goals' })).toHaveAttribute('href', '/goals')
+    expect(within(goals).getByRole('link', { name: 'See goals' })).toHaveAttribute('href', '/budgets/goals')
   })
 
   it('congratulates a past month under budget', async () => {

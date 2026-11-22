@@ -11,26 +11,46 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { mainNav, secondaryNav, type NavItem } from './nav'
+import { isUnder, mainNav, secondaryNav, type NavItem } from './nav'
 
 function NavItems({ items }: { items: NavItem[] }) {
   const { pathname } = useLocation()
   const { isMobile, setOpenMobile } = useSidebar()
+  const close = () => isMobile && setOpenMobile(false)
   return (
     <SidebarMenu>
       {items.map((item) => {
-        const active = item.path === '/' ? pathname === '/' : pathname.startsWith(item.path)
+        // The parent is highlighted unless one of its sub-pages is.
+        const inChild = item.children?.some((c) => isUnder(pathname, c.path)) ?? false
+        const active = isUnder(pathname, item.path) && !inChild
         return (
           <SidebarMenuItem key={item.path}>
             <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
-              <NavLink to={item.path} end={item.path === '/'} onClick={() => isMobile && setOpenMobile(false)}>
+              <NavLink to={item.path} end={item.path === '/' || !!item.children} onClick={close}>
                 <item.icon />
                 <span>{item.title}</span>
               </NavLink>
             </SidebarMenuButton>
+            {item.children && (
+              <SidebarMenuSub>
+                {item.children.map((child) => (
+                  <SidebarMenuSubItem key={child.path}>
+                    <SidebarMenuSubButton asChild isActive={isUnder(pathname, child.path)}>
+                      <NavLink to={child.path} onClick={close}>
+                        <child.icon />
+                        <span>{child.title}</span>
+                      </NavLink>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                ))}
+              </SidebarMenuSub>
+            )}
           </SidebarMenuItem>
         )
       })}

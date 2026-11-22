@@ -20,6 +20,8 @@ export const queryKeys = {
     ['budgets', 'builder', template ?? 'saved', incomeCents ?? 'default'] as const,
   settings: ['settings'] as const,
   goals: ['goals'] as const,
+  recurring: ['recurring'] as const,
+  recurringMonth: (month: string) => ['recurring', month] as const,
   plaidItems: ['plaid', 'items'] as const,
   linkSession: (id: number) => ['plaid', 'link', id] as const,
   rules: ['rules'] as const,
@@ -242,6 +244,31 @@ export function useDeleteGoal() {
   })
 }
 
+/** Recurring payments (bills, subscriptions) and the month's calendar, with paydays. */
+export function useRecurring(month: string) {
+  return useQuery({
+    queryKey: queryKeys.recurringMonth(month),
+    queryFn: () => unwrap(api.GET('/api/v1/recurring', { params: { query: { month } } })),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Marks a bill "not a bill" (dismiss) or undoes it (restore). */
+export function useBillDismissal() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, dismissed }: { id: string; dismissed: boolean }) => {
+      const params = { params: { path: { billId: id } } }
+      return unwrap(
+        dismissed
+          ? api.PUT('/api/v1/recurring/bills/{billId}/dismissal', params)
+          : api.DELETE('/api/v1/recurring/bills/{billId}/dismissal', params),
+      )
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.recurring }),
+  })
+}
+
 export function useSettings() {
   return useQuery({
     queryKey: queryKeys.settings,
@@ -355,6 +382,8 @@ export function useUpdateTransaction() {
         qc.invalidateQueries({ queryKey: queryKeys.budgets }),
         qc.invalidateQueries({ queryKey: queryKeys.transactions }),
         qc.invalidateQueries({ queryKey: queryKeys.rules }),
+        // Hiding a transaction or changing its category can change the bills.
+        qc.invalidateQueries({ queryKey: queryKeys.recurring }),
       ]),
   })
 }
@@ -382,6 +411,7 @@ function useInvalidateBankData() {
         queryKeys.budgets,
         // Goals follow the savings balance.
         queryKeys.goals,
+        queryKeys.recurring,
       ].map(
         (queryKey) => qc.invalidateQueries({ queryKey }),
       ),

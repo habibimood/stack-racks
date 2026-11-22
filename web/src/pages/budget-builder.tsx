@@ -440,7 +440,7 @@ function GroupCard({
           {group === 'savings' && goalsNeed > 0 && (
             <span className="basis-full">
               Your{' '}
-              <Link to="/goals" className="underline underline-offset-2">
+              <Link to="/budgets/goals" className="underline underline-offset-2">
                 goals
               </Link>{' '}
               need {formatCents(goalsNeed)} this month.

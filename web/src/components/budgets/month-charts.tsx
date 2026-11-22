@@ -137,7 +137,7 @@ function GoalsLine({ month }: { month: string }) {
           You took {formatCents(f.withdrawals_cents)} out of savings{current ? ' this month' : ''}.
         </p>
       )}
-      <Link to="/goals" className="text-muted-foreground text-xs underline underline-offset-2">
+      <Link to="/budgets/goals" className="text-muted-foreground text-xs underline underline-offset-2">
         See goals
       </Link>
     </section>
