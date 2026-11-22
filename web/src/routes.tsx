@@ -6,7 +6,7 @@ import { AccountsPage } from '@/pages/accounts'
 import { BudgetBuilderPage } from '@/pages/budget-builder'
 import { CategoriesPage } from '@/pages/categories'
 import { LoginPage } from '@/pages/login'
-import { DashboardPage, NotFoundPage } from '@/pages/placeholders'
+import { NotFoundPage } from '@/pages/placeholders'
 import { ProfilePage } from '@/pages/profile'
 import { TransactionsPage } from '@/pages/transactions'
 
@@ -21,9 +21,13 @@ export const routes: RouteObject[] = [
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <DashboardPage />, ...page('Dashboard') },
-      { path: 'transactions', element: <TransactionsPage />, ...page('Transactions') },
       // Lazy: the charts library is most of the bundle.
+      {
+        index: true,
+        lazy: () => import('@/pages/dashboard').then((m) => ({ Component: m.DashboardPage })),
+        ...page('Dashboard'),
+      },
+      { path: 'transactions', element: <TransactionsPage />, ...page('Transactions') },
       {
         path: 'budgets',
         lazy: () => import('@/pages/budgets').then((m) => ({ Component: m.BudgetsPage })),

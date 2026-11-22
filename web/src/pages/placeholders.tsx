@@ -1,29 +1,8 @@
-import { Compass, type LucideIcon } from 'lucide-react'
+import { Compass } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { EmptyState } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { mainNav, secondaryNav } from '@/components/nav'
-
-// Pages not built yet. Each says what it will show; they are replaced one by
-// one as the owner shares design examples.
-
-const nav = Object.fromEntries([...mainNav, ...secondaryNav].map((n) => [n.path, n.icon]))
-
-function ComingSoon({ path, title, children }: { path: string; title: string; children: string }) {
-  const icon: LucideIcon = nav[path] ?? Compass
-  return (
-    <EmptyState icon={icon} title={title}>
-      {children}
-    </EmptyState>
-  )
-}
-
-export const DashboardPage = () => (
-  <ComingSoon path="/" title="Dashboard coming soon">
-    This month at a glance: spending vs. budget, income, net cash flow, and recent transactions.
-  </ComingSoon>
-)
 
 export const NotFoundPage = () => (
   <EmptyState
