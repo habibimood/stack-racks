@@ -40,6 +40,11 @@ export const routes: RouteObject[] = [
         lazy: () => import('@/pages/recurring').then((m) => ({ Component: m.RecurringPage })),
         ...page('Recurring'),
       },
+      {
+        path: 'budgets/insights',
+        lazy: () => import('@/pages/insights').then((m) => ({ Component: m.InsightsPage })),
+        ...page('Insights'),
+      },
       // Goals moved under Budgets.
       { path: 'goals', element: <Navigate to="/budgets/goals" replace /> },
       {
