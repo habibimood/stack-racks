@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   CalendarClock,
   ChartColumn,
+  Lightbulb,
   Goal,
   Landmark,
   LayoutDashboard,
@@ -29,6 +30,7 @@ export const mainNav: NavItem[] = [
     children: [
       { title: 'Goals', path: '/budgets/goals', icon: Goal },
       { title: 'Recurring', path: '/budgets/recurring', icon: CalendarClock },
+      { title: 'Insights', path: '/budgets/insights', icon: Lightbulb },
     ],
   },
   { title: 'Reports', path: '/reports', icon: ChartColumn },

@@ -20,6 +20,8 @@ export const queryKeys = {
     ['budgets', 'builder', template ?? 'saved', incomeCents ?? 'default'] as const,
   settings: ['settings'] as const,
   goals: ['goals'] as const,
+  // Under budgets: budget, transaction, and bank changes all refresh it.
+  insights: (month: string) => ['budgets', 'insights', month] as const,
   recurring: ['recurring'] as const,
   recurringMonth: (month: string) => ['recurring', month] as const,
   plaidItems: ['plaid', 'items'] as const,
@@ -241,6 +243,15 @@ export function useDeleteGoal() {
   return useMutation({
     mutationFn: (id: number) => unwrap(api.DELETE('/api/v1/goals/{goalId}', { params: { path: { goalId: id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.goals }),
+  })
+}
+
+/** Top categories, repeated overspending, and savings rate for a month. */
+export function useInsights(month: string) {
+  return useQuery({
+    queryKey: queryKeys.insights(month),
+    queryFn: () => unwrap(api.GET('/api/v1/insights', { params: { query: { month } } })),
+    placeholderData: keepPreviousData,
   })
 }
 
