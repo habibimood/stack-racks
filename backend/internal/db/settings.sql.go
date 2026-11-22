@@ -11,12 +11,13 @@ import (
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT report_view, budget_alert_percent, planned_income_cents, budget_template, updated_at FROM settings WHERE id = 1
+SELECT report_view, budget_alert_percent, display_name, planned_income_cents, budget_template, updated_at FROM settings WHERE id = 1
 `
 
 type GetSettingsRow struct {
 	ReportView         string
 	BudgetAlertPercent int64
+	DisplayName        string
 	PlannedIncomeCents sql.NullInt64
 	BudgetTemplate     sql.NullString
 	UpdatedAt          string
@@ -28,6 +29,7 @@ func (q *Queries) GetSettings(ctx context.Context) (GetSettingsRow, error) {
 	err := row.Scan(
 		&i.ReportView,
 		&i.BudgetAlertPercent,
+		&i.DisplayName,
 		&i.PlannedIncomeCents,
 		&i.BudgetTemplate,
 		&i.UpdatedAt,
@@ -65,6 +67,20 @@ type SetBudgetPlanParams struct {
 
 func (q *Queries) SetBudgetPlan(ctx context.Context, arg SetBudgetPlanParams) error {
 	_, err := q.db.ExecContext(ctx, setBudgetPlan, arg.PlannedIncomeCents, arg.BudgetTemplate, arg.Now)
+	return err
+}
+
+const setDisplayName = `-- name: SetDisplayName :exec
+UPDATE settings SET display_name = ?1, updated_at = ?2 WHERE id = 1
+`
+
+type SetDisplayNameParams struct {
+	DisplayName string
+	Now         string
+}
+
+func (q *Queries) SetDisplayName(ctx context.Context, arg SetDisplayNameParams) error {
+	_, err := q.db.ExecContext(ctx, setDisplayName, arg.DisplayName, arg.Now)
 	return err
 }
 

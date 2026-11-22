@@ -384,6 +384,12 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
 - **Overspending:** budgeted expense categories over budget (spent > budget, by the budget in effect that month, overrides included) **3 or more full months in a row**, ending at `streak_through`: the month itself, or the month before while it's still running. A month at or under budget, or without a budget, ends the streak. Streaks are followed back up to 24 months. Sorted by streak length, then total over.
 - **Savings:** saved = income - spending (as in reports: internal transfers don't count, money from people isn't income). `rate_bp` = saved / income in basis points, rounded half away from zero, null without income. Given for the month (so far), a 12-month trend, year to date (January through the month, summed before dividing), and all time (everything up to the month's end; `since` = first income or spending).
 
+## Display name (migration 16)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `settings` | `display_name` | TEXT | At most 40 characters, default `''`. The owner's name for the dashboard greeting; empty = not set. Trimmed on save; set on the Profile page |
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

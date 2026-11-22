@@ -45,11 +45,11 @@ function api(
 ) {
   let view = reportView
   serve({
-    'GET /api/v1/settings': () => json(200, { report_view: view, updated_at: future }),
+    'GET /api/v1/settings': () => json(200, { report_view: view, budget_alert_percent: 80, display_name: '', updated_at: future }),
     'PATCH /api/v1/settings': (req) => {
       void req.json().then((b: { report_view: 'pie' | 'treemap' }) => patches.push(b))
       view = view === 'pie' ? 'treemap' : 'pie'
-      return json(200, { report_view: view, updated_at: future })
+      return json(200, { report_view: view, budget_alert_percent: 80, display_name: '', updated_at: future })
     },
     'GET /api/v1/reports/monthly': (req) => {
       const m = new URL(req.url).searchParams.get('month')!
@@ -307,17 +307,17 @@ describe('profile settings', () => {
     const user = userEvent.setup()
     const patches: unknown[] = []
     serve({
-      'GET /api/v1/settings': () => json(200, { report_view: 'pie', budget_alert_percent: 80, updated_at: future }),
+      'GET /api/v1/settings': () => json(200, { report_view: 'pie', budget_alert_percent: 80, display_name: '', updated_at: future }),
       'PATCH /api/v1/settings': (req) => {
         void req.json().then((body) => patches.push(body))
-        return json(200, { report_view: 'pie', budget_alert_percent: 65, updated_at: future })
+        return json(200, { report_view: 'pie', budget_alert_percent: 65, display_name: '', updated_at: future })
       },
     })
     renderAt('/profile')
 
     const input = await screen.findByLabelText('Flag a budget at')
     expect(input).toHaveValue('80')
-    const save = screen.getByRole('button', { name: 'Save' })
+    const save = within(input.closest('form')!).getByRole('button', { name: 'Save' })
     expect(save).toBeDisabled()
     await user.clear(input)
     await user.type(input, '100')

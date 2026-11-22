@@ -1693,12 +1693,14 @@ components:
 
     Settings:
       type: object
-      required: [report_view, budget_alert_percent, updated_at]
+      required: [report_view, budget_alert_percent, display_name, updated_at]
       properties:
         report_view:
           $ref: '#/components/schemas/ReportView'
         budget_alert_percent:
           $ref: '#/components/schemas/BudgetAlertPercent'
+        display_name:
+          $ref: '#/components/schemas/DisplayName'
         updated_at: {type: string, format: date-time}
 
     SettingsUpdate:
@@ -1710,6 +1712,15 @@ components:
           $ref: '#/components/schemas/ReportView'
         budget_alert_percent:
           $ref: '#/components/schemas/BudgetAlertPercent'
+        display_name:
+          $ref: '#/components/schemas/DisplayName'
+
+    DisplayName:
+      type: string
+      maxLength: 40
+      description: >-
+        The owner's name for the dashboard greeting. Trimmed on save; empty means not set.
+        At most 40 characters after trimming.
 
     BudgetAlertPercent:
       type: integer

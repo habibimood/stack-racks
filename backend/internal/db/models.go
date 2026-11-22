@@ -123,6 +123,7 @@ type Setting struct {
 	BudgetAlertPercent int64
 	PlannedIncomeCents sql.NullInt64
 	BudgetTemplate     sql.NullString
+	DisplayName        string
 }
 
 type Transaction struct {

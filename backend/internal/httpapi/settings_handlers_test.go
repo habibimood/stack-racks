@@ -128,3 +128,32 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("bad patches changed settings: %s", r.body)
 	}
 }
+
+func TestDisplayNameSetting(t *testing.T) {
+	api := newAPI(t, true)
+	tok := api.login()
+
+	if r := api.do("GET", "/api/v1/settings", tok, ""); !strings.Contains(string(r.body), `"display_name":""`) {
+		t.Fatalf("default: %s", r.body)
+	}
+	// Trimmed; other settings untouched.
+	r := api.do("PATCH", "/api/v1/settings", tok, `{"display_name":"  Zoë  "}`)
+	if r.status != 200 || !strings.Contains(string(r.body), `"display_name":"Zoë"`) || !strings.Contains(string(r.body), `"report_view":"pie"`) {
+		t.Fatalf("set: %d %s", r.status, r.body)
+	}
+	// 40 characters (multi-byte) is the limit.
+	long := strings.Repeat("é", 40)
+	if r := api.do("PATCH", "/api/v1/settings", tok, `{"display_name":"`+long+`"}`); r.status != 200 {
+		t.Fatalf("40 chars: %d %s", r.status, r.body)
+	}
+	if r := api.do("PATCH", "/api/v1/settings", tok, `{"display_name":"`+long+`e"}`); r.status != http.StatusBadRequest {
+		t.Errorf("41 chars: %d %s", r.status, r.body)
+	}
+	if r := api.do("PATCH", "/api/v1/settings", tok, `{"display_name":42}`); r.status != http.StatusBadRequest {
+		t.Errorf("number: %d %s", r.status, r.body)
+	}
+	// Blank clears it.
+	if r := api.do("PATCH", "/api/v1/settings", tok, `{"display_name":"   "}`); r.status != 200 || !strings.Contains(string(r.body), `"display_name":""`) {
+		t.Fatalf("clear: %d %s", r.status, r.body)
+	}
+}

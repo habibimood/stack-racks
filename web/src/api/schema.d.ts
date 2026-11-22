@@ -961,13 +961,17 @@ export interface components {
         Settings: {
             report_view: components["schemas"]["ReportView"];
             budget_alert_percent: components["schemas"]["BudgetAlertPercent"];
+            display_name: components["schemas"]["DisplayName"];
             /** Format: date-time */
             updated_at: string;
         };
         SettingsUpdate: {
             report_view?: components["schemas"]["ReportView"];
             budget_alert_percent?: components["schemas"]["BudgetAlertPercent"];
+            display_name?: components["schemas"]["DisplayName"];
         };
+        /** @description The owner's name for the dashboard greeting. Trimmed on save; empty means not set. At most 40 characters after trimming. */
+        DisplayName: string;
         /** @description A budgeted category is flagged "near" once spending reaches this percent of its budget (one setting for every category; default 80). 100% and over is always "reached". */
         BudgetAlertPercent: number;
         /**

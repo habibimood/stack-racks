@@ -6,7 +6,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"personalfinance/backend/internal/database"
 	"personalfinance/backend/internal/db"
@@ -29,13 +31,19 @@ func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 type Settings struct {
 	ReportView         string
 	BudgetAlertPercent int64
-	UpdatedAt          time.Time
+	// DisplayName is the owner's name for the dashboard greeting; "" = not set.
+	DisplayName string
+	UpdatedAt   time.Time
 }
+
+// MaxDisplayNameLength is the longest display name, in characters.
+const MaxDisplayNameLength = 40
 
 // Update changes the given fields; nil fields are left unchanged.
 type Update struct {
 	ReportView         *string
 	BudgetAlertPercent *int64
+	DisplayName        *string
 }
 
 type Service struct {
@@ -75,6 +83,18 @@ func (s *Service) Update(ctx context.Context, in Update) (Settings, error) {
 			return Settings{}, fmt.Errorf("set budget alert percent: %w", err)
 		}
 	}
+	if in.DisplayName != nil {
+		// Trimmed; blank clears it.
+		name := strings.TrimSpace(*in.DisplayName)
+		if !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxDisplayNameLength {
+			return Settings{}, &ValidationError{"display_name", fmt.Sprintf("must be at most %d characters", MaxDisplayNameLength)}
+		}
+		if err := s.q.SetDisplayName(ctx, db.SetDisplayNameParams{
+			DisplayName: name, Now: database.FormatTimestamp(s.now()),
+		}); err != nil {
+			return Settings{}, fmt.Errorf("set display name: %w", err)
+		}
+	}
 	return get(ctx, s.q)
 }
 
@@ -87,5 +107,5 @@ func get(ctx context.Context, q *db.Queries) (Settings, error) {
 	if err != nil {
 		return Settings{}, fmt.Errorf("parse settings timestamp: %w", err)
 	}
-	return Settings{ReportView: r.ReportView, BudgetAlertPercent: r.BudgetAlertPercent, UpdatedAt: updated}, nil
+	return Settings{ReportView: r.ReportView, BudgetAlertPercent: r.BudgetAlertPercent, DisplayName: r.DisplayName, UpdatedAt: updated}, nil
 }
