@@ -91,6 +91,12 @@ type PlaidLinkSession struct {
 	UpdatedAt     string
 }
 
+type RecurringDismissal struct {
+	MerchantKey string
+	Name        string
+	DismissedAt string
+}
+
 type SavingsGoal struct {
 	ID          int64
 	Name        string

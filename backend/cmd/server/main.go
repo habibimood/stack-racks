@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"personalfinance/backend/internal/accounts"
+	"personalfinance/backend/internal/bills"
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/banksync"
 	"personalfinance/backend/internal/budgets"
@@ -109,6 +110,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config, conn *sq
 		Reports:      reportSvc,
 		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
 		Goals:        goals.NewService(conn, txnSvc),
+		Bills:        bills.NewService(conn, txnSvc),
 		Settings:     settings.NewService(conn),
 		BankSync:     bankSync,
 		Logger:       logger,

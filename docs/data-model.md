@@ -366,6 +366,16 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
 - **Monthly need** (open goals with a target month): (target - saved at the start of this month) / months left including this one, rounded up to the cent; a past-due goal needs it all now. The start-of-month balance is the balance minus this month's contributions and interest, so the need holds still while the month's deposits arrive.
 - **Pace:** average contribution over the 3 full months before this one. Open goals are projected in priority order (each waits for the ones ahead); `on_track` = projected month <= target month. With no positive average there is no projection and a dated goal is off track.
 
+## Recurring payments (migration 15)
+
+Bills and subscriptions are **detected, not stored** (`internal/recurring`, `internal/bills`), so they follow every sync. The only table is `recurring_dismissals` (`merchant_key`, `name`, `dismissed_at`): merchants the owner marked "not a bill". They stay hidden until restored.
+
+- **Detection:** spending only (flow `spending`, money out; internal transfers and savings moves never count). Payments are grouped by merchant key (the merchant, else the cleaned bank description) over the full bank history (25 months), with same-day payments combined. A series' cadence is the band its median gap falls in, and at least half the gaps must fall there too: weekly 5–9 days, biweekly 12–17, monthly 26–35, quarterly 80–100, twice a year 170–195, yearly 350–380. It needs 3 payments, or 2 for yearly. A series that has missed 1.5 intervals plus a week has stopped and drops out.
+- **Amounts:** `typical_cents` is the median payment. `varies` means a payment was more than 10% off it. `monthly_cents` = typical × payments a year / 12, rounded to the cent. `yearly_cents` = typical × payments a year.
+- **Calendar** (`GET /recurring?month=`, this month to 12 months ahead): a month's actual payments are `paid`. Expected dates step from the last payment (monthly-based cadences keep its day of month, clamped to shorter months). An expected date is `due` if it is today or later, else `late`. `due_cents` (due + late, at the typical amount) is what "safe to spend" will treat as bills still due. Paychecks (recurring deposits, detected as for the budget builder) are on the calendar too, as `kind: paycheck` entries with the same statuses. They are for viewing only and count in no total.
+- **Ids:** a bill's id is the first 16 hex characters of the SHA-256 of its merchant key, so the key itself never leaves the server.
+- Recurring deposits (paychecks) for the budget builder use the same detection with the weekly-to-monthly cadences only, over income.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

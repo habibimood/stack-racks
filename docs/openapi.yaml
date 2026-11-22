@@ -29,6 +29,7 @@ tags:
   - name: reports
   - name: budgets
   - name: goals
+  - name: recurring
   - name: settings
 
 paths:
@@ -726,6 +727,66 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/recurring:
+    get:
+      tags: [recurring]
+      operationId: getRecurring
+      summary: Recurring payments (bills and subscriptions) and a month's calendar
+      description: |
+        Detected from spending: the same merchant at a steady cadence (weekly to
+        yearly). Not stored, so it follows new syncs; merchants marked "not a
+        bill" are left out and listed in `dismissed`.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: Calendar month, YYYY-MM, from this month to 12 months ahead. Defaults to this month.
+          schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$', examples: ['2026-12']}
+      responses:
+        '200':
+          description: Bills, calendar, and totals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recurring'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/recurring/bills/{billId}/dismissal:
+    parameters:
+      - $ref: '#/components/parameters/BillId'
+    put:
+      tags: [recurring]
+      operationId: dismissBill
+      summary: Mark a bill "not a bill"
+      description: It stays hidden after later syncs. Dismissing twice is fine.
+      responses:
+        '204':
+          description: Dismissed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [recurring]
+      operationId: restoreBill
+      summary: Undo "not a bill"
+      responses:
+        '204':
+          description: Restored
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/settings:
     get:
       tags: [settings]
@@ -1194,6 +1255,12 @@ components:
       in: path
       required: true
       schema: {type: integer, format: int64, minimum: 1}
+    BillId:
+      name: billId
+      in: path
+      required: true
+      description: A bill's opaque id (from `bills` or `dismissed`).
+      schema: {type: string}
     AccountId:
       name: accountId
       in: path
@@ -2250,6 +2317,74 @@ components:
           format: int64
           description: Mean contribution over the 3 full months before this one.
         needed_this_month_cents: {type: integer, format: int64, description: Sum of the open goals' monthly needs.}
+
+    Bill:
+      type: object
+      required: [id, name, category, cadence, occurrences, typical_cents, varies, monthly_cents, yearly_cents,
+                 first_date, last_date, last_cents, next_date]
+      properties:
+        id: {type: string, description: Opaque; stable while the merchant stays the same.}
+        name: {type: string, description: The latest payment's display name.}
+        category:
+          oneOf:
+            - $ref: '#/components/schemas/Category'
+            - type: 'null'
+          description: The latest payment's category.
+        cadence: {type: string, enum: [weekly, biweekly, monthly, quarterly, semiannual, yearly]}
+        occurrences: {type: integer, description: Days with a payment (same-day payments combined).}
+        typical_cents: {type: integer, format: int64, description: Median payment, positive.}
+        varies: {type: boolean, description: A payment was more than 10% off the typical amount.}
+        monthly_cents: {type: integer, format: int64, description: Typical amount at the cadence's pace per month.}
+        yearly_cents: {type: integer, format: int64, description: Typical amount times payments a year.}
+        first_date: {type: string, format: date}
+        last_date: {type: string, format: date}
+        last_cents: {type: integer, format: int64, description: The latest payment, positive.}
+        next_date: {type: string, format: date, description: First expected date after the last payment.}
+    BillEntry:
+      type: object
+      required: [date, kind, series_id, name, amount_cents, status]
+      properties:
+        date: {type: string, format: date}
+        kind:
+          type: string
+          enum: [bill, paycheck]
+          description: Paychecks (recurring deposits) are shown for viewing only and count in no total.
+        series_id: {type: string, description: The bill's id, or the paycheck's (paychecks can't be dismissed).}
+        name: {type: string}
+        amount_cents: {type: integer, format: int64, description: The payment when paid, else the typical amount. Positive.}
+        status:
+          type: string
+          enum: [paid, due, late]
+          description: due = expected today or later; late = expected before today and not paid yet.
+    DismissedBill:
+      type: object
+      required: [id, name, dismissed_at]
+      properties:
+        id: {type: string}
+        name: {type: string, description: The bill's name when it was dismissed.}
+        dismissed_at: {type: string, format: date-time}
+    Recurring:
+      type: object
+      required: [month, today, bills, calendar, dismissed, monthly_cents, yearly_cents, paid_cents, due_cents]
+      properties:
+        month: {type: string}
+        today: {type: string, format: date}
+        bills:
+          type: array
+          description: Active bills, largest monthly amount first.
+          items: {$ref: '#/components/schemas/Bill'}
+        calendar:
+          type: array
+          description: The month's paid and expected bills and paychecks, by date (paychecks first), then name.
+          items: {$ref: '#/components/schemas/BillEntry'}
+        dismissed:
+          type: array
+          description: Merchants marked "not a bill", most recent first.
+          items: {$ref: '#/components/schemas/DismissedBill'}
+        monthly_cents: {type: integer, format: int64, description: Every bill's monthly amount together.}
+        yearly_cents: {type: integer, format: int64, description: Every bill's yearly amount together.}
+        paid_cents: {type: integer, format: int64, description: The month's paid entries together.}
+        due_cents: {type: integer, format: int64, description: The month's due and late entries together.}
 
     Error:
       type: object

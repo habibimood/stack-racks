@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"personalfinance/backend/internal/accounts"
+	"personalfinance/backend/internal/bills"
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/budgets"
 	"personalfinance/backend/internal/dbtest"
@@ -56,6 +57,7 @@ func newAPI(t *testing.T, setPassword bool) *testAPI {
 		Reports:      reportSvc,
 		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
 		Goals:        goals.NewService(conn, txnSvc),
+		Bills:        bills.NewService(conn, txnSvc),
 		Settings:     settings.NewService(conn),
 		Logger:       slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
