@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   ChartColumn,
+  Goal,
   Landmark,
   LayoutDashboard,
   PiggyBank,
@@ -19,6 +20,7 @@ export const mainNav: NavItem[] = [
   { title: 'Dashboard', path: '/', icon: LayoutDashboard },
   { title: 'Transactions', path: '/transactions', icon: ArrowLeftRight },
   { title: 'Budgets', path: '/budgets', icon: PiggyBank },
+  { title: 'Goals', path: '/goals', icon: Goal },
   { title: 'Reports', path: '/reports', icon: ChartColumn },
   { title: 'Accounts', path: '/accounts', icon: Landmark },
   { title: 'Categories & Rules', path: '/categories', icon: Tags },

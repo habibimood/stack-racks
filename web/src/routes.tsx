@@ -31,6 +31,11 @@ export const routes: RouteObject[] = [
       },
       { path: 'budgets/builder', element: <BudgetBuilderPage />, ...page('Budget builder') },
       {
+        path: 'goals',
+        lazy: () => import('@/pages/goals').then((m) => ({ Component: m.GoalsPage })),
+        ...page('Goals'),
+      },
+      {
         path: 'reports',
         lazy: () => import('@/pages/reports').then((m) => ({ Component: m.ReportsPage })),
         ...page('Reports'),

@@ -123,6 +123,7 @@ function api(budgetFor: (month: string) => unknown, sent: Sent[] = [], historyQu
     return json(200, { category_id: 1, month: null, amount_cents: 0 })
   }
   serve({
+    'GET /api/v1/goals': () => json(200, goalsSummary()),
     'GET /api/v1/budgets': (req) => json(200, budgetFor(new URL(req.url).searchParams.get('month')!)),
     'GET /api/v1/budgets/history': (req) => {
       const q = new URL(req.url).searchParams
@@ -150,6 +151,23 @@ function api(budgetFor: (month: string) => unknown, sent: Sent[] = [], historyQu
 }
 
 const summary = () => screen.findByRole('region', { name: 'Budget summary' })
+
+/** A savings account: $200 in this month (with $50 out) against the $250 the goals need. */
+function goalsSummary() {
+  const month = currentMonth()
+  const flow = (m: string, o: Record<string, number> = {}) => ({
+    month: m, deposits_cents: 0, withdrawals_cents: 0, interest_cents: 0, contributed_cents: 0, ...o,
+  })
+  return {
+    month, balance_cents: 500000, accounts: [{ id: 3, name: 'Savings', balance_cents: 500000, balance_updated_at: null }],
+    goals: [], completed: [], average_contribution_cents: 0, needed_this_month_cents: 25000,
+    this_month: flow(month, { deposits_cents: 25000, withdrawals_cents: 5000, contributed_cents: 20000 }),
+    history: Array.from({ length: 12 }, (_, i) => {
+      const m = shiftMonth(month, i - 11)
+      return m === month ? flow(m, { deposits_cents: 25000, withdrawals_cents: 5000, contributed_cents: 20000 }) : flow(m)
+    }),
+  }
+}
 
 describe('budgets page', () => {
   beforeEach(() => setSession({ token: 'tok', expiresAt: future }))
@@ -228,6 +246,16 @@ describe('budgets page', () => {
     await user.click(within(lines[0]).getByRole('button', { name: 'Color for Rewards Card' }))
     await user.click(await screen.findByRole('option', { name: '#ec4899' }))
     await waitFor(() => expect(sent).toEqual([{ method: 'PATCH', path: '/api/v1/accounts/2', body: { color: '#ec4899' } }]))
+  })
+
+  it("shows this month's savings against what the goals need", async () => {
+    api((m) => overBudget(m, 'current'))
+    renderAt(`/budgets?month=${currentMonth()}`)
+
+    const goals = await screen.findByRole('region', { name: 'Savings goals' })
+    expect(goals).toHaveTextContent('Moved to savings$200.00 of $250.00 your goals need')
+    expect(within(goals).getByRole('alert')).toHaveTextContent('You took $50.00 out of savings this month.')
+    expect(within(goals).getByRole('link', { name: 'See goals' })).toHaveAttribute('href', '/goals')
   })
 
   it('congratulates a past month under budget', async () => {

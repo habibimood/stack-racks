@@ -1,11 +1,12 @@
 import { Link } from 'react-router'
 
 import { ApiError, type Schemas } from '@/api/client'
-import { useUpdateAccount } from '@/api/queries'
+import { useGoals, useUpdateAccount } from '@/api/queries'
 import { ColorPicker } from '@/components/color-picker'
 import { CategoryPie } from '@/components/reports/category-pie'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { accountSlices, incomeSplit } from '@/lib/budget-charts'
+import { flowFor } from '@/lib/goals'
 import { formatCents } from '@/lib/money'
 import { formatMonth } from '@/lib/month'
 import { formatShare } from '@/lib/report-chart'
@@ -103,7 +104,42 @@ export function SavingsCard({ report }: { report: MonthlyReport }) {
             </dl>
           </>
         )}
+        <GoalsLine month={report.month} />
       </CardContent>
     </Card>
+  )
+}
+
+/** What went into the savings account that month, against what the goals need. */
+function GoalsLine({ month }: { month: string }) {
+  const { data } = useGoals()
+  if (!data || data.accounts.length === 0) return null
+  const f = flowFor(data, month)
+  if (!f) return null
+  const current = month === data.month
+  const need = current ? data.needed_this_month_cents : 0
+  return (
+    <section className="space-y-1 border-t pt-3 text-sm" aria-label="Savings goals">
+      <div className="flex justify-between gap-3">
+        <span className="text-muted-foreground">Moved to savings</span>
+        <span
+          className={cn(
+            'tabular-nums',
+            (f.contributed_cents < 0 || (need > 0 && f.contributed_cents < need)) && 'text-destructive',
+          )}
+        >
+          {formatCents(f.contributed_cents)}
+          {need > 0 && <span className="text-muted-foreground"> of {formatCents(need)} your goals need</span>}
+        </span>
+      </div>
+      {f.withdrawals_cents > 0 && (
+        <p className="text-destructive text-xs" role="alert">
+          You took {formatCents(f.withdrawals_cents)} out of savings{current ? ' this month' : ''}.
+        </p>
+      )}
+      <Link to="/goals" className="text-muted-foreground text-xs underline underline-offset-2">
+        See goals
+      </Link>
+    </section>
   )
 }
