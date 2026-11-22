@@ -368,6 +368,70 @@ export interface paths {
         patch: operations["updateRule"];
         trace?: never;
     };
+    "/api/v1/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Savings goals with their progress, and savings contributions by month
+         * @description Progress comes from the balance of the linked savings accounts: it fills completed goals first (their money stays set aside), then open goals in priority order. An open goal the balance now covers is completed (archived) by this call. Contributions are money into the savings accounts minus money out, by month; interest raises the balance but is not a contribution. `this_month.withdrawals_cents` above 0 is what the client flags.
+         */
+        get: operations["getGoals"];
+        put?: never;
+        /** Add a savings goal after the others */
+        post: operations["createGoal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/goals/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the priority of the open goals */
+        put: operations["reorderGoals"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/goals/{goalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an open goal
+         * @description A completed goal can't be changed (400); delete it to free its money.
+         */
+        put: operations["updateGoal"];
+        post?: never;
+        /**
+         * Delete a goal, open or completed
+         * @description Its share of the balance goes to the other goals.
+         */
+        delete: operations["deleteGoal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -1276,6 +1340,105 @@ export interface components {
              */
             left_cents: number;
         };
+        GoalInput: {
+            name: string;
+            /** Format: int64 */
+            target_cents: number;
+            /** @description Month to reach the target by; this month or later (an unchanged one may be past). */
+            target_month?: string | null;
+        };
+        Goal: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            target_cents: number;
+            target_month: string | null;
+            /**
+             * Format: int64
+             * @description Lower fills first (open goals).
+             */
+            priority: number;
+            /**
+             * Format: date-time
+             * @description Set once fully funded.
+             */
+            completed_at: string | null;
+            /**
+             * Format: int64
+             * @description This goal's share of the savings balance.
+             */
+            saved_cents: number;
+            /**
+             * Format: int64
+             * @description Target minus saved. Above 0 on a completed goal when the balance dropped below it.
+             */
+            remaining_cents: number;
+            /**
+             * Format: int64
+             * @description Open goals with a target month: what is needed each month, from the balance at the start of this month, to get there.
+             */
+            monthly_needed_cents: number | null;
+            /** @description Open goals - when it is reached at the average contribution; null without one. */
+            projected_month: string | null;
+            /** @description Open goals with a target month - reached by then at the average contribution. */
+            on_track: boolean | null;
+        };
+        SavingsAccount: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: int64 */
+            balance_cents: number | null;
+            /** Format: date-time */
+            balance_updated_at: string | null;
+        };
+        SavingsFlow: {
+            month: string;
+            /**
+             * Format: int64
+             * @description Money in
+             */
+            deposits_cents: number;
+            /**
+             * Format: int64
+             * @description Money out
+             */
+            withdrawals_cents: number;
+            /** Format: int64 */
+            interest_cents: number;
+            /**
+             * Format: int64
+             * @description Deposits minus withdrawals.
+             */
+            contributed_cents: number;
+        };
+        Goals: {
+            month: string;
+            /**
+             * Format: int64
+             * @description All savings accounts together.
+             */
+            balance_cents: number;
+            accounts: components["schemas"]["SavingsAccount"][];
+            /** @description Open goals by priority. */
+            goals: components["schemas"]["Goal"][];
+            /** @description Completed (archived) goals, oldest completion first. */
+            completed: components["schemas"]["Goal"][];
+            this_month: components["schemas"]["SavingsFlow"];
+            /** @description 12 months ending with this one, oldest first. */
+            history: components["schemas"]["SavingsFlow"][];
+            /**
+             * Format: int64
+             * @description Mean contribution over the 3 full months before this one.
+             */
+            average_contribution_cents: number;
+            /**
+             * Format: int64
+             * @description Sum of the open goals' monthly needs.
+             */
+            needed_this_month_cents: number;
+        };
         Error: {
             error: {
                 /**
@@ -1369,6 +1532,7 @@ export interface components {
         MonthQuery: string;
         /** @description An expense category. */
         BudgetCategoryId: number;
+        GoalId: number;
         AccountId: number;
     };
     requestBodies: never;
@@ -1966,6 +2130,138 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Goals and contributions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goals"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalInput"];
+            };
+        };
+        responses: {
+            /** @description Created; every goal with its progress */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goals"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    reorderGoals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Every open goal exactly once, first to fill first. */
+                    goal_ids: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Reordered; every goal with its progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goals"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; every goal with its progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goals"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];

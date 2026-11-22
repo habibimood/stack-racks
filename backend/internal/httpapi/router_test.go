@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/budgets"
 	"personalfinance/backend/internal/dbtest"
+	"personalfinance/backend/internal/goals"
 	"personalfinance/backend/internal/httpapi"
 	"personalfinance/backend/internal/reports"
 	"personalfinance/backend/internal/settings"
@@ -30,6 +32,7 @@ type testAPI struct {
 	handler http.Handler
 	logs    *bytes.Buffer
 	limiter *auth.LoginLimiter
+	conn    *sql.DB // for setting up data the API can't create (bank balances)
 }
 
 func newAPI(t *testing.T, setPassword bool) *testAPI {
@@ -52,10 +55,11 @@ func newAPI(t *testing.T, setPassword bool) *testAPI {
 		Transactions: txnSvc,
 		Reports:      reportSvc,
 		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
+		Goals:        goals.NewService(conn, txnSvc),
 		Settings:     settings.NewService(conn),
 		Logger:       slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
-	return &testAPI{t: t, handler: h, logs: logs, limiter: limiter}
+	return &testAPI{t: t, handler: h, logs: logs, limiter: limiter, conn: conn}
 }
 
 type resp struct {

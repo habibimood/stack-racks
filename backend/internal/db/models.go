@@ -91,6 +91,17 @@ type PlaidLinkSession struct {
 	UpdatedAt     string
 }
 
+type SavingsGoal struct {
+	ID          int64
+	Name        string
+	TargetCents int64
+	TargetMonth sql.NullString
+	Priority    int64
+	CompletedAt sql.NullString
+	CreatedAt   string
+	UpdatedAt   string
+}
+
 type Session struct {
 	ID         int64
 	TokenHash  []byte

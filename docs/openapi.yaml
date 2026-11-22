@@ -28,6 +28,7 @@ tags:
   - name: transactions
   - name: reports
   - name: budgets
+  - name: goals
   - name: settings
 
 paths:
@@ -603,6 +604,128 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/goals:
+    get:
+      tags: [goals]
+      operationId: getGoals
+      summary: Savings goals with their progress, and savings contributions by month
+      description: >-
+        Progress comes from the balance of the linked savings accounts: it fills completed
+        goals first (their money stays set aside), then open goals in priority order. An open
+        goal the balance now covers is completed (archived) by this call. Contributions are
+        money into the savings accounts minus money out, by month; interest raises the
+        balance but is not a contribution. `this_month.withdrawals_cents` above 0 is what the
+        client flags.
+      responses:
+        '200':
+          description: Goals and contributions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goals'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [goals]
+      operationId: createGoal
+      summary: Add a savings goal after the others
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalInput'
+      responses:
+        '201':
+          description: Created; every goal with its progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goals'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/goals/order:
+    put:
+      tags: [goals]
+      operationId: reorderGoals
+      summary: Set the priority of the open goals
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goal_ids]
+              properties:
+                goal_ids:
+                  type: array
+                  description: Every open goal exactly once, first to fill first.
+                  items: {type: integer, format: int64}
+      responses:
+        '200':
+          description: Reordered; every goal with its progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goals'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/goals/{goalId}:
+    parameters:
+      - $ref: '#/components/parameters/GoalId'
+    put:
+      tags: [goals]
+      operationId: updateGoal
+      summary: Change an open goal
+      description: A completed goal can't be changed (400); delete it to free its money.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalInput'
+      responses:
+        '200':
+          description: Saved; every goal with its progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goals'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [goals]
+      operationId: deleteGoal
+      summary: Delete a goal, open or completed
+      description: Its share of the balance goes to the other goals.
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/settings:
     get:
       tags: [settings]
@@ -1065,6 +1188,11 @@ components:
       in: path
       required: true
       description: An expense category.
+      schema: {type: integer, format: int64, minimum: 1}
+    GoalId:
+      name: goalId
+      in: path
+      required: true
       schema: {type: integer, format: int64, minimum: 1}
     AccountId:
       name: accountId
@@ -2038,6 +2166,90 @@ components:
           description: >-
             planned income - budgets: savings beyond the savings group, or, when negative,
             how far budgets go over income. 0 without a planned income.
+
+    GoalInput:
+      type: object
+      required: [name, target_cents]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        target_cents: {type: integer, format: int64, minimum: 1, maximum: 1000000000}
+        target_month:
+          type: [string, 'null']
+          pattern: '^\d{4}-\d{2}$'
+          description: Month to reach the target by; this month or later (an unchanged one may be past).
+    Goal:
+      type: object
+      required: [id, name, target_cents, target_month, priority, completed_at, saved_cents,
+                 remaining_cents, monthly_needed_cents, projected_month, on_track]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        target_cents: {type: integer, format: int64}
+        target_month: {type: [string, 'null']}
+        priority: {type: integer, format: int64, description: Lower fills first (open goals).}
+        completed_at: {type: [string, 'null'], format: date-time, description: Set once fully funded.}
+        saved_cents: {type: integer, format: int64, description: This goal's share of the savings balance.}
+        remaining_cents:
+          type: integer
+          format: int64
+          description: Target minus saved. Above 0 on a completed goal when the balance dropped below it.
+        monthly_needed_cents:
+          type: [integer, 'null']
+          format: int64
+          description: >-
+            Open goals with a target month: what is needed each month, from the balance at the
+            start of this month, to get there.
+        projected_month:
+          type: [string, 'null']
+          description: Open goals - when it is reached at the average contribution; null without one.
+        on_track:
+          type: [boolean, 'null']
+          description: Open goals with a target month - reached by then at the average contribution.
+    SavingsAccount:
+      type: object
+      required: [id, name, balance_cents, balance_updated_at]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        balance_cents: {type: [integer, 'null'], format: int64}
+        balance_updated_at: {type: [string, 'null'], format: date-time}
+    SavingsFlow:
+      type: object
+      required: [month, deposits_cents, withdrawals_cents, interest_cents, contributed_cents]
+      properties:
+        month: {type: string}
+        deposits_cents: {type: integer, format: int64, description: Money in, except interest.}
+        withdrawals_cents: {type: integer, format: int64, description: Money out, positive.}
+        interest_cents: {type: integer, format: int64}
+        contributed_cents: {type: integer, format: int64, description: Deposits minus withdrawals.}
+    Goals:
+      type: object
+      required: [month, balance_cents, accounts, goals, completed, this_month, history,
+                 average_contribution_cents, needed_this_month_cents]
+      properties:
+        month: {type: string}
+        balance_cents: {type: integer, format: int64, description: All savings accounts together.}
+        accounts:
+          type: array
+          items: {$ref: '#/components/schemas/SavingsAccount'}
+        goals:
+          type: array
+          description: Open goals by priority.
+          items: {$ref: '#/components/schemas/Goal'}
+        completed:
+          type: array
+          description: Completed (archived) goals, oldest completion first.
+          items: {$ref: '#/components/schemas/Goal'}
+        this_month: {$ref: '#/components/schemas/SavingsFlow'}
+        history:
+          type: array
+          description: 12 months ending with this one, oldest first.
+          items: {$ref: '#/components/schemas/SavingsFlow'}
+        average_contribution_cents:
+          type: integer
+          format: int64
+          description: Mean contribution over the 3 full months before this one.
+        needed_this_month_cents: {type: integer, format: int64, description: Sum of the open goals' monthly needs.}
 
     Error:
       type: object
