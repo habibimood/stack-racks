@@ -92,3 +92,6 @@ SELECT color FROM categories;
 
 -- name: CountCustomCategories :one
 SELECT count(*) FROM categories WHERE custom = 1;
+
+-- name: SetCategoryBudgetGroup :exec
+UPDATE categories SET budget_group = sqlc.arg(budget_group) WHERE id = sqlc.arg(id);

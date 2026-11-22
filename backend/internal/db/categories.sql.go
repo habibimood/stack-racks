@@ -120,7 +120,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color FROM categories WHERE id = ?1
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color, budget_group FROM categories WHERE id = ?1
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
@@ -135,6 +135,7 @@ func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
 		&i.PlaidDetailed,
 		&i.Custom,
 		&i.Color,
+		&i.BudgetGroup,
 	)
 	return i, err
 }
@@ -321,6 +322,20 @@ func (q *Queries) ListTransactionsMissingMatchKey(ctx context.Context) ([]ListTr
 		return nil, err
 	}
 	return items, nil
+}
+
+const setCategoryBudgetGroup = `-- name: SetCategoryBudgetGroup :exec
+UPDATE categories SET budget_group = ?1 WHERE id = ?2
+`
+
+type SetCategoryBudgetGroupParams struct {
+	BudgetGroup string
+	ID          int64
+}
+
+func (q *Queries) SetCategoryBudgetGroup(ctx context.Context, arg SetCategoryBudgetGroupParams) error {
+	_, err := q.db.ExecContext(ctx, setCategoryBudgetGroup, arg.BudgetGroup, arg.ID)
+	return err
 }
 
 const setCategoryColor = `-- name: SetCategoryColor :exec

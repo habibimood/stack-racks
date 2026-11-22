@@ -1286,7 +1286,7 @@ components:
 
     Category:
       type: object
-      required: [id, name, kind, plaid_primary, custom, color]
+      required: [id, name, kind, plaid_primary, custom, color, budget_group]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
@@ -1303,6 +1303,16 @@ components:
         color:
           $ref: '#/components/schemas/CategoryColor'
           description: Chart color, lowercase #rrggbb.
+        budget_group:
+          $ref: '#/components/schemas/BudgetGroup'
+
+    BudgetGroup:
+      type: string
+      enum: [needs, wants, savings]
+      description: >-
+        The budget builder's group for an expense category; templates such as 50/30/20 set a
+        target per group. Any category, built-in included, can move between groups. Ignored
+        for income and transfer categories.
 
     CategoryKind:
       type: string
@@ -1328,18 +1338,23 @@ components:
         color:
           $ref: '#/components/schemas/CategoryColor'
           description: Defaults to the next unused color of the custom palette.
+        budget_group:
+          $ref: '#/components/schemas/BudgetGroup'
+          default: wants
 
     CategoryUpdate:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Built-in categories accept only `color`.
+      description: Built-in categories accept only `color` and `budget_group`.
       properties:
         name: {type: string, minLength: 1, maxLength: 50}
         kind:
           $ref: '#/components/schemas/CategoryKind'
         color:
           $ref: '#/components/schemas/CategoryColor'
+        budget_group:
+          $ref: '#/components/schemas/BudgetGroup'
 
     Rule:
       type: object

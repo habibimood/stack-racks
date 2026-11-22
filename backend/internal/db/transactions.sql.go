@@ -190,7 +190,7 @@ func (q *Queries) ListAccountTypes(ctx context.Context) ([]ListAccountTypesRow, 
 }
 
 const listCategories = `-- name: ListCategories :many
-SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color FROM categories ORDER BY name COLLATE NOCASE
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color, budget_group FROM categories ORDER BY name COLLATE NOCASE
 `
 
 func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
@@ -211,6 +211,7 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 			&i.PlaidDetailed,
 			&i.Custom,
 			&i.Color,
+			&i.BudgetGroup,
 		); err != nil {
 			return nil, err
 		}

@@ -12,9 +12,14 @@ import (
 )
 
 type categoryInputJSON struct {
-	Name  *string `json:"name"`
-	Kind  *string `json:"kind"`
-	Color *string `json:"color"`
+	Name        *string `json:"name"`
+	Kind        *string `json:"kind"`
+	Color       *string `json:"color"`
+	BudgetGroup *string `json:"budget_group"`
+}
+
+func (in categoryInputJSON) input() transactions.CategoryInput {
+	return transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color, BudgetGroup: in.BudgetGroup}
 }
 
 func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +28,7 @@ func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
 	}
-	c, err := s.Transactions.CreateCategory(r.Context(), transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color})
+	c, err := s.Transactions.CreateCategory(r.Context(), in.input())
 	if err != nil {
 		s.categoryError(w, r, err)
 		return
@@ -41,11 +46,11 @@ func (s *server) updateCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
 	}
-	if in.Name == nil && in.Kind == nil && in.Color == nil {
-		writeError(w, http.StatusBadRequest, codeInvalidRequest, "request body must contain at least one of name, kind, color")
+	if in.Name == nil && in.Kind == nil && in.Color == nil && in.BudgetGroup == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "request body must contain at least one of name, kind, color, budget_group")
 		return
 	}
-	c, err := s.Transactions.UpdateCategory(r.Context(), id, transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color})
+	c, err := s.Transactions.UpdateCategory(r.Context(), id, in.input())
 	if err != nil {
 		s.categoryError(w, r, err)
 		return

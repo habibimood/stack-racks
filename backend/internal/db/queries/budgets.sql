@@ -48,3 +48,8 @@ DELETE FROM budget_overrides WHERE category_id = sqlc.arg(category_id) AND month
 SELECT * FROM transactions
 WHERE date >= sqlc.arg(from_date) AND date <= sqlc.arg(to_date)
 ORDER BY date, id;
+
+-- The first day any transaction is dated (NULL when there are none): averages
+-- only count months the data covers.
+-- name: FirstTransactionDate :one
+SELECT CAST(MIN(date) AS TEXT) AS first_date FROM transactions WHERE removed_at IS NULL;

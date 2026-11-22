@@ -7,22 +7,31 @@ package db
 
 import (
 	"context"
+	"database/sql"
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT report_view, budget_alert_percent, updated_at FROM settings WHERE id = 1
+SELECT report_view, budget_alert_percent, planned_income_cents, budget_template, updated_at FROM settings WHERE id = 1
 `
 
 type GetSettingsRow struct {
 	ReportView         string
 	BudgetAlertPercent int64
+	PlannedIncomeCents sql.NullInt64
+	BudgetTemplate     sql.NullString
 	UpdatedAt          string
 }
 
 func (q *Queries) GetSettings(ctx context.Context) (GetSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getSettings)
 	var i GetSettingsRow
-	err := row.Scan(&i.ReportView, &i.BudgetAlertPercent, &i.UpdatedAt)
+	err := row.Scan(
+		&i.ReportView,
+		&i.BudgetAlertPercent,
+		&i.PlannedIncomeCents,
+		&i.BudgetTemplate,
+		&i.UpdatedAt,
+	)
 	return i, err
 }
 
@@ -37,6 +46,25 @@ type SetBudgetAlertPercentParams struct {
 
 func (q *Queries) SetBudgetAlertPercent(ctx context.Context, arg SetBudgetAlertPercentParams) error {
 	_, err := q.db.ExecContext(ctx, setBudgetAlertPercent, arg.BudgetAlertPercent, arg.Now)
+	return err
+}
+
+const setBudgetPlan = `-- name: SetBudgetPlan :exec
+UPDATE settings
+SET planned_income_cents = ?1,
+    budget_template      = ?2,
+    updated_at           = ?3
+WHERE id = 1
+`
+
+type SetBudgetPlanParams struct {
+	PlannedIncomeCents sql.NullInt64
+	BudgetTemplate     sql.NullString
+	Now                string
+}
+
+func (q *Queries) SetBudgetPlan(ctx context.Context, arg SetBudgetPlanParams) error {
+	_, err := q.db.ExecContext(ctx, setBudgetPlan, arg.PlannedIncomeCents, arg.BudgetTemplate, arg.Now)
 	return err
 }
 

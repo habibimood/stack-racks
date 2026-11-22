@@ -42,6 +42,7 @@ func categoryFromRow(r db.Category) Category {
 		PlaidDetailed: strPtr(r.PlaidDetailed),
 		Custom:        r.Custom == 1,
 		Color:         r.Color,
+		BudgetGroup:   r.BudgetGroup,
 	}
 }
 
@@ -101,13 +102,28 @@ func checkCategoryExists(ctx context.Context, q *db.Queries, id int64) error {
 // CategoryInput creates a category or changes one. On update, nil fields are
 // left unchanged.
 type CategoryInput struct {
-	Name  *string
-	Kind  *string
-	Color *string
+	Name        *string
+	Kind        *string
+	Color       *string
+	BudgetGroup *string
 }
+
+// Budget groups of expense categories (budget builder).
+const (
+	BudgetGroupNeeds   = "needs"
+	BudgetGroupWants   = "wants"
+	BudgetGroupSavings = "savings"
+)
 
 func validKind(k string) bool {
 	return k == "expense" || k == "income" || k == "transfer"
+}
+
+func validBudgetGroup(g string) error {
+	if g != BudgetGroupNeeds && g != BudgetGroupWants && g != BudgetGroupSavings {
+		return &ValidationError{"budget_group", "must be needs, wants, or savings"}
+	}
+	return nil
 }
 
 // validateCategory trims and checks name and kind. excludeID is the category
@@ -134,7 +150,7 @@ func validateCategory(ctx context.Context, q *db.Queries, name, kind string, exc
 }
 
 // CreateCategory adds a custom category. Kind defaults to expense; color
-// defaults to the next unused palette color.
+// defaults to the next unused palette color; budget group defaults to wants.
 func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Category, error) {
 	name, kind := "", "expense"
 	if in.Name != nil {
@@ -156,17 +172,28 @@ func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Categor
 	if err != nil {
 		return Category{}, err
 	}
+	if in.BudgetGroup != nil {
+		if err := validBudgetGroup(*in.BudgetGroup); err != nil {
+			return Category{}, err
+		}
+	}
 	id, err := s.q.InsertCustomCategory(ctx, db.InsertCustomCategoryParams{
 		Name: name, Kind: kind, Color: color, Now: database.FormatTimestamp(s.now()),
 	})
 	if err != nil {
 		return Category{}, fmt.Errorf("insert category: %w", err)
 	}
+	if in.BudgetGroup != nil {
+		if err := s.q.SetCategoryBudgetGroup(ctx, db.SetCategoryBudgetGroupParams{BudgetGroup: *in.BudgetGroup, ID: id}); err != nil {
+			return Category{}, fmt.Errorf("set budget group: %w", err)
+		}
+	}
 	return s.category(ctx, s.q, id)
 }
 
-// UpdateCategory changes a category's color, or renames a custom category or
-// changes its kind. Built-in categories can only change color. Changing the
+// UpdateCategory changes a category's color or budget group, or renames a
+// custom category or changes its kind. Built-in categories can only change
+// color and budget group. Changing the
 // kind changes how its transactions count in reports, so transfer pairs are
 // re-checked.
 func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput) (Category, error) {
@@ -193,6 +220,14 @@ func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput
 		}
 		if err := q.SetCategoryColor(ctx, db.SetCategoryColorParams{Color: color, ID: id}); err != nil {
 			return Category{}, fmt.Errorf("set category color: %w", err)
+		}
+	}
+	if in.BudgetGroup != nil {
+		if err := validBudgetGroup(*in.BudgetGroup); err != nil {
+			return Category{}, err
+		}
+		if err := q.SetCategoryBudgetGroup(ctx, db.SetCategoryBudgetGroupParams{BudgetGroup: *in.BudgetGroup, ID: id}); err != nil {
+			return Category{}, fmt.Errorf("set budget group: %w", err)
 		}
 	}
 	if in.Name != nil || in.Kind != nil {
