@@ -111,12 +111,16 @@ describe('budget builder', () => {
     expect(queries).toContain('template=50_30_20&income_cents=420000')
     expect(budgetInput('Food & Drink')).toHaveValue('1260.00')
     expect(screen.getByText(/Targets: needs \$2,100\.00/)).toBeInTheDocument()
+    // No savings categories: the target is measured against what's left over.
+    const savings = screen.getByRole('region', { name: 'Savings' })
+    expect(within(savings).getByText(/Target \$840\.00/)).toHaveTextContent('left over $840.00 covers it')
 
     await user.clear(budgetInput('Travel'))
     await user.type(budgetInput('Travel'), '1500')
     const bar = await summary()
     expect(within(bar).getByRole('alert')).toHaveTextContent('Your budgets are $660.00 more than your income.')
     expect(within(bar).getByText('Over').nextSibling).toHaveTextContent('$660.00')
+    expect(within(savings).getByText(/Target \$840\.00/)).toHaveTextContent('left over $0.00, $840.00 short')
     expect(within(bar).getByRole('button', { name: 'Save budget' })).toBeEnabled()
 
     await user.type(budgetInput('Travel'), 'x')

@@ -173,6 +173,7 @@ function BuilderForm({
           amounts={amounts}
           totals={totals}
           invalid={totals.invalid}
+          incomeCents={incomeNow}
           onAmount={onAmount}
         />
       ))}
@@ -385,6 +386,7 @@ function GroupCard({
   amounts,
   totals,
   invalid,
+  incomeCents,
   onAmount,
 }: {
   group: BudgetGroup
@@ -392,6 +394,7 @@ function GroupCard({
   amounts: Amounts
   totals: PlanTotals
   invalid: number[]
+  incomeCents: number | null
   onAmount: (categoryId: number, value: string) => void
 }) {
   const [showUnused, setShowUnused] = useState(false)
@@ -400,7 +403,24 @@ function GroupCard({
   const unused = rows.filter((c) => isUnused(c, amounts[c.category.id]))
   const planned = totals.groups[group]
   const target = targetFor(data, group)
-  const diff = target === null ? 0 : planned - target
+  // Money moved to a linked savings account is a transfer, not spending, so
+  // with no categories here the savings are whatever the budgets leave over.
+  const leftOver =
+    group === 'savings' && rows.length === 0 && incomeCents !== null
+      ? Math.max(incomeCents - totals.budgetedCents, 0)
+      : null
+  const diff = target === null ? 0 : (leftOver ?? planned) - target
+  const targetNote =
+    leftOver !== null
+      ? diff >= 0
+        ? ` · left over ${formatCents(leftOver)} covers it`
+        : ` · left over ${formatCents(leftOver)}, ${formatCents(-diff)} short`
+      : diff > 0
+        ? ` · ${formatCents(diff)} over`
+        : diff < 0
+          ? ` · ${formatCents(-diff)} under`
+          : ''
+  const targetBad = leftOver !== null ? diff < 0 : diff > 0
   return (
     <Card aria-label={GROUP_LABELS[group]} role="region">
       <CardHeader>
@@ -411,9 +431,9 @@ function GroupCard({
             {rows.length} categor{rows.length === 1 ? 'y' : 'ies'}
           </span>
           {target !== null && (
-            <span className={cn(diff > 0 && 'text-destructive')}>
+            <span className={cn(targetBad && 'text-destructive')}>
               Target {formatCents(target)}
-              {diff > 0 ? ` · ${formatCents(diff)} over` : diff < 0 ? ` · ${formatCents(-diff)} under` : ''}
+              {targetNote}
             </span>
           )}
         </CardDescription>
@@ -423,7 +443,7 @@ function GroupCard({
           {rows.length === 0 && (
             <li className="text-muted-foreground py-3 text-sm">
               {group === 'savings'
-                ? "No categories here, so whatever's left of your income is your savings. Move one in (like a transfer to savings) with the group menu on any row."
+                ? "Money you move to your linked savings account is a transfer, not spending, so it doesn't get a budget. What's left of your income after these budgets is what you can save."
                 : 'No categories here. Move one in with the group menu on any row.'}
             </li>
           )}
