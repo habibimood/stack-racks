@@ -31,7 +31,7 @@ export function DashboardPage() {
         <p className="text-muted-foreground text-sm">{today.format(new Date())}</p>
       </div>
       <AccountStrip />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <BudgetCell month={month} />
         <GoalsCell />
         <SpendingCell month={month} />
@@ -306,7 +306,7 @@ function SpendingCell({ month }: { month: string }) {
           drawn.length === 0 ? (
             <Empty>No spending yet this month.</Empty>
           ) : (
-            <div className="grid items-center gap-6 sm:grid-cols-2">
+            <div className="grid items-center gap-6 sm:grid-cols-2 [&>*]:min-w-0">
               <div className="mx-auto w-full max-w-56">
                 <CategoryPie slices={slices} totalCents={r.totals.spending_cents} label="Spent" />
               </div>

@@ -146,7 +146,7 @@ function MonthCharts({ report }: { report: ReturnType<typeof useMonthlyReport> }
   if (report.isPending) return <LoadingState rows={4} />
   if (report.error) return <ErrorState error={report.error} onRetry={() => report.refetch()} />
   return (
-    <div className="grid gap-6 md:grid-cols-2">
+    <div className="grid gap-6 md:grid-cols-2 [&>*]:min-w-0">
       <AccountSpendCard report={report.data} />
       <SavingsCard report={report.data} />
     </div>
