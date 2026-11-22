@@ -13,6 +13,7 @@ import {
 import { CategoryDialog } from '@/components/categories/category-dialog'
 import { ColorPicker } from '@/components/color-picker'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { IconPicker } from '@/components/icon-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -54,8 +55,8 @@ export function CategoriesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-muted-foreground max-w-prose text-sm">
-          Pick a color for any category; charts use it everywhere. Categories you create can also be renamed or
-          deleted.
+          Pick a color and an icon for any category; they're used everywhere. Categories you create can also be
+          renamed or deleted.
         </p>
         <Button onClick={() => setCreating(true)}>
           <Plus />
@@ -64,7 +65,7 @@ export function CategoriesPage() {
       </div>
       {update.error && (
         <Alert variant="destructive">
-          <AlertDescription>{errorText(update.error, "Couldn't save the color.")}</AlertDescription>
+          <AlertDescription>{errorText(update.error, "Couldn't save the change.")}</AlertDescription>
         </Alert>
       )}
       <div className="grid gap-6 lg:grid-cols-2">
@@ -85,6 +86,7 @@ export function CategoriesPage() {
                       category={c}
                       saving={update.isPending && update.variables?.id === c.id}
                       onColor={(color) => update.mutate({ id: c.id, body: { color } })}
+                      onIcon={(icon) => update.mutate({ id: c.id, body: { icon } })}
                       onEdit={() => setEditing(c)}
                       onDelete={() => {
                         remove.reset()
@@ -126,18 +128,21 @@ function CategoryRow({
   category: c,
   saving,
   onColor,
+  onIcon,
   onEdit,
   onDelete,
 }: {
   category: Category
   saving: boolean
   onColor: (color: string) => void
+  onIcon: (icon: string) => void
   onEdit: () => void
   onDelete: () => void
 }) {
   return (
     <li className="flex items-center gap-3 py-2">
       <ColorPicker color={c.color} label={`Color for ${c.name}`} disabled={saving} onChange={onColor} />
+      <IconPicker icon={c.icon} color={c.color} label={`Icon for ${c.name}`} disabled={saving} onChange={onIcon} />
       <span className="flex-1 truncate text-sm">{c.name}</span>
       {c.custom && (
         <>

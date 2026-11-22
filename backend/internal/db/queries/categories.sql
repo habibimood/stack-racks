@@ -87,6 +87,9 @@ SELECT id, match_key FROM category_rules;
 -- name: SetCategoryColor :exec
 UPDATE categories SET color = sqlc.arg(color) WHERE id = sqlc.arg(id);
 
+-- name: SetCategoryIcon :exec
+UPDATE categories SET icon = sqlc.arg(icon) WHERE id = sqlc.arg(id);
+
 -- name: ListCategoryColors :many
 SELECT color FROM categories;
 

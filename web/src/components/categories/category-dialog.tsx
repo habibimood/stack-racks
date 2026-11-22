@@ -3,6 +3,8 @@ import { useId, useState } from 'react'
 import type { Schemas } from '@/api/client'
 import { useCreateCategory, useUpdateCategory } from '@/api/queries'
 import { ColorPicker } from '@/components/color-picker'
+import { IconPicker } from '@/components/icon-picker'
+import { DEFAULT_ICON } from '@/lib/category-icons'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -61,6 +63,7 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
   const [kind, setKind] = useState<Kind>(category?.kind ?? 'expense')
   // New categories get the server's next palette color unless one is picked.
   const [color, setColor] = useState<string | null>(category?.color ?? null)
+  const [icon, setIcon] = useState(category?.icon ?? DEFAULT_ICON)
 
   const trimmed = name.trim()
   const save = () => {
@@ -70,10 +73,12 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
       if (trimmed !== category.name) body.name = trimmed
       if (kind !== category.kind) body.kind = kind
       if (color && color !== category.color) body.color = color
+      if (icon !== category.icon) body.icon = icon
       if (Object.keys(body).length === 0) return onDone()
       update.mutate({ id: category.id, body }, { onSuccess: onDone })
     } else {
-      create.mutate({ name: trimmed, kind, ...(color ? { color } : {}) }, { onSuccess: onDone })
+      const picked = icon !== DEFAULT_ICON ? { icon } : {}
+      create.mutate({ name: trimmed, kind, ...picked, ...(color ? { color } : {}) }, { onSuccess: onDone })
     }
   }
 
@@ -103,6 +108,13 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
             label={color ? 'Category color' : 'Category color (automatic)'}
             disabled={mutation.isPending}
             onChange={setColor}
+          />
+          <IconPicker
+            icon={icon}
+            color={color ?? 'currentColor'}
+            label="Category icon"
+            disabled={mutation.isPending}
+            onChange={setIcon}
           />
           <Input
             id={`${id}-name`}

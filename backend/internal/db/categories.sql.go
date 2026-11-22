@@ -120,7 +120,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color, budget_group FROM categories WHERE id = ?1
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color, budget_group, icon FROM categories WHERE id = ?1
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
@@ -136,6 +136,7 @@ func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
 		&i.Custom,
 		&i.Color,
 		&i.BudgetGroup,
+		&i.Icon,
 	)
 	return i, err
 }
@@ -349,6 +350,20 @@ type SetCategoryColorParams struct {
 
 func (q *Queries) SetCategoryColor(ctx context.Context, arg SetCategoryColorParams) error {
 	_, err := q.db.ExecContext(ctx, setCategoryColor, arg.Color, arg.ID)
+	return err
+}
+
+const setCategoryIcon = `-- name: SetCategoryIcon :exec
+UPDATE categories SET icon = ?1 WHERE id = ?2
+`
+
+type SetCategoryIconParams struct {
+	Icon string
+	ID   int64
+}
+
+func (q *Queries) SetCategoryIcon(ctx context.Context, arg SetCategoryIconParams) error {
+	_, err := q.db.ExecContext(ctx, setCategoryIcon, arg.Icon, arg.ID)
 	return err
 }
 

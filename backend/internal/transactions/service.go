@@ -51,6 +51,8 @@ type Category struct {
 	// BudgetGroup is needs, wants, or savings (budget builder); only meaningful
 	// for expense categories.
 	BudgetGroup string
+	// Icon is a Google Material Symbols name, e.g. "restaurant".
+	Icon string
 }
 
 type Transaction struct {

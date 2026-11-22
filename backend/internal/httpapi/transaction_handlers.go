@@ -22,13 +22,17 @@ type categoryJSON struct {
 	Custom       bool    `json:"custom"`
 	Color        string  `json:"color"`
 	BudgetGroup  string  `json:"budget_group"`
+	Icon         string  `json:"icon"`
 }
 
 func toCategoryJSON(c *transactions.Category) *categoryJSON {
 	if c == nil {
 		return nil
 	}
-	return &categoryJSON{ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary, Custom: c.Custom, Color: c.Color, BudgetGroup: c.BudgetGroup}
+	return &categoryJSON{
+		ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary, Custom: c.Custom, Color: c.Color,
+		BudgetGroup: c.BudgetGroup, Icon: c.Icon,
+	}
 }
 
 type transactionJSON struct {

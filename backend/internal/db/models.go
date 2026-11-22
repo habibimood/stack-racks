@@ -52,6 +52,7 @@ type Category struct {
 	Custom        int64
 	Color         string
 	BudgetGroup   string
+	Icon          string
 }
 
 type CategoryRule struct {
