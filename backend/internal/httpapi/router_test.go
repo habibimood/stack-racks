@@ -20,6 +20,7 @@ import (
 	"personalfinance/backend/internal/budgets"
 	"personalfinance/backend/internal/dbtest"
 	"personalfinance/backend/internal/goals"
+	"personalfinance/backend/internal/insights"
 	"personalfinance/backend/internal/httpapi"
 	"personalfinance/backend/internal/reports"
 	"personalfinance/backend/internal/settings"
@@ -49,13 +50,15 @@ func newAPI(t *testing.T, setPassword bool) *testAPI {
 	limiter := auth.NewLoginLimiter()
 	txnSvc := transactions.NewService(conn)
 	reportSvc := reports.NewService(conn, txnSvc)
+	budgetSvc := budgets.NewService(conn, txnSvc, reportSvc)
 	h := httpapi.NewRouter(httpapi.Deps{
 		Auth:         authSvc,
 		Limiter:      limiter,
 		Accounts:     accounts.NewService(conn),
 		Transactions: txnSvc,
 		Reports:      reportSvc,
-		Budgets:      budgets.NewService(conn, txnSvc, reportSvc),
+		Budgets:      budgetSvc,
+		Insights:     insights.NewService(txnSvc, budgetSvc),
 		Goals:        goals.NewService(conn, txnSvc),
 		Bills:        bills.NewService(conn, txnSvc),
 		Settings:     settings.NewService(conn),

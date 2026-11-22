@@ -376,6 +376,14 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
 - **Ids:** a bill's id is the first 16 hex characters of the SHA-256 of its merchant key, so the key itself never leaves the server.
 - Recurring deposits (paychecks) for the budget builder use the same detection with the weekly-to-monthly cadences only, over income.
 
+## Insights (no tables)
+
+`GET /insights?month=` (`internal/insights`) is computed from the report and budget logic, so its numbers match those pages. This month or earlier; defaults to this month.
+
+- **Top categories:** the 5 categories with the most net spending (uncategorized included, net-negative ones left out), each against the previous month. For the current month both sides cover days 1 to today (`through_day`, capped at the previous month's length), so a partial month isn't compared with a full one. `change_percent` is rounded and null when last month had no positive spending (new).
+- **Overspending:** budgeted expense categories over budget (spent > budget, by the budget in effect that month, overrides included) **3 or more full months in a row**, ending at `streak_through`: the month itself, or the month before while it's still running. A month at or under budget, or without a budget, ends the streak. Streaks are followed back up to 24 months. Sorted by streak length, then total over.
+- **Savings:** saved = income - spending (as in reports: internal transfers don't count, money from people isn't income). `rate_bp` = saved / income in basis points, rounded half away from zero, null without income. Given for the month (so far), a 12-month trend, year to date (January through the month, summed before dividing), and all time (everything up to the month's end; `since` = first income or spending).
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

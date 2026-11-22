@@ -432,6 +432,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Top categories, repeated overspending, and savings rate for a month
+         * @description Built from the same totals as the monthly report and budgets. For the
+         *     current month, top categories compare the same days of both months
+         *     (`through_day`). Overspending counts full months only: categories over
+         *     budget (by each month's own budget) at least 3 months in a row through
+         *     `streak_through`. Savings = income - spending.
+         */
+        get: operations["getInsights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/recurring": {
         parameters: {
             query?: never;
@@ -1588,6 +1612,95 @@ export interface components {
              */
             due_cents: number;
         };
+        CategoryChange: {
+            /** @description Null for uncategorized spending. */
+            category: components["schemas"]["Category"] | null;
+            /**
+             * Format: int64
+             * @description Net spending this month (positive).
+             */
+            amount_cents: number;
+            /**
+             * Format: int64
+             * @description Net spending in the previous month over the same days; may be zero or negative.
+             */
+            previous_cents: number;
+            /**
+             * Format: int64
+             * @description amount_cents - previous_cents.
+             */
+            change_cents: number;
+            /** @description change_cents as a rounded percent of previous_cents; null when previous_cents is not positive (new spending). */
+            change_percent: number | null;
+        };
+        Overspend: {
+            category: components["schemas"]["Category"];
+            /** @description Full months in a row over budget */
+            streak_months: number;
+            /** @description First month of the streak, YYYY-MM. */
+            since: string;
+            /**
+             * Format: int64
+             * @description Total over budget across the streak.
+             */
+            over_cents: number;
+            /**
+             * Format: int64
+             * @description over_cents / streak_months
+             */
+            average_over_cents: number;
+            /**
+             * Format: int64
+             * @description The budget in streak_through.
+             */
+            budgeted_cents: number;
+            /**
+             * Format: int64
+             * @description Spending in streak_through.
+             */
+            spent_cents: number;
+        };
+        SavingsPoint: {
+            /** Format: int64 */
+            income_cents: number;
+            /** Format: int64 */
+            spending_cents: number;
+            /**
+             * Format: int64
+             * @description income - spending; negative when spending was higher.
+             */
+            saved_cents: number;
+            /** @description Savings rate in basis points (2345 = 23.45%), rounded; may be negative. Null without income. */
+            rate_bp: number | null;
+        };
+        Insights: {
+            /** @example 2026-11 */
+            month: string;
+            /** Format: date */
+            today: string;
+            /** @description Set for the current month: top categories compare days 1 to this day of both months (capped at the previous month's length). Null for a past month. */
+            through_day: number | null;
+            /** @description Up to 5 categories with the most spending, largest first. */
+            top_categories: components["schemas"]["CategoryChange"][];
+            /** @description The latest full month checked for overspending (the month, or the one before while it is running). */
+            streak_through: string;
+            /** @description Longest streak first, then largest total over. */
+            overspending: components["schemas"]["Overspend"][];
+            savings: {
+                month: components["schemas"]["SavingsPoint"];
+                /** @description 12 months, oldest first, ending at the month. */
+                trend: (components["schemas"]["SavingsPoint"] & {
+                    month: string;
+                })[];
+                year_to_date: components["schemas"]["SavingsPoint"];
+                all_time: components["schemas"]["SavingsPoint"];
+                /**
+                 * Format: date
+                 * @description Date of the first income or spending counted in all_time.
+                 */
+                since: string | null;
+            };
+        };
         Error: {
             error: {
                 /**
@@ -2415,6 +2528,32 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getInsights: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM, this month or earlier. Defaults to this month. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's insights */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
     };

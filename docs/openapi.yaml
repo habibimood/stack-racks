@@ -29,6 +29,7 @@ tags:
   - name: reports
   - name: budgets
   - name: goals
+  - name: insights
   - name: recurring
   - name: settings
 
@@ -724,6 +725,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/insights:
+    get:
+      tags: [insights]
+      operationId: getInsights
+      summary: Top categories, repeated overspending, and savings rate for a month
+      description: |
+        Built from the same totals as the monthly report and budgets. For the
+        current month, top categories compare the same days of both months
+        (`through_day`). Overspending counts full months only: categories over
+        budget (by each month's own budget) at least 3 months in a row through
+        `streak_through`. Savings = income - spending.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: YYYY-MM, this month or earlier. Defaults to this month.
+          schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$', examples: ['2026-11']}
+      responses:
+        '200':
+          description: The month's insights
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insights'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2385,6 +2417,89 @@ components:
         yearly_cents: {type: integer, format: int64, description: Every bill's yearly amount together.}
         paid_cents: {type: integer, format: int64, description: The month's paid entries together.}
         due_cents: {type: integer, format: int64, description: The month's due and late entries together.}
+
+    CategoryChange:
+      type: object
+      required: [category, amount_cents, previous_cents, change_cents, change_percent]
+      properties:
+        category:
+          description: Null for uncategorized spending.
+          oneOf:
+            - $ref: '#/components/schemas/Category'
+            - type: 'null'
+        amount_cents: {type: integer, format: int64, description: Net spending this month (positive).}
+        previous_cents: {type: integer, format: int64, description: Net spending in the previous month over the same days; may be zero or negative.}
+        change_cents: {type: integer, format: int64, description: amount_cents - previous_cents.}
+        change_percent:
+          type: [integer, 'null']
+          description: change_cents as a rounded percent of previous_cents; null when previous_cents is not positive (new spending).
+
+    Overspend:
+      type: object
+      required: [category, streak_months, since, over_cents, average_over_cents, budgeted_cents, spent_cents]
+      properties:
+        category: {$ref: '#/components/schemas/Category'}
+        streak_months: {type: integer, minimum: 3, description: Full months in a row over budget, ending at streak_through.}
+        since: {type: string, description: 'First month of the streak, YYYY-MM.'}
+        over_cents: {type: integer, format: int64, description: Total over budget across the streak.}
+        average_over_cents: {type: integer, format: int64, description: over_cents / streak_months, rounded down.}
+        budgeted_cents: {type: integer, format: int64, description: The budget in streak_through.}
+        spent_cents: {type: integer, format: int64, description: Spending in streak_through.}
+
+    SavingsPoint:
+      type: object
+      required: [income_cents, spending_cents, saved_cents, rate_bp]
+      properties:
+        income_cents: {type: integer, format: int64}
+        spending_cents: {type: integer, format: int64}
+        saved_cents: {type: integer, format: int64, description: income - spending; negative when spending was higher.}
+        rate_bp:
+          type: [integer, 'null']
+          description: Savings rate in basis points (2345 = 23.45%), rounded; may be negative. Null without income.
+
+    Insights:
+      type: object
+      required: [month, today, through_day, top_categories, streak_through, overspending, savings]
+      properties:
+        month: {type: string, examples: ['2026-11']}
+        today: {type: string, format: date}
+        through_day:
+          type: [integer, 'null']
+          description: >-
+            Set for the current month: top categories compare days 1 to this day of both
+            months (capped at the previous month's length). Null for a past month.
+        top_categories:
+          type: array
+          description: Up to 5 categories with the most spending, largest first.
+          items: {$ref: '#/components/schemas/CategoryChange'}
+        streak_through:
+          type: string
+          description: The latest full month checked for overspending (the month, or the one before while it is running).
+        overspending:
+          type: array
+          description: Longest streak first, then largest total over.
+          items: {$ref: '#/components/schemas/Overspend'}
+        savings:
+          type: object
+          required: [month, trend, year_to_date, all_time, since]
+          properties:
+            month: {$ref: '#/components/schemas/SavingsPoint'}
+            trend:
+              type: array
+              description: 12 months, oldest first, ending at the month.
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/SavingsPoint'
+                  - type: object
+                    required: [month]
+                    properties:
+                      month: {type: string}
+            year_to_date: {$ref: '#/components/schemas/SavingsPoint'}
+            all_time: {$ref: '#/components/schemas/SavingsPoint'}
+            since:
+              type: [string, 'null']
+              format: date
+              description: Date of the first income or spending counted in all_time.
 
     Error:
       type: object

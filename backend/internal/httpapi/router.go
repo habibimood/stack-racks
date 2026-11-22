@@ -21,6 +21,7 @@ import (
 	"personalfinance/backend/internal/banksync"
 	"personalfinance/backend/internal/budgets"
 	"personalfinance/backend/internal/goals"
+	"personalfinance/backend/internal/insights"
 	"personalfinance/backend/internal/reports"
 	"personalfinance/backend/internal/settings"
 	"personalfinance/backend/internal/transactions"
@@ -35,6 +36,7 @@ type Deps struct {
 	Budgets      *budgets.Service
 	Goals        *goals.Service
 	Bills        *bills.Service
+	Insights     *insights.Service
 	Settings     *settings.Service
 	BankSync     *banksync.Service // nil when Plaid is not configured
 	Logger       *slog.Logger
@@ -92,6 +94,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Put("/goals/order", s.reorderGoals)
 			r.Put("/goals/{goalId}", s.updateGoal)
 			r.Delete("/goals/{goalId}", s.deleteGoal)
+			r.Get("/insights", s.getInsights)
 			r.Get("/recurring", s.listRecurring)
 			r.Put("/recurring/bills/{billId}/dismissal", s.dismissBill)
 			r.Delete("/recurring/bills/{billId}/dismissal", s.restoreBill)
