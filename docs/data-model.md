@@ -327,6 +327,35 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
 - `PATCH /accounts/{id}` takes `color`, bank-linked accounts included. Monthly report accounts
   carry their color (the spend-by-account chart).
 
+## Budget builder (migration 13)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `categories` | `budget_group` | TEXT | `needs`, `wants` (default) or `savings`. Movable for every category, built-in included. The migration puts Rent & Utilities, Loan Payments, Medical, Transportation, Bank Fees, Government & Non-Profit, General Services, Groceries and the custom "Car Payments" in needs |
+| `settings` | `planned_income_cents` | INTEGER NULL | ≥ 0. The monthly income chosen in the builder; NULL = never chosen |
+| | `budget_template` | TEXT NULL | `50_30_20`, `70_20_10` or `zero_based`; NULL = none |
+
+- Templates split income Needs/Wants/Savings: 50/30/20 and 70/20/10. A group's target is split
+  across its categories in proportion to their 6-month average spending, in whole dollars
+  (largest remainder). Categories with no history get no suggestion. Zero-based suggests each
+  category's 6-month average rounded up to a dollar (else its current budget); none suggests
+  the current budget.
+- Averages use the last 3 and 6 full months, but only months the data covers (from the first
+  transaction's month), so a short history isn't diluted by empty months.
+- Recurring deposits (`internal/recurring`, shared with the later recurring-payments feature):
+  income grouped by merchant, same-day deposits combined, at least 3 occurrences, cadence from
+  the median gap (weekly 5–9 days, biweekly 12–17, monthly 26–35; at least half the gaps in
+  range), still active if the last one is within 1.5 gaps + 7 days. Monthly = typical × per
+  year / 12.
+- `GET /budgets/builder?template=&income_cents=` returns income options (planned, last month,
+  3/6-month averages, recurring), group targets, and every expense category with its current
+  budget, history, and suggestion. Income defaults to the planned income, else recurring, else
+  the 3-month average.
+- `PUT /budgets/builder` saves in one transaction: each listed category's recurring budget
+  (`amount_cents` null clears it) from this month or `all_months`, drops that category's
+  override for the current month, and stores the planned income and template. Saving more than
+  the income is allowed; the response's `left_cents` is then negative.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

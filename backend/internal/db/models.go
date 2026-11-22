@@ -51,6 +51,7 @@ type Category struct {
 	PlaidDetailed sql.NullString
 	Custom        int64
 	Color         string
+	BudgetGroup   string
 }
 
 type CategoryRule struct {
@@ -103,6 +104,8 @@ type Setting struct {
 	ReportView         string
 	UpdatedAt          string
 	BudgetAlertPercent int64
+	PlannedIncomeCents sql.NullInt64
+	BudgetTemplate     sql.NullString
 }
 
 type Transaction struct {

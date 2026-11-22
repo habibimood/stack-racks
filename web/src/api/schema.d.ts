@@ -519,6 +519,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/budgets/builder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History and suggestions for building a budget
+         * @description For every expense category: the budget in effect this month, last month's spending, and 3- and 6-month averages (full months only, and only months the data covers). For income: the same averages plus recurring deposits (the same merchant at least three times, weekly, biweekly, or monthly, still coming). Suggestions are for `template` and `income_cents`. Percent templates split each group's target across its categories in proportion to their 6-month averages, in whole dollars; zero-based suggests each category's 6-month average; `none` suggests the current budgets.
+         */
+        get: operations["getBudgetBuilder"];
+        /**
+         * Save a whole budget plan
+         * @description In one transaction: sets or clears each listed category's recurring budget (from this month, or for all months), removes this month's one-month override for each listed category so the plan applies now, and remembers the planned income and template. Categories not listed are left as they are. Budgets may add up to more than the income; `left_cents` is then negative.
+         */
+        put: operations["saveBudgetBuilder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/budgets/{categoryId}": {
         parameters: {
             query?: never;
@@ -744,7 +768,13 @@ export interface components {
             custom: boolean;
             /** @description Chart color, lowercase */
             color: components["schemas"]["CategoryColor"];
+            budget_group: components["schemas"]["BudgetGroup"];
         };
+        /**
+         * @description The budget builder's group for an expense category; templates such as 50/30/20 set a target per group. Any category, built-in included, can move between groups. Ignored for income and transfer categories.
+         * @enum {string}
+         */
+        BudgetGroup: "needs" | "wants" | "savings";
         /**
          * @description How transactions in this category count. `expense` is spending (refunds offset it); loan payments are expenses. `transfer` covers Transfer In/Out, Loan Disbursements, and Credit Card Payment.
          * @enum {string}
@@ -757,12 +787,15 @@ export interface components {
             kind: components["schemas"]["CategoryKind"];
             /** @description Defaults to the next unused color of the custom palette. */
             color?: components["schemas"]["CategoryColor"];
+            /** @description Defaults to wants. */
+            budget_group?: components["schemas"]["BudgetGroup"];
         };
-        /** @description Built-in categories accept only `color`. */
+        /** @description Built-in categories accept only `color` and `budget_group`. */
         CategoryUpdate: {
             name?: string;
             kind?: components["schemas"]["CategoryKind"];
             color?: components["schemas"]["CategoryColor"];
+            budget_group?: components["schemas"]["BudgetGroup"];
         };
         /** @description A merchant rule: every transaction from this merchant, past and future, gets the rule's category unless it has a manual category. Created from a transaction with `create_rule`. */
         Rule: {
@@ -1112,6 +1145,136 @@ export interface components {
             month: string | null;
             /** Format: int64 */
             amount_cents: number;
+        };
+        /**
+         * @description `50_30_20` and `70_20_10` are needs / wants / savings shares of income; `zero_based` gives every dollar of income a job; `none` starts from current budgets.
+         * @enum {string}
+         */
+        BudgetTemplate: "50_30_20" | "70_20_10" | "zero_based" | "none";
+        GroupAmounts: {
+            /** Format: int64 */
+            needs_cents: number;
+            /** Format: int64 */
+            wants_cents: number;
+            /** Format: int64 */
+            savings_cents: number;
+        };
+        RecurringDeposit: {
+            /** @example ACME PAYROLL */
+            name: string;
+            /**
+             * @description biweekly also covers twice-a-month pay.
+             * @enum {string}
+             */
+            cadence: "weekly" | "biweekly" | "monthly";
+            /** @description Days it arrived in the last 6 months and this one. */
+            occurrences: number;
+            /**
+             * Format: int64
+             * @description Median amount per deposit.
+             */
+            typical_cents: number;
+            /**
+             * Format: int64
+             * @description typical_cents at the cadence's pace per month.
+             */
+            monthly_cents: number;
+            /** Format: date */
+            last_date: string;
+        };
+        BudgetBuilder: {
+            /** @description The current month (YYYY-MM); a saved plan takes effect from it. */
+            month: string;
+            /** @description Full months the averages cover (0-6; fewer when the data starts later). */
+            history_months: number;
+            template: components["schemas"]["BudgetTemplate"];
+            /** @description The template saved with the last plan; null for none. */
+            saved_template: components["schemas"]["BudgetTemplate"] | null;
+            /**
+             * Format: int64
+             * @description The monthly income the suggestions and targets use.
+             */
+            income_cents: number;
+            /** @description Each group's share of income_cents under a percent template; null otherwise. */
+            targets: components["schemas"]["GroupAmounts"] | null;
+            income: {
+                /**
+                 * Format: int64
+                 * @description The income saved with the last plan.
+                 */
+                planned_cents: number | null;
+                /** Format: int64 */
+                last_month_cents: number;
+                /** Format: int64 */
+                average_3_cents: number;
+                /** Format: int64 */
+                average_6_cents: number;
+                /**
+                 * Format: int64
+                 * @description Sum of the recurring deposits' monthly amounts.
+                 */
+                recurring_monthly_cents: number;
+                /** @description Largest monthly amount first. */
+                recurring_deposits: components["schemas"]["RecurringDeposit"][];
+            };
+            /** @description Every expense category, by name. */
+            categories: {
+                category: components["schemas"]["Category"];
+                /**
+                 * Format: int64
+                 * @description The budget in effect this month (its override, else its recurring budget).
+                 */
+                current_budget_cents: number | null;
+                /**
+                 * Format: int64
+                 * @description Net of refunds; may be negative.
+                 */
+                last_month_cents: number;
+                /** Format: int64 */
+                average_3_cents: number;
+                /** Format: int64 */
+                average_6_cents: number;
+                /** @description Transactions over the history months. */
+                transaction_count: number;
+                /**
+                 * Format: int64
+                 * @description The template's amount; null when there is nothing to suggest.
+                 */
+                suggested_cents: number | null;
+            }[];
+        };
+        BudgetBuilderSave: {
+            /**
+             * @default this_month
+             * @enum {string}
+             */
+            applies_from: "this_month" | "all_months";
+            template?: components["schemas"]["BudgetTemplate"];
+            /**
+             * Format: int64
+             * @description Remembered for next time; null forgets it.
+             */
+            planned_income_cents?: number | null;
+            /** @description Expense categories to set (amount) or clear (null), each at most once. */
+            budgets: {
+                /** Format: int64 */
+                category_id: number;
+                /** Format: int64 */
+                amount_cents: number | null;
+            }[];
+        };
+        /** @description This month's budgets after the save, every category included. */
+        BudgetBuilderSaved: {
+            /** Format: int64 */
+            budgeted_cents: number;
+            groups: components["schemas"]["GroupAmounts"];
+            /** Format: int64 */
+            planned_income_cents: number | null;
+            /**
+             * Format: int64
+             * @description planned income - budgets: savings beyond the savings group, or, when negative, how far budgets go over income. 0 without a planned income.
+             */
+            left_cents: number;
         };
         Error: {
             error: {
@@ -2055,6 +2218,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetHistory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBudgetBuilder: {
+        parameters: {
+            query?: {
+                /** @description Defaults to the saved template, else none. */
+                template?: components["schemas"]["BudgetTemplate"];
+                /** @description Monthly income to plan with. Defaults to the saved planned income, else the recurring deposits, else the 3-month average. */
+                income_cents?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The builder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetBuilder"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    saveBudgetBuilder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetBuilderSave"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetBuilderSaved"];
                 };
             };
             400: components["responses"]["BadRequest"];

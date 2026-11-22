@@ -880,6 +880,76 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/budgets/builder:
+    get:
+      tags: [budgets]
+      operationId: getBudgetBuilder
+      summary: History and suggestions for building a budget
+      description: >-
+        For every expense category: the budget in effect this month, last month's spending,
+        and 3- and 6-month averages (full months only, and only months the data covers).
+        For income: the same averages plus recurring deposits (the same merchant at least
+        three times, weekly, biweekly, or monthly, still coming). Suggestions are for
+        `template` and `income_cents`. Percent templates split each group's target across
+        its categories in proportion to their 6-month averages, in whole dollars; zero-based
+        suggests each category's 6-month average; `none` suggests the current budgets.
+      parameters:
+        - name: template
+          in: query
+          required: false
+          description: Defaults to the saved template, else none.
+          schema:
+            $ref: '#/components/schemas/BudgetTemplate'
+        - name: income_cents
+          in: query
+          required: false
+          description: >-
+            Monthly income to plan with. Defaults to the saved planned income, else the
+            recurring deposits, else the 3-month average.
+          schema: {type: integer, format: int64, minimum: 0, maximum: 1000000000}
+      responses:
+        '200':
+          description: The builder
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetBuilder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [budgets]
+      operationId: saveBudgetBuilder
+      summary: Save a whole budget plan
+      description: >-
+        In one transaction: sets or clears each listed category's recurring budget (from this
+        month, or for all months), removes this month's one-month override for each listed
+        category so the plan applies now, and remembers the planned income and template.
+        Categories not listed are left as they are. Budgets may add up to more than the
+        income; `left_cents` is then negative.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetBuilderSave'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetBuilderSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/budgets/{categoryId}:
     parameters:
       - $ref: '#/components/parameters/BudgetCategoryId'
@@ -1286,7 +1356,7 @@ components:
 
     Category:
       type: object
-      required: [id, name, kind, plaid_primary, custom, color]
+      required: [id, name, kind, plaid_primary, custom, color, budget_group]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
@@ -1303,6 +1373,16 @@ components:
         color:
           $ref: '#/components/schemas/CategoryColor'
           description: Chart color, lowercase #rrggbb.
+        budget_group:
+          $ref: '#/components/schemas/BudgetGroup'
+
+    BudgetGroup:
+      type: string
+      enum: [needs, wants, savings]
+      description: >-
+        The budget builder's group for an expense category; templates such as 50/30/20 set a
+        target per group. Any category, built-in included, can move between groups. Ignored
+        for income and transfer categories.
 
     CategoryKind:
       type: string
@@ -1328,18 +1408,23 @@ components:
         color:
           $ref: '#/components/schemas/CategoryColor'
           description: Defaults to the next unused color of the custom palette.
+        budget_group:
+          $ref: '#/components/schemas/BudgetGroup'
+          description: Defaults to wants.
 
     CategoryUpdate:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Built-in categories accept only `color`.
+      description: Built-in categories accept only `color` and `budget_group`.
       properties:
         name: {type: string, minLength: 1, maxLength: 50}
         kind:
           $ref: '#/components/schemas/CategoryKind'
         color:
           $ref: '#/components/schemas/CategoryColor'
+        budget_group:
+          $ref: '#/components/schemas/BudgetGroup'
 
     Rule:
       type: object
@@ -1809,6 +1894,150 @@ components:
           type: [string, 'null']
           description: Null for the recurring budget.
         amount_cents: {type: integer, format: int64}
+
+    BudgetTemplate:
+      type: string
+      enum: [50_30_20, 70_20_10, zero_based, none]
+      description: >-
+        `50_30_20` and `70_20_10` are needs / wants / savings shares of income;
+        `zero_based` gives every dollar of income a job; `none` starts from current budgets.
+
+    GroupAmounts:
+      type: object
+      required: [needs_cents, wants_cents, savings_cents]
+      properties:
+        needs_cents: {type: integer, format: int64}
+        wants_cents: {type: integer, format: int64}
+        savings_cents: {type: integer, format: int64}
+
+    RecurringDeposit:
+      type: object
+      required: [name, cadence, occurrences, typical_cents, monthly_cents, last_date]
+      properties:
+        name: {type: string, examples: [ACME PAYROLL]}
+        cadence:
+          type: string
+          enum: [weekly, biweekly, monthly]
+          description: biweekly also covers twice-a-month pay.
+        occurrences: {type: integer, description: Days it arrived in the last 6 months and this one.}
+        typical_cents: {type: integer, format: int64, description: Median amount per deposit.}
+        monthly_cents: {type: integer, format: int64, description: typical_cents at the cadence's pace per month.}
+        last_date: {type: string, format: date}
+
+    BudgetBuilder:
+      type: object
+      required: [month, history_months, template, saved_template, income_cents, targets, income, categories]
+      properties:
+        month:
+          type: string
+          description: The current month (YYYY-MM); a saved plan takes effect from it.
+        history_months:
+          type: integer
+          description: Full months the averages cover (0-6; fewer when the data starts later).
+        template:
+          $ref: '#/components/schemas/BudgetTemplate'
+        saved_template:
+          description: The template saved with the last plan; null for none.
+          oneOf:
+            - $ref: '#/components/schemas/BudgetTemplate'
+            - type: 'null'
+        income_cents:
+          type: integer
+          format: int64
+          description: The monthly income the suggestions and targets use.
+        targets:
+          description: Each group's share of income_cents under a percent template; null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/GroupAmounts'
+            - type: 'null'
+        income:
+          type: object
+          required: [planned_cents, last_month_cents, average_3_cents, average_6_cents, recurring_monthly_cents, recurring_deposits]
+          properties:
+            planned_cents:
+              type: [integer, 'null']
+              format: int64
+              description: The income saved with the last plan.
+            last_month_cents: {type: integer, format: int64}
+            average_3_cents: {type: integer, format: int64}
+            average_6_cents: {type: integer, format: int64}
+            recurring_monthly_cents: {type: integer, format: int64, description: Sum of the recurring deposits' monthly amounts.}
+            recurring_deposits:
+              type: array
+              description: Largest monthly amount first.
+              items:
+                $ref: '#/components/schemas/RecurringDeposit'
+        categories:
+          type: array
+          description: Every expense category, by name.
+          items:
+            type: object
+            required: [category, current_budget_cents, last_month_cents, average_3_cents, average_6_cents, transaction_count, suggested_cents]
+            properties:
+              category:
+                $ref: '#/components/schemas/Category'
+              current_budget_cents:
+                type: [integer, 'null']
+                format: int64
+                description: The budget in effect this month (its override, else its recurring budget).
+              last_month_cents: {type: integer, format: int64, description: Net of refunds; may be negative.}
+              average_3_cents: {type: integer, format: int64}
+              average_6_cents: {type: integer, format: int64}
+              transaction_count:
+                type: integer
+                description: Transactions over the history months.
+              suggested_cents:
+                type: [integer, 'null']
+                format: int64
+                description: The template's amount; null when there is nothing to suggest.
+
+    BudgetBuilderSave:
+      type: object
+      additionalProperties: false
+      required: [budgets]
+      properties:
+        applies_from:
+          type: string
+          enum: [this_month, all_months]
+          default: this_month
+        template:
+          $ref: '#/components/schemas/BudgetTemplate'
+        planned_income_cents:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          maximum: 1000000000
+          description: Remembered for next time; null forgets it.
+        budgets:
+          type: array
+          description: Expense categories to set (amount) or clear (null), each at most once.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category_id, amount_cents]
+            properties:
+              category_id: {type: integer, format: int64}
+              amount_cents:
+                type: [integer, 'null']
+                format: int64
+                minimum: 0
+                maximum: 1000000000
+
+    BudgetBuilderSaved:
+      type: object
+      required: [budgeted_cents, groups, planned_income_cents, left_cents]
+      description: This month's budgets after the save, every category included.
+      properties:
+        budgeted_cents: {type: integer, format: int64}
+        groups:
+          $ref: '#/components/schemas/GroupAmounts'
+        planned_income_cents: {type: [integer, 'null'], format: int64}
+        left_cents:
+          type: integer
+          format: int64
+          description: >-
+            planned income - budgets: savings beyond the savings group, or, when negative,
+            how far budgets go over income. 0 without a planned income.
 
     Error:
       type: object

@@ -316,32 +316,38 @@ func (s *Service) SetDefault(ctx context.Context, categoryID, amountCents int64,
 	if err := s.checkBudgetable(ctx, categoryID, amountCents); err != nil {
 		return err
 	}
+	now := s.now()
 	return s.inTx(ctx, func(q *db.Queries) error {
-		from := s.now().Format("2006-01")
-		if appliesFrom == AppliesFromAllMonths {
-			if err := q.DeleteBudgetDefaultHistory(ctx, categoryID); err != nil {
-				return err
-			}
-			from = sinceTheBeginning
-		} else {
-			n, err := q.CountBudgetDefaultHistory(ctx, categoryID)
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				from = sinceTheBeginning
-			} else if err := q.DeleteBudgetDefaultsFrom(ctx, db.DeleteBudgetDefaultsFromParams{
-				CategoryID: categoryID, FromMonth: from,
-			}); err != nil {
-				return err
-			}
+		return setDefault(ctx, q, categoryID, amountCents, appliesFrom, now)
+	})
+}
+
+// setDefault is SetDefault's write, through q (which may be in a transaction).
+func setDefault(ctx context.Context, q *db.Queries, categoryID, amountCents int64, appliesFrom string, now time.Time) error {
+	from := now.Format("2006-01")
+	if appliesFrom == AppliesFromAllMonths {
+		if err := q.DeleteBudgetDefaultHistory(ctx, categoryID); err != nil {
+			return err
 		}
-		return q.UpsertBudgetDefaultFrom(ctx, db.UpsertBudgetDefaultFromParams{
-			CategoryID:  categoryID,
-			FromMonth:   from,
-			AmountCents: sql.NullInt64{Int64: amountCents, Valid: true},
-			Now:         database.FormatTimestamp(s.now()),
-		})
+		from = sinceTheBeginning
+	} else {
+		n, err := q.CountBudgetDefaultHistory(ctx, categoryID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			from = sinceTheBeginning
+		} else if err := q.DeleteBudgetDefaultsFrom(ctx, db.DeleteBudgetDefaultsFromParams{
+			CategoryID: categoryID, FromMonth: from,
+		}); err != nil {
+			return err
+		}
+	}
+	return q.UpsertBudgetDefaultFrom(ctx, db.UpsertBudgetDefaultFromParams{
+		CategoryID:  categoryID,
+		FromMonth:   from,
+		AmountCents: sql.NullInt64{Int64: amountCents, Valid: true},
+		Now:         database.FormatTimestamp(now),
 	})
 }
 
@@ -351,21 +357,31 @@ func (s *Service) ClearDefault(ctx context.Context, categoryID int64) error {
 	if _, err := s.category(ctx, categoryID); err != nil {
 		return err
 	}
-	from := s.now().Format("2006-01")
+	now := s.now()
 	return s.inTx(ctx, func(q *db.Queries) error {
-		if err := q.DeleteBudgetDefaultsFrom(ctx, db.DeleteBudgetDefaultsFromParams{
-			CategoryID: categoryID, FromMonth: from,
-		}); err != nil {
-			return err
-		}
-		// Nothing left before this month means there is nothing to end.
-		n, err := q.CountBudgetDefaultHistory(ctx, categoryID)
-		if err != nil || n == 0 {
-			return err
-		}
-		return q.UpsertBudgetDefaultFrom(ctx, db.UpsertBudgetDefaultFromParams{
-			CategoryID: categoryID, FromMonth: from, Now: database.FormatTimestamp(s.now()),
-		})
+		return clearDefault(ctx, q, categoryID, AppliesFromThisMonth, now)
+	})
+}
+
+// clearDefault removes a recurring budget from the current month on, or, with
+// AppliesFromAllMonths, from every month.
+func clearDefault(ctx context.Context, q *db.Queries, categoryID int64, appliesFrom string, now time.Time) error {
+	if appliesFrom == AppliesFromAllMonths {
+		return q.DeleteBudgetDefaultHistory(ctx, categoryID)
+	}
+	from := now.Format("2006-01")
+	if err := q.DeleteBudgetDefaultsFrom(ctx, db.DeleteBudgetDefaultsFromParams{
+		CategoryID: categoryID, FromMonth: from,
+	}); err != nil {
+		return err
+	}
+	// Nothing left before this month means there is nothing to end.
+	n, err := q.CountBudgetDefaultHistory(ctx, categoryID)
+	if err != nil || n == 0 {
+		return err
+	}
+	return q.UpsertBudgetDefaultFrom(ctx, db.UpsertBudgetDefaultFromParams{
+		CategoryID: categoryID, FromMonth: from, Now: database.FormatTimestamp(now),
 	})
 }
 

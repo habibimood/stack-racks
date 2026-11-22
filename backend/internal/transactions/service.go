@@ -48,6 +48,9 @@ type Category struct {
 	Custom bool
 	// Color is the chart color, lowercase #rrggbb.
 	Color string
+	// BudgetGroup is needs, wants, or savings (budget builder); only meaningful
+	// for expense categories.
+	BudgetGroup string
 }
 
 type Transaction struct {
