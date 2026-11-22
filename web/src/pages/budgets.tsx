@@ -1,4 +1,4 @@
-import { ChevronRight, PartyPopper, Pencil, PiggyBank, Plus, TrendingUp, TriangleAlert } from 'lucide-react'
+import { ChevronRight, PartyPopper, Pencil, PiggyBank, Plus, TrendingUp, TriangleAlert, WandSparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -184,7 +184,13 @@ function BudgetsCard({
           </Link>
           ).
         </CardDescription>
-        <CardAction>
+        <CardAction className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/budgets/builder">
+              <WandSparkles className="size-3.5" />
+              {budgeted.length > 0 ? 'Edit budgets' : 'Build budget'}
+            </Link>
+          </Button>
           <Button variant="outline" size="sm" onClick={onOther}>
             <Plus className="size-3.5" />
             Add budget

@@ -3,6 +3,7 @@ import { Navigate, type RouteObject } from 'react-router'
 import { RequireAuth } from '@/auth/require-auth'
 import { AppLayout, type RouteHandle } from '@/components/app-layout'
 import { AccountsPage } from '@/pages/accounts'
+import { BudgetBuilderPage } from '@/pages/budget-builder'
 import { CategoriesPage } from '@/pages/categories'
 import { LoginPage } from '@/pages/login'
 import { DashboardPage, NotFoundPage } from '@/pages/placeholders'
@@ -28,6 +29,7 @@ export const routes: RouteObject[] = [
         lazy: () => import('@/pages/budgets').then((m) => ({ Component: m.BudgetsPage })),
         ...page('Budgets'),
       },
+      { path: 'budgets/builder', element: <BudgetBuilderPage />, ...page('Budget builder') },
       {
         path: 'reports',
         lazy: () => import('@/pages/reports').then((m) => ({ Component: m.ReportsPage })),

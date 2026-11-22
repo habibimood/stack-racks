@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { monthRange } from '@/lib/month'
 
@@ -16,6 +16,8 @@ export const queryKeys = {
   budgets: ['budgets'] as const,
   monthBudget: (month: string) => ['budgets', month] as const,
   budgetHistory: (month: string, months: number) => ['budgets', 'history', month, months] as const,
+  budgetBuilder: (template: string | null, incomeCents: number | null) =>
+    ['budgets', 'builder', template ?? 'saved', incomeCents ?? 'default'] as const,
   settings: ['settings'] as const,
   plaidItems: ['plaid', 'items'] as const,
   linkSession: (id: number) => ['plaid', 'link', id] as const,
@@ -146,6 +148,38 @@ export function useSetBudgetOverride() {
         }),
       ),
     onSuccess: invalidate,
+  })
+}
+
+/**
+ * The budget builder: income options, template targets, and each expense
+ * category's history and suggestion. Null template/income = the saved plan
+ * (or the server's default). Keeps the previous answer while a new one loads.
+ */
+export function useBudgetBuilder(template: Schemas['BudgetTemplate'] | null, incomeCents: number | null) {
+  return useQuery({
+    queryKey: queryKeys.budgetBuilder(template, incomeCents),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/budgets/builder', {
+          params: { query: { template: template ?? undefined, income_cents: incomeCents ?? undefined } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Saves the whole plan: budgets, planned income, and template. */
+export function useSaveBudgetBuilder() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['BudgetBuilderSave']) => unwrap(api.PUT('/api/v1/budgets/builder', { body })),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.budgets }),
+        // Reports color categories by budget.
+        qc.invalidateQueries({ queryKey: queryKeys.reports }),
+      ]),
   })
 }
 
