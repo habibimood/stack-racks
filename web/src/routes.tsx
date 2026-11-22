@@ -31,10 +31,17 @@ export const routes: RouteObject[] = [
       },
       { path: 'budgets/builder', element: <BudgetBuilderPage />, ...page('Budget builder') },
       {
-        path: 'goals',
+        path: 'budgets/goals',
         lazy: () => import('@/pages/goals').then((m) => ({ Component: m.GoalsPage })),
         ...page('Goals'),
       },
+      {
+        path: 'budgets/recurring',
+        lazy: () => import('@/pages/recurring').then((m) => ({ Component: m.RecurringPage })),
+        ...page('Recurring'),
+      },
+      // Goals moved under Budgets.
+      { path: 'goals', element: <Navigate to="/budgets/goals" replace /> },
       {
         path: 'reports',
         lazy: () => import('@/pages/reports').then((m) => ({ Component: m.ReportsPage })),

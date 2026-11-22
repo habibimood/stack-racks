@@ -65,9 +65,11 @@ describe('goals page', () => {
 
   it('shows the balance, a withdrawal, and each goal with its pace', async () => {
     api()
-    renderAt('/goals')
+    // Old links to /goals land on the page under Budgets.
+    const router = renderAt('/goals')
 
     expect(await screen.findByText('$8,450.00')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/budgets/goals')
     expect(screen.getByRole('alert')).toHaveTextContent('You took $300.00 out of savings this month.')
     expect(screen.getByText('Put in this month').nextSibling).toHaveTextContent('$600.00')
     // $300 net in this month covers the $100 the goals need.
@@ -87,7 +89,7 @@ describe('goals page', () => {
 
   it('says when no savings account is linked', async () => {
     api([], summary({ accounts: [], balance_cents: 0, goals: [], completed: [] }))
-    renderAt('/goals')
+    renderAt('/budgets/goals')
     expect(await screen.findByText(/No savings account is linked/)).toBeInTheDocument()
     expect(screen.getByText('No open goals')).toBeInTheDocument()
   })
@@ -96,7 +98,7 @@ describe('goals page', () => {
     const user = userEvent.setup()
     const sent: Sent[] = []
     api(sent)
-    renderAt('/goals')
+    renderAt('/budgets/goals')
 
     await user.click(await screen.findByRole('button', { name: 'New goal' }))
     const dialog = screen.getByRole('dialog')
@@ -118,7 +120,7 @@ describe('goals page', () => {
     const user = userEvent.setup()
     const sent: Sent[] = []
     api(sent)
-    renderAt('/goals')
+    renderAt('/budgets/goals')
 
     await user.click(await screen.findByRole('button', { name: 'Move New car up' }))
     await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', path: '/api/v1/goals/order', body: { goal_ids: [3, 2] } }))
