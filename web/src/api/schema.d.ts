@@ -898,12 +898,18 @@ export interface components {
             kind: components["schemas"]["CategoryKind"];
             /** @description Plaid PFC v2 primary, e.g. FOOD_AND_DRINK. Null for Credit Card Payment and custom categories. */
             plaid_primary: string | null;
-            /** @description Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment) cannot be renamed, deleted, or change kind; their color can change. */
+            /** @description Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment) cannot be renamed, deleted, or change kind; their color, budget group and icon can change. */
             custom: boolean;
             /** @description Chart color, lowercase */
             color: components["schemas"]["CategoryColor"];
             budget_group: components["schemas"]["BudgetGroup"];
+            icon: components["schemas"]["CategoryIcon"];
         };
+        /**
+         * @description A Google Material Symbols name. Built-in categories have defaults; new custom ones get `category`. The server checks only the shape; a client without that icon shows a generic one.
+         * @example restaurant
+         */
+        CategoryIcon: string;
         /**
          * @description The budget builder's group for an expense category; templates such as 50/30/20 set a target per group. Any category, built-in included, can move between groups. Ignored for income and transfer categories.
          * @enum {string}
@@ -923,13 +929,16 @@ export interface components {
             color?: components["schemas"]["CategoryColor"];
             /** @description Defaults to wants. */
             budget_group?: components["schemas"]["BudgetGroup"];
+            /** @description Defaults to `category`. */
+            icon?: components["schemas"]["CategoryIcon"];
         };
-        /** @description Built-in categories accept only `color` and `budget_group`. */
+        /** @description Built-in categories accept only `color`, `budget_group` and `icon`. */
         CategoryUpdate: {
             name?: string;
             kind?: components["schemas"]["CategoryKind"];
             color?: components["schemas"]["CategoryColor"];
             budget_group?: components["schemas"]["BudgetGroup"];
+            icon?: components["schemas"]["CategoryIcon"];
         };
         /** @description A merchant rule: every transaction from this merchant, past and future, gets the rule's category unless it has a manual category. Created from a transaction with `create_rule`. */
         Rule: {

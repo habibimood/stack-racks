@@ -5,6 +5,7 @@ import { TransactionEditForm } from '@/components/transaction-edit-form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { CategoryIcon } from '@/components/category-icon'
 import { formatCents } from '@/lib/money'
 import { formatDay } from '@/lib/month'
 import { UNCATEGORIZED_COLOR } from '@/lib/report-chart'
@@ -77,7 +78,7 @@ export function TransactionRow({
             <>
               <span aria-hidden>·</span>
               <span className="text-foreground/80 flex items-center gap-1">
-                <span className="size-2 rounded-full" style={{ background: color }} aria-hidden />
+                <CategoryIcon icon={t.category?.icon} color={color} className="text-sm" />
                 <span>{t.category?.name ?? 'Uncategorized'}</span>
               </span>
             </>

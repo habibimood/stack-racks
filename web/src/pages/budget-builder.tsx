@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { CategoryIcon } from '@/components/category-icon'
 import {
   amountCents,
   budgetsToSave,
@@ -506,7 +507,7 @@ function CategoryRow({
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center" aria-label={name}>
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.category.color }} aria-hidden />
+          <CategoryIcon icon={c.category.icon} color={c.category.color} className="text-base" />
           <span className="text-sm font-medium [overflow-wrap:anywhere]">{name}</span>
           {changed && (
             <Badge variant="outline" className="px-1.5 py-0 text-[10px]">

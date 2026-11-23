@@ -16,10 +16,11 @@ type categoryInputJSON struct {
 	Kind        *string `json:"kind"`
 	Color       *string `json:"color"`
 	BudgetGroup *string `json:"budget_group"`
+	Icon        *string `json:"icon"`
 }
 
 func (in categoryInputJSON) input() transactions.CategoryInput {
-	return transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color, BudgetGroup: in.BudgetGroup}
+	return transactions.CategoryInput{Name: in.Name, Kind: in.Kind, Color: in.Color, BudgetGroup: in.BudgetGroup, Icon: in.Icon}
 }
 
 func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {
@@ -46,8 +47,8 @@ func (s *server) updateCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
 	}
-	if in.Name == nil && in.Kind == nil && in.Color == nil && in.BudgetGroup == nil {
-		writeError(w, http.StatusBadRequest, codeInvalidRequest, "request body must contain at least one of name, kind, color, budget_group")
+	if in.Name == nil && in.Kind == nil && in.Color == nil && in.BudgetGroup == nil && in.Icon == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, "request body must contain at least one of name, kind, color, budget_group, icon")
 		return
 	}
 	c, err := s.Transactions.UpdateCategory(r.Context(), id, in.input())

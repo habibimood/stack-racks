@@ -1583,7 +1583,7 @@ components:
 
     Category:
       type: object
-      required: [id, name, kind, plaid_primary, custom, color, budget_group]
+      required: [id, name, kind, plaid_primary, custom, color, budget_group, icon]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
@@ -1596,12 +1596,25 @@ components:
           type: boolean
           description: >-
             Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment)
-            cannot be renamed, deleted, or change kind; their color can change.
+            cannot be renamed, deleted, or change kind; their color, budget group and icon can change.
         color:
           $ref: '#/components/schemas/CategoryColor'
           description: Chart color, lowercase #rrggbb.
         budget_group:
           $ref: '#/components/schemas/BudgetGroup'
+        icon:
+          $ref: '#/components/schemas/CategoryIcon'
+
+    CategoryIcon:
+      type: string
+      minLength: 1
+      maxLength: 50
+      pattern: '^[a-z0-9_]+$'
+      examples: [restaurant]
+      description: >-
+        A Google Material Symbols name. Built-in categories have defaults; new custom ones get
+        `category`. The server checks only the shape; a client without that icon shows a
+        generic one.
 
     BudgetGroup:
       type: string
@@ -1638,12 +1651,15 @@ components:
         budget_group:
           $ref: '#/components/schemas/BudgetGroup'
           description: Defaults to wants.
+        icon:
+          $ref: '#/components/schemas/CategoryIcon'
+          description: Defaults to `category`.
 
     CategoryUpdate:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Built-in categories accept only `color` and `budget_group`.
+      description: Built-in categories accept only `color`, `budget_group` and `icon`.
       properties:
         name: {type: string, minLength: 1, maxLength: 50}
         kind:
@@ -1652,6 +1668,8 @@ components:
           $ref: '#/components/schemas/CategoryColor'
         budget_group:
           $ref: '#/components/schemas/BudgetGroup'
+        icon:
+          $ref: '#/components/schemas/CategoryIcon'
 
     Rule:
       type: object

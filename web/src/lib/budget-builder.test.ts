@@ -13,7 +13,7 @@ import {
 } from './budget-builder'
 
 const cat = (id: number, group: 'needs' | 'wants' | 'savings') => ({
-  id, name: `C${id}`, color: '#000000', kind: 'expense' as const, plaid_primary: null, custom: false, budget_group: group,
+  id, name: `C${id}`, color: '#000000', kind: 'expense' as const, plaid_primary: null, custom: false, budget_group: group, icon: 'category',
 })
 function row(id: number, group: 'needs' | 'wants' | 'savings', o: Partial<BuilderCategory> = {}): BuilderCategory {
   return {

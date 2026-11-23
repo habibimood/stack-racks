@@ -7,6 +7,7 @@ import { useAccounts, useGoals, useMonthBudget, useMonthlyReport, useRecurring, 
 import { CategoryPie } from '@/components/reports/category-pie'
 import { ErrorState, LoadingState } from '@/components/states'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { CategoryIcon } from '@/components/category-icon'
 import { barPercent } from '@/lib/budgets'
 import { greeting, stripAccounts, topSpends, upcomingBills } from '@/lib/dashboard'
 import { goalPercent } from '@/lib/goals'
@@ -195,11 +196,7 @@ function BudgetCell({ month }: { month: string }) {
                       <li key={c.category.id} aria-label={c.category.name} className="space-y-1.5">
                         <div className="flex items-center justify-between gap-3 text-sm">
                           <span className="flex min-w-0 items-center gap-2">
-                            <span
-                              className="size-2.5 shrink-0 rounded-full"
-                              style={{ background: c.category.color }}
-                              aria-hidden
-                            />
+                            <CategoryIcon icon={c.category.icon} color={c.category.color} className="text-base" />
                             <span className="truncate">{c.category.name}</span>
                           </span>
                           <span className="shrink-0 tabular-nums">
@@ -314,7 +311,7 @@ function SpendingCell({ month }: { month: string }) {
                 {drawn.slice(0, 5).map((s) => (
                   <li key={s.key} className="flex items-center justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="size-2.5 shrink-0 rounded-full" style={{ background: s.color }} aria-hidden />
+                      <CategoryIcon icon={s.icon} color={s.color} className="text-base" />
                       <span className="truncate">{s.name}</span>
                     </span>
                     <span className="text-muted-foreground shrink-0 tabular-nums">{formatShare(s.share)}</span>
@@ -345,10 +342,10 @@ function BillsCell({ month }: { month: string }) {
               <ul aria-label="Upcoming bills" className="divide-y">
                 {bills.map((b) => (
                   <li key={b.id} aria-label={b.name} className="flex items-center gap-3 py-2.5">
-                    <span
-                      className="size-2.5 shrink-0 rounded-full"
-                      style={{ background: b.category?.color ?? 'var(--muted-foreground)' }}
-                      aria-hidden
+                    <CategoryIcon
+                      icon={b.category?.icon}
+                      color={b.category?.color ?? 'var(--muted-foreground)'}
+                      className="text-lg"
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{b.name}</span>

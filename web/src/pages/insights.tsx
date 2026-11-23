@@ -9,6 +9,7 @@ import { MonthPicker } from '@/components/reports/month-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { CategoryIcon } from '@/components/category-icon'
 import {
   formatChange,
   formatRate,
@@ -112,6 +113,7 @@ function TopCategoryRow({ rank, change: c, onShow }: { rank: number; change: Cat
             categoryId: c.category?.id ?? null,
             name,
             color,
+            icon: c.category?.icon,
             amountCents: c.amount_cents,
             transactionCount: 0,
             share: 0,
@@ -119,7 +121,7 @@ function TopCategoryRow({ rank, change: c, onShow }: { rank: number; change: Cat
         }
       >
         <span className="text-muted-foreground w-4 text-sm tabular-nums">{rank}</span>
-        <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+        <CategoryIcon icon={c.category?.icon} color={color} className="text-lg" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{name}</span>
           <span className="text-muted-foreground block text-xs tabular-nums">
@@ -171,11 +173,7 @@ function OverspendingCard({ data }: { data: Insights }) {
           <ul className="divide-y" aria-label="Over budget month after month">
             {data.overspending.map((o) => (
               <li key={o.category.id} aria-label={o.category.name} className="flex items-start gap-3 py-3">
-                <span
-                  className="mt-1.5 size-3 shrink-0 rounded-full"
-                  style={{ backgroundColor: o.category.color }}
-                  aria-hidden
-                />
+                <CategoryIcon icon={o.category.icon} color={o.category.color} className="mt-0.5 text-lg" />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{o.category.name}</div>
                   <div className="text-muted-foreground text-xs">

@@ -43,7 +43,25 @@ func categoryFromRow(r db.Category) Category {
 		Custom:        r.Custom == 1,
 		Color:         r.Color,
 		BudgetGroup:   r.BudgetGroup,
+		Icon:          r.Icon,
 	}
+}
+
+const maxIconLen = 50
+
+// validIcon checks the shape of a Material Symbols name (lowercase letters,
+// digits, underscores). Which names exist is the client's concern: it falls
+// back to a generic icon for one it doesn't have.
+func validIcon(icon string) error {
+	ok := len(icon) >= 1 && len(icon) <= maxIconLen
+	for i := 0; ok && i < len(icon); i++ {
+		c := icon[i]
+		ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+	}
+	if !ok {
+		return &ValidationError{"icon", "must be a Material Symbols name like restaurant"}
+	}
+	return nil
 }
 
 // customPalette colors new custom categories, first unused color first. The
@@ -106,6 +124,7 @@ type CategoryInput struct {
 	Kind        *string
 	Color       *string
 	BudgetGroup *string
+	Icon        *string
 }
 
 // Budget groups of expense categories (budget builder).
@@ -177,11 +196,21 @@ func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Categor
 			return Category{}, err
 		}
 	}
+	if in.Icon != nil {
+		if err := validIcon(*in.Icon); err != nil {
+			return Category{}, err
+		}
+	}
 	id, err := s.q.InsertCustomCategory(ctx, db.InsertCustomCategoryParams{
 		Name: name, Kind: kind, Color: color, Now: database.FormatTimestamp(s.now()),
 	})
 	if err != nil {
 		return Category{}, fmt.Errorf("insert category: %w", err)
+	}
+	if in.Icon != nil {
+		if err := s.q.SetCategoryIcon(ctx, db.SetCategoryIconParams{Icon: *in.Icon, ID: id}); err != nil {
+			return Category{}, fmt.Errorf("set category icon: %w", err)
+		}
 	}
 	if in.BudgetGroup != nil {
 		if err := s.q.SetCategoryBudgetGroup(ctx, db.SetCategoryBudgetGroupParams{BudgetGroup: *in.BudgetGroup, ID: id}); err != nil {
@@ -191,9 +220,9 @@ func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Categor
 	return s.category(ctx, s.q, id)
 }
 
-// UpdateCategory changes a category's color or budget group, or renames a
+// UpdateCategory changes a category's color, budget group or icon, or renames a
 // custom category or changes its kind. Built-in categories can only change
-// color and budget group. Changing the
+// color, budget group and icon. Changing the
 // kind changes how its transactions count in reports, so transfer pairs are
 // re-checked.
 func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput) (Category, error) {
@@ -228,6 +257,14 @@ func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput
 		}
 		if err := q.SetCategoryBudgetGroup(ctx, db.SetCategoryBudgetGroupParams{BudgetGroup: *in.BudgetGroup, ID: id}); err != nil {
 			return Category{}, fmt.Errorf("set budget group: %w", err)
+		}
+	}
+	if in.Icon != nil {
+		if err := validIcon(*in.Icon); err != nil {
+			return Category{}, err
+		}
+		if err := q.SetCategoryIcon(ctx, db.SetCategoryIconParams{Icon: *in.Icon, ID: id}); err != nil {
+			return Category{}, fmt.Errorf("set category icon: %w", err)
 		}
 	}
 	if in.Name != nil || in.Kind != nil {

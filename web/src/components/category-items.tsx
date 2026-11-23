@@ -2,6 +2,7 @@ import { Fragment } from 'react'
 
 import type { Schemas } from '@/api/client'
 import { SelectGroup, SelectItem, SelectLabel, SelectSeparator } from '@/components/ui/select'
+import { CategoryIcon } from '@/components/category-icon'
 import { groupByKind, KIND_LABELS } from '@/lib/categories'
 
 /**
@@ -16,7 +17,7 @@ export function CategoryItems({ categories }: { categories: Schemas['Category'][
         <SelectLabel>{KIND_LABELS[kind]}</SelectLabel>
         {list.map((c) => (
           <SelectItem key={c.id} value={String(c.id)}>
-            <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.color }} aria-hidden />
+            <CategoryIcon icon={c.icon} color={c.color} className="text-base" />
             {c.name}
           </SelectItem>
         ))}

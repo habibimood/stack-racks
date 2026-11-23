@@ -7,10 +7,10 @@ import { renderAt } from '@/test/render'
 import { pickOption } from '@/test/select'
 
 const future = new Date(Date.now() + 3600_000).toISOString()
-const cat = (id: number, name: string, color: string, kind = 'expense', custom = false) => ({
-  id, name, color, kind, plaid_primary: null, custom,
+const cat = (id: number, name: string, color: string, kind = 'expense', custom = false, icon = 'category') => ({
+  id, name, color, kind, plaid_primary: null, custom, icon,
 })
-const food = cat(8, 'Food & Drink', '#f59e0b')
+const food = cat(8, 'Food & Drink', '#f59e0b', 'expense', false, 'restaurant')
 const income = cat(1, 'Income', '#22c55e', 'income')
 const coffee = cat(30, 'Coffee', '#f43f5e', 'expense', true)
 
@@ -38,6 +38,11 @@ function api(calls: Call[], opts: { deleteCategory?: 'ok' | 'in-use'; rules?: un
       void record(req)
       categories = categories.map((c) => (c.id === 30 ? { ...c, name: 'Cafés' } : c))
       return json(200, { ...coffee, name: 'Cafés' })
+    },
+    'PATCH /api/v1/categories/8': (req) => {
+      void record(req)
+      categories = categories.map((c) => (c.id === 8 ? { ...c, icon: 'local_pizza' } : c))
+      return json(200, { ...food, icon: 'local_pizza' })
     },
     'DELETE /api/v1/categories/30': (req) => {
       void record(req)
@@ -158,5 +163,42 @@ describe('categories page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete rule' }))
     await waitFor(() => expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/api/v1/rules/5' }))
     expect(await screen.findByText('No rules yet')).toBeInTheDocument()
+  })
+})
+
+describe('category icons', () => {
+  beforeEach(() => setSession({ token: 'tok', expiresAt: future }))
+  afterEach(() => clearSession())
+
+  it('picks an icon for a built-in category from a searchable grid', async () => {
+    const user = userEvent.setup()
+    const calls: Call[] = []
+    api(calls)
+    renderAt('/categories')
+
+    const trigger = await screen.findByRole('button', { name: 'Icon for Food & Drink' })
+    expect(trigger).toHaveTextContent('restaurant')
+    await user.click(trigger)
+    expect(screen.getByRole('option', { name: 'Restaurant' })).toHaveAttribute('aria-selected', 'true')
+
+    await user.type(screen.getByLabelText('Search icons'), 'pizza')
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))).toEqual(['Local pizza'])
+    await user.click(screen.getByRole('option', { name: 'Local pizza' }))
+
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/categories/8', body: { icon: 'local_pizza' } }]),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Icon for Food & Drink' })).toHaveTextContent('local_pizza'),
+    )
+  })
+
+  it('says when no icon matches the search', async () => {
+    const user = userEvent.setup()
+    api([])
+    renderAt('/categories')
+    await user.click(await screen.findByRole('button', { name: 'Icon for Coffee' }))
+    await user.type(screen.getByLabelText('Search icons'), 'zzz')
+    expect(screen.getByText('No icons match.')).toBeInTheDocument()
   })
 })

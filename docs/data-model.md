@@ -390,6 +390,18 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
 | --- | --- | --- | --- |
 | `settings` | `display_name` | TEXT | At most 40 characters, default `''`. The owner's name for the dashboard greeting; empty = not set. Trimmed on save; set on the Profile page |
 
+## Category icons (migration 17)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `categories` | `icon` | TEXT | A Google Material Symbols name (1-50 of `a-z`, `0-9`, `_`), default `category`. Editable for every category, built-in included |
+
+- The migration gives every built-in a default (Food & Drink `restaurant`, Groceries
+  `shopping_cart`, Rent & Utilities `home`, Travel `flight`, Credit Card Payment `credit_card`, ...).
+- The server checks only the name's shape. The web app self-hosts a subset of the Material
+  Symbols Rounded font with the icons its picker offers, and shows `category` for any name it
+  doesn't have. Android has Material Symbols natively.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then
