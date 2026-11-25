@@ -1,0 +1,129 @@
+package com.stackracks.app
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import com.stackracks.api.models.AccountType
+import com.stackracks.api.models.CategoryTotal
+import com.stackracks.api.models.Goal
+import com.stackracks.api.models.Goals
+import com.stackracks.api.models.MonthBudget
+import com.stackracks.api.models.MonthBudgetPeriod
+import com.stackracks.api.models.MonthBudgetTotals
+import com.stackracks.api.models.MonthlyReport
+import com.stackracks.api.models.Recurring
+import com.stackracks.api.models.ReportTotals
+import com.stackracks.api.models.SavingsFlow
+import com.stackracks.api.models.TagRef
+import com.stackracks.app.ui.Load
+import com.stackracks.app.ui.dashboard.DashboardScreen
+import com.stackracks.app.ui.dashboard.DashboardUiState
+import com.stackracks.app.ui.theme.StackRacksTheme
+import com.stackracks.app.ui.transactions.TransactionsScreen
+import com.stackracks.app.ui.transactions.TransactionsUiState
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders screens with made-up data to PNG files in app/build/previews, to look at the layout
+ * without a phone. Not a pass/fail check beyond "it draws".
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w400dp-h1600dp-xxhdpi")
+class ScreenPreviewTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun save(name: String) {
+        val dir = File("build/previews").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    /** The app's Scaffold paints the background; previews need the same. */
+    @Composable
+    private fun Themed(dark: Boolean, content: @Composable () -> Unit) = StackRacksTheme(dark = dark) {
+        Surface(color = MaterialTheme.colorScheme.background, content = content)
+    }
+
+    private val food = category(1, "Food & Drink").copy(color = "#f59e0b", icon = "restaurant")
+    private val rent = category(2, "Rent").copy(color = "#6366f1", icon = "home")
+    private val gas = category(3, "Gas").copy(color = "#ef4444", icon = "local_gas_station")
+
+    private fun dashboard() = DashboardUiState(
+        month = "2026-11",
+        settings = Load.Ready(settings("Sam")),
+        accounts = Load.Ready(listOf(account(1, "Checking", AccountType.checking, 523_410), account(2, "Card", AccountType.credit_card, -84_217))),
+        budget = Load.Ready(
+            MonthBudget(
+                month = "2026-11", alertPercent = 80, period = MonthBudgetPeriod(MonthBudgetPeriod.Status.current, 30, 25), topOver = emptyList(),
+                categories = listOf(budgetLine(rent, 150_000, 150_000), budgetLine(food, 48_000, 40_000), budgetLine(gas, 9_000, null)),
+                totals = MonthBudgetTotals(budgetedCents = 190_000, spentCents = 207_000, spentInBudgetedCents = 198_000, remainingCents = -8_000, unbudgetedSpendingCents = 9_000, projectedInBudgetedCents = 0),
+            ),
+        ),
+        goals = Load.Ready(
+            Goals(
+                month = "2026-11", balanceCents = 640_000, accounts = emptyList(),
+                goals = listOf(Goal(1, "Emergency fund", 1_000_000, "2027-06", 1, null, 640_000, 360_000, 50_000, null, true)),
+                completed = emptyList(), thisMonth = SavingsFlow("2026-11", 0, 0, 0, 0), history = emptyList(), averageContributionCents = 0, neededThisMonthCents = 0,
+            ),
+        ),
+        report = Load.Ready(
+            MonthlyReport(
+                month = "2026-11", accountId = null, totals = ReportTotals(500_000, 207_000, 293_000, 0, 0, 293_000),
+                spendingByCategory = listOf(CategoryTotal(rent, 150_000, 1), CategoryTotal(food, 48_000, 12), CategoryTotal(gas, 9_000, 3)),
+                incomeByCategory = emptyList(), accounts = emptyList(), topMerchants = emptyList(), trend = emptyList(),
+            ),
+        ),
+        recurring = Load.Ready(
+            Recurring(
+                month = "2026-11", today = "2026-11-25", bills = listOf(bill("a", "2026-11-20", "Phone"), bill("b", "2026-12-01", "Streaming")),
+                calendar = emptyList(), dismissed = emptyList(), monthlyCents = 3_000, yearlyCents = 36_000, paidCents = 0, dueCents = 3_000,
+            ),
+        ),
+    )
+
+    @Test fun dashboardLight() {
+        compose.setContent { Themed(false) { DashboardScreen(dashboard(), PaddingValues(), onRefresh = {}) } }
+        save("dashboard-light")
+    }
+
+    @Test fun dashboardDark() {
+        compose.setContent { Themed(true) { DashboardScreen(dashboard(), PaddingValues(), onRefresh = {}) } }
+        save("dashboard-dark")
+    }
+
+    @Test fun transactions() {
+        val state = TransactionsUiState(
+            month = "2026-11",
+            transactions = Load.Ready(
+                listOf(
+                    txn(1, -1_250, "2026-11-24", merchantName = "Corner Cafe", category = food, notes = "Coffee with Sam"),
+                    txn(2, 250_000, "2026-11-15", name = "PAYROLL DEPOSIT", category = category(4, "Income", com.stackracks.api.models.CategoryKind.income).copy(icon = "payments")).copy(flow = com.stackracks.api.models.Transaction.Flow.income),
+                    txn(3, -4_210, "2026-11-12", merchantName = "Gas Station", category = gas, tag = TagRef(1, "Road Trip")),
+                    txn(4, 1_999, "2026-11-10", merchantName = "Shoe Store", category = food),
+                ),
+            ),
+            categories = listOf(food, rent, gas),
+            accountNames = mapOf(1L to "Checking ••0000"),
+        )
+        compose.setContent {
+            Themed(false) {
+                TransactionsScreen(state, PaddingValues(), {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+        save("transactions-light")
+    }
+}
