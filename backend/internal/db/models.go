@@ -64,6 +64,7 @@ type Category struct {
 	Color         string
 	BudgetGroup   string
 	Icon          string
+	DefaultName   sql.NullString
 }
 
 type CategoryRule struct {

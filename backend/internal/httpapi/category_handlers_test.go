@@ -175,11 +175,8 @@ func TestCustomCategories(t *testing.T) {
 		t.Fatalf("empty update: %d", r.status)
 	}
 
-	// Built-in categories are fixed.
+	// Built-in categories can't be deleted (renaming them: category_rename_test.go).
 	food := "/api/v1/categories/" + itoa(e.categoryID("Food & Drink"))
-	if r := api.do("PATCH", food, tok, `{"name":"Eating"}`); r.status != http.StatusConflict {
-		t.Fatalf("rename built-in: %d %s", r.status, r.body)
-	}
 	if r := api.do("DELETE", food, tok, ""); r.status != http.StatusConflict {
 		t.Fatalf("delete built-in: %d %s", r.status, r.body)
 	}

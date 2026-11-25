@@ -7,7 +7,7 @@ import {
   type Transaction,
 } from './transactions'
 
-const food = { id: 8, name: 'Food & Drink', kind: 'expense', plaid_primary: 'FOOD_AND_DRINK', custom: false, color: '#f59e0b', budget_group: 'wants', icon: 'restaurant' } as const
+const food = { id: 8, name: 'Food & Drink', kind: 'expense', plaid_primary: 'FOOD_AND_DRINK', custom: false, default_name: 'Food & Drink', color: '#f59e0b', budget_group: 'wants', icon: 'restaurant' } as const
 
 function txn(id: number, date: string, amount: number, over: Partial<Transaction> = {}): Transaction {
   return {

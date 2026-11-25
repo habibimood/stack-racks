@@ -41,6 +41,7 @@ func categoryFromRow(r db.Category) Category {
 		PlaidPrimary:  strPtr(r.PlaidPrimary),
 		PlaidDetailed: strPtr(r.PlaidDetailed),
 		Custom:        r.Custom == 1,
+		DefaultName:   strPtr(r.DefaultName),
 		Color:         r.Color,
 		BudgetGroup:   r.BudgetGroup,
 		Icon:          r.Icon,
@@ -220,11 +221,10 @@ func (s *Service) CreateCategory(ctx context.Context, in CategoryInput) (Categor
 	return s.category(ctx, s.q, id)
 }
 
-// UpdateCategory changes a category's color, budget group or icon, or renames a
-// custom category or changes its kind. Built-in categories can only change
-// color, budget group and icon. Changing the
-// kind changes how its transactions count in reports, so transfer pairs are
-// re-checked.
+// UpdateCategory changes a category's name, color, budget group or icon, or a
+// custom category's kind. Built-in categories keep their kind (it follows the
+// bank's category). Changing the kind changes how its transactions count in
+// reports, so transfer pairs are re-checked.
 func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput) (Category, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -234,7 +234,7 @@ func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput
 	q := s.q.WithTx(tx)
 
 	var cur Category
-	if in.Name != nil || in.Kind != nil {
+	if in.Kind != nil {
 		cur, err = s.customCategory(ctx, q, id)
 	} else {
 		cur, err = s.category(ctx, q, id)
@@ -278,7 +278,12 @@ func (s *Service) UpdateCategory(ctx context.Context, id int64, in CategoryInput
 		if name, err = validateCategory(ctx, q, name, kind, id); err != nil {
 			return Category{}, err
 		}
-		if err := q.UpdateCustomCategory(ctx, db.UpdateCustomCategoryParams{Name: name, Kind: kind, ID: id}); err != nil {
+		if cur.Custom {
+			err = q.UpdateCustomCategory(ctx, db.UpdateCustomCategoryParams{Name: name, Kind: kind, ID: id})
+		} else {
+			err = q.RenameCategory(ctx, db.RenameCategoryParams{Name: name, ID: id})
+		}
+		if err != nil {
 			return Category{}, fmt.Errorf("update category: %w", err)
 		}
 		if kind != cur.Kind {
@@ -371,7 +376,7 @@ func (s *Service) customCategory(ctx context.Context, q *db.Queries, id int64) (
 		return Category{}, err
 	}
 	if !c.Custom {
-		return Category{}, &ConflictError{"Built-in categories can't be renamed, deleted, or change kind. You can change their color."}
+		return Category{}, &ConflictError{"Built-in categories can't be deleted or change type. You can rename them and change their color and icon."}
 	}
 	return c, nil
 }

@@ -44,8 +44,12 @@ type Category struct {
 	PlaidPrimary  *string
 	PlaidDetailed *string
 	// Custom categories are created by the owner; built-in ones (Plaid
-	// primaries, Credit Card Payment) cannot be renamed or deleted.
+	// primaries, Credit Card Payment) can be renamed but not deleted, and
+	// keep their kind.
 	Custom bool
+	// DefaultName is a built-in category's original name (to reset a rename);
+	// nil for custom categories.
+	DefaultName *string
 	// Color is the chart color, lowercase #rrggbb.
 	Color string
 	// BudgetGroup is needs, wants, or savings (budget builder); only meaningful

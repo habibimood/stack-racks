@@ -66,7 +66,7 @@ describe('incomeSplit', () => {
 
 const row = (o: Partial<CategoryBudget>) =>
   ({
-    category: { id: 1, name: 'X', color: '#000000', kind: 'expense', plaid_primary: null, custom: false, budget_group: 'wants', icon: 'category' },
+    category: { id: 1, name: 'X', color: '#000000', kind: 'expense', plaid_primary: null, custom: false, default_name: null, budget_group: 'wants', icon: 'category' },
     default_cents: null,
     override_cents: null,
     budgeted_cents: null,
@@ -80,7 +80,7 @@ const row = (o: Partial<CategoryBudget>) =>
 
 describe('otherSpending', () => {
   const cat = (id: number, name: string, kind: 'expense' | 'transfer' = 'expense') => ({
-    id, name, color: '#000000', kind, plaid_primary: null, custom: false, budget_group: 'wants' as const, icon: 'category',
+    id, name, color: '#000000', kind, plaid_primary: null, custom: false, default_name: null, budget_group: 'wants' as const, icon: 'category',
   })
   const dining = cat(8, 'Food & Drink')
   const travel = cat(16, 'Travel')

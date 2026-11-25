@@ -66,12 +66,12 @@ func TestCategoryColors(t *testing.T) {
 		}
 	}
 
-	// Built-in categories can change color only.
+	// Built-in categories can't change kind (renaming: category_rename_test.go).
 	foodPath := "/api/v1/categories/" + itoa(food.ID)
 	if r := api.do("PATCH", foodPath, tok, `{"color":"#22C55E"}`); r.status != 200 || !strings.Contains(string(r.body), `"color":"#22c55e"`) {
 		t.Fatalf("recolor built-in: %d %s", r.status, r.body)
 	}
-	for _, body := range []string{`{"name":"Food"}`, `{"kind":"income"}`, `{"name":"Food","color":"#000000"}`} {
+	for _, body := range []string{`{"kind":"income"}`, `{"kind":"income","color":"#000000"}`, `{"name":"Food","kind":"income"}`} {
 		if r := api.do("PATCH", foodPath, tok, body); r.status != http.StatusConflict {
 			t.Errorf("built-in %s: %d %s", body, r.status, r.body)
 		}

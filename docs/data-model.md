@@ -402,6 +402,17 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
   Symbols Rounded font with the icons its picker offers, and shows `category` for any name it
   doesn't have. Android has Material Symbols natively.
 
+## Renaming built-in categories (migration 19)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `categories` | `default_name` | TEXT NULL | A built-in category's original name; NULL for custom categories |
+
+- Built-in categories can be renamed like custom ones (unique names, ignoring case). They still
+  can't be deleted or change kind. Sending `default_name` as the name resets a rename.
+- Bank transactions map to built-ins by `plaid_primary` / `plaid_detailed`, so a rename never
+  changes where they land.
+
 ## Tags and cash entries (migration 18)
 
 | Table | Column | Type | Notes |
