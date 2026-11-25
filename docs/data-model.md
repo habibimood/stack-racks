@@ -402,6 +402,35 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
   Symbols Rounded font with the icons its picker offers, and shows `category` for any name it
   doesn't have. Android has Material Symbols natively.
 
+## Tags and cash entries (migration 18)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `tags` | `id` | INTEGER | Primary key |
+| | `name` | TEXT | 1-50 characters, spaces collapsed; unique ignoring case |
+| `transactions` | `tag_id` | INTEGER NULL | User-editable, like `category_id`. At most one tag per transaction |
+| `cash_entries` | `id` | INTEGER | Primary key |
+| | `tag_id` | INTEGER | The tag it belongs to; deleted with the tag |
+| | `date` | TEXT | YYYY-MM-DD |
+| | `amount_cents` | INTEGER | The amount spent, always positive |
+| | `description` | TEXT | 1-100 characters |
+| | `notes` | TEXT NULL | |
+
+- A tag is created by name when the owner tags a transaction with a name no tag has, or
+  directly (`POST /tags`). Renaming keeps its transactions; deleting untags them and deletes
+  its cash entries.
+- A posted transaction inherits the tag of the pending one it replaces, like other edits.
+  Bank re-syncs never change `tag_id`.
+- **Cash entries live only in their tag's report.** Budgets, monthly reports, insights, recurring
+  and the dashboard never read `cash_entries`, so cash can't be counted twice. They are fully
+  editable and deletable.
+- **Tag report** (`GET /reports/tags/{id}`): all dates; the tag's transactions in the chosen
+  accounts (hidden and removed left out). Spending counts like the monthly report (only
+  `flow = spending`, refunds subtract); income and internal transfers are listed but not counted.
+  Cash is added to the total when included, and is its own share next to the accounts.
+- **Bulk edit** (`POST /transactions/bulk`): one category, tag, or hidden change for up to 500
+  transactions, all or nothing. It never creates merchant rules.
+
 ## Plaid sync
 
 - `/transactions/sync` with the cursor stored on `plaid_items`. All pages are fetched first, then

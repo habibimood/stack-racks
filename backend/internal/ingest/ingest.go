@@ -96,6 +96,7 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 					params.DisplayName = prev.DisplayName
 					params.Notes = prev.Notes
 					params.Hidden = prev.Hidden
+					params.TagID = prev.TagID
 				case !errors.Is(err, sql.ErrNoRows):
 					return res, fmt.Errorf("ingest: load pending transaction: %w", err)
 				}

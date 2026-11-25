@@ -9,17 +9,17 @@ INSERT INTO transactions (
     account_id, source, external_id, date, authorized_date, amount_cents, description,
     merchant_name, merchant_logo_url, pending, pending_external_id,
     plaid_category_primary, plaid_category_detailed, bank_category_id,
-    category_id, display_name, notes, hidden, match_key, created_at, updated_at
+    category_id, display_name, notes, hidden, tag_id, match_key, created_at, updated_at
 ) VALUES (
     sqlc.arg(account_id), sqlc.arg(source), sqlc.arg(external_id), sqlc.arg(date), sqlc.narg(authorized_date),
     sqlc.arg(amount_cents), sqlc.arg(description), sqlc.narg(merchant_name), sqlc.narg(merchant_logo_url),
     sqlc.arg(pending), sqlc.narg(pending_external_id), sqlc.narg(plaid_category_primary),
     sqlc.narg(plaid_category_detailed), sqlc.narg(bank_category_id), sqlc.narg(category_id),
-    sqlc.narg(display_name), sqlc.narg(notes), sqlc.arg(hidden), sqlc.arg(match_key), sqlc.arg(now), sqlc.arg(now)
+    sqlc.narg(display_name), sqlc.narg(notes), sqlc.arg(hidden), sqlc.narg(tag_id), sqlc.arg(match_key), sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING id;
 
--- Bank-side refresh. Never touches category_id, display_name, notes, hidden.
+-- Bank-side refresh. Never touches category_id, display_name, notes, hidden, tag_id.
 -- rule_category_id is refreshed afterwards by rules.Apply.
 -- name: UpdateTransactionFromBank :exec
 UPDATE transactions
@@ -57,6 +57,7 @@ WHERE (sqlc.narg(account_id) IS NULL OR account_id = sqlc.narg(account_id))
   AND (sqlc.narg(from_date) IS NULL OR date >= sqlc.narg(from_date))
   AND (sqlc.narg(to_date) IS NULL OR date <= sqlc.narg(to_date))
   AND (sqlc.narg(category_id) IS NULL OR COALESCE(category_id, rule_category_id, bank_category_id) =sqlc.narg(category_id))
+  AND (sqlc.narg(tag_id) IS NULL OR tag_id = sqlc.narg(tag_id))
   AND (sqlc.arg(include_hidden) = 1 OR hidden = 0)
   AND (sqlc.arg(include_removed) = 1 OR removed_at IS NULL)
   AND (sqlc.narg(before_date) IS NULL
@@ -71,6 +72,7 @@ SET category_id  = sqlc.narg(category_id),
     display_name = sqlc.narg(display_name),
     notes        = sqlc.narg(notes),
     hidden       = sqlc.arg(hidden),
+    tag_id       = sqlc.narg(tag_id),
     updated_at   = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 

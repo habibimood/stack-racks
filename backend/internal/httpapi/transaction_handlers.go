@@ -54,6 +54,7 @@ type transactionJSON struct {
 	PlaidCategoryDetailed *string       `json:"plaid_category_detailed"`
 	Notes                 *string       `json:"notes"`
 	Hidden                bool          `json:"hidden"`
+	Tag                   *tagRefJSON   `json:"tag"`
 	Pending               bool          `json:"pending"`
 	Flow                  string        `json:"flow"`
 	TransferMatchID       *int64        `json:"transfer_match_id"`
@@ -88,6 +89,7 @@ func toTransactionJSON(t transactions.Transaction) transactionJSON {
 		PlaidCategoryDetailed: t.PlaidCategoryDetailed,
 		Notes:                 t.Notes,
 		Hidden:                t.Hidden,
+		Tag:                   toTagRefJSON(t.Tag),
 		Pending:               t.Pending,
 		Flow:                  t.Flow,
 		TransferMatchID:       t.TransferMatchID,
@@ -151,6 +153,7 @@ func (s *server) listTransactions(w http.ResponseWriter, r *http.Request) {
 
 	f.AccountID = parseID("account_id")
 	f.CategoryID = parseID("category_id")
+	f.TagID = parseID("tag_id")
 	f.IncludeHidden = parseBool("include_hidden")
 	f.IncludeRemoved = parseBool("include_removed")
 	f.From, f.To = optional("from"), optional("to")
@@ -226,7 +229,7 @@ func (s *server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.UpdateInput, string) {
 	var in transactions.UpdateInput
 	if len(raw) == 0 {
-		return in, "request body must contain at least one of category_id, display_name, notes, hidden"
+		return in, "request body must contain at least one of category_id, display_name, notes, hidden, tag_id, tag_name"
 	}
 	if _, ok := raw["create_rule"]; ok && len(raw) == 1 {
 		return in, "create_rule requires a category_id"
@@ -266,12 +269,28 @@ func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.Update
 				return in, "hidden must be a boolean"
 			}
 			in.Hidden = &b
+		case "tag_id":
+			in.Tag.Set = true
+			if !isNull {
+				var id int64
+				if json.Unmarshal(v, &id) != nil || id < 1 {
+					return in, "tag_id must be a tag id or null (null removes the tag)"
+				}
+				in.Tag.ID = &id
+			}
+		case "tag_name":
+			in.Tag.Set = true
+			var name string
+			if isNull || json.Unmarshal(v, &name) != nil {
+				return in, "tag_name must be a string (use tag_id null to remove the tag)"
+			}
+			in.Tag.Name = &name
 		case "create_rule":
 			if isNull || json.Unmarshal(v, &in.CreateRule) != nil {
 				return in, "create_rule must be a boolean"
 			}
 		default:
-			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, and hidden are editable (plus create_rule)"
+			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, hidden, and the tag (tag_id or tag_name) are editable (plus create_rule)"
 		}
 	}
 	return in, ""

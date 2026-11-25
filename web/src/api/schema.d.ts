@@ -368,6 +368,137 @@ export interface paths {
         patch: operations["updateRule"];
         trace?: never;
     };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tags
+         * @description Tags label transactions across categories and months (e.g. "New York Trip"); a transaction has at most one. Sorted by name.
+         */
+        get: operations["listTags"];
+        put?: never;
+        /**
+         * Create a tag
+         * @description Tags are also created by tagging a transaction with a new `tag_name`.
+         */
+        post: operations["createTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a tag
+         * @description Removes the tag from its transactions and deletes its cash entries.
+         */
+        delete: operations["deleteTag"];
+        options?: never;
+        head?: never;
+        /** Rename a tag */
+        patch: operations["renameTag"];
+        trace?: never;
+    };
+    "/api/v1/tags/{tagId}/cash-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add cash spending to a tag
+         * @description Cash entries exist only in their tag's report. Budgets, monthly reports, insights and the dashboard never count them.
+         */
+        post: operations["createCashEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-entries/{cashEntryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cashEntryId: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a cash entry */
+        delete: operations["deleteCashEntry"];
+        options?: never;
+        head?: never;
+        /** Edit a cash entry */
+        patch: operations["updateCashEntry"];
+        trace?: never;
+    };
+    "/api/v1/transactions/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set the category, tag, or hidden flag of many transactions at once
+         * @description Applies the same change to every listed transaction, all or nothing: an unknown id changes nothing and returns 400. Fields mean the same as on a single edit. Never creates merchant rules; display names and notes can't be changed in bulk.
+         */
+        post: operations["bulkUpdateTransactions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Everything with one tag, with a total and each account's share
+         * @description All dates. Lists the tag's transactions in the chosen accounts, oldest first (hidden and removed ones are left out). `spending_cents` counts like the monthly report: only `flow=spending`, with refunds subtracting, so income and transfers between linked accounts are listed but don't count. With `include_cash`, the tag's cash entries are listed and added to `total_cents`.
+         */
+        get: operations["getTagReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/goals": {
         parameters: {
             query?: never;
@@ -559,7 +690,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Edit a transaction's category, display name, notes, or hidden flag
+         * Edit a transaction's category, display name, notes, hidden flag, or tag
          * @description Transactions come from the bank and are otherwise read-only. Sending any
          *     other field returns 400. Bank re-syncs never overwrite these edits.
          */
@@ -1042,6 +1173,7 @@ export interface components {
             notes?: string | null;
             /** @description Hidden from lists and reports. */
             hidden: boolean;
+            tag: components["schemas"]["TagRef"] | null;
             pending: boolean;
             /**
              * @description How this transaction counts in reports, decided by the server. `spending`: counts toward spending (positive amounts are refunds and offset it). Includes money leaving for an account that is not linked: card payments to unlinked cards, Zelle sent to people, transfers to other banks. `income`: counts as income. `transfer_internal`: money between your own linked accounts, including card payments paired with a linked card (the card purchases are the spending); not counted. `transfer_external`: money received from other people (e.g. Zelle); not income, but counted in net cash flow. `excluded`: hidden or removed.
@@ -1081,6 +1213,125 @@ export interface components {
             display_name?: string | null;
             notes?: string | null;
             hidden?: boolean;
+            /**
+             * Format: int64
+             * @description An existing tag; null removes the tag. Don't send with tag_name.
+             */
+            tag_id?: number | null;
+            /** @description Tag by name, ignoring case and extra spaces; a name no tag has creates the tag. */
+            tag_name?: string;
+        };
+        BulkTransactionUpdate: {
+            transaction_ids: number[];
+            /**
+             * Format: int64
+             * @description null reverts each to its merchant rule's category, else the bank's.
+             */
+            category_id?: number | null;
+            /** Format: int64 */
+            tag_id?: number | null;
+            tag_name?: string;
+            hidden?: boolean;
+        };
+        BulkUpdateResult: {
+            /** @description How many transactions were changed (duplicate ids count once). */
+            updated: number;
+        };
+        TagRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        Tag: {
+            /** Format: int64 */
+            id: number;
+            /** @description Unique ignoring case. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Transactions with this tag, not counting ones the bank removed.
+             */
+            transaction_count: number;
+            /** Format: int64 */
+            cash_entry_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TagList: {
+            tags: components["schemas"]["Tag"][];
+        };
+        TagInput: {
+            name: string;
+        };
+        CashEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            tag_id: number;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description The amount spent, positive.
+             */
+            amount_cents: number;
+            description: string;
+            notes: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CashEntryCreate: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            amount_cents: number;
+            description: string;
+            notes?: string | null;
+        };
+        CashEntryUpdate: {
+            /** Format: date */
+            date?: string;
+            /** Format: int64 */
+            amount_cents?: number;
+            description?: string;
+            /** @description null clears it. */
+            notes?: string | null;
+        };
+        TagReport: {
+            tag: components["schemas"]["Tag"];
+            include_cash: boolean;
+            /**
+             * Format: int64
+             * @description Positive cents spent from the chosen accounts, net of refunds.
+             */
+            spending_cents: number;
+            /**
+             * Format: int64
+             * @description The cash entries' total; 0 unless include_cash.
+             */
+            cash_cents: number;
+            /**
+             * Format: int64
+             * @description spending_cents + cash_cents.
+             */
+            total_cents: number;
+            /** @description Each account's spending, largest first. Cash is cash_cents, not an account. */
+            accounts: {
+                /** Format: int64 */
+                account_id: number;
+                /**
+                 * Format: int64
+                 * @description Net of refunds; can be 0 or negative.
+                 */
+                spending_cents: number;
+            }[];
+            transactions: components["schemas"]["Transaction"][];
+            /** @description Oldest first; empty unless include_cash. */
+            cash_entries: components["schemas"]["CashEntry"][];
         };
         /** @description Positive cents. Net savings = income - spending; net cash flow = net savings + received - sent. */
         ReportTotals: {
@@ -2412,6 +2663,250 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    renameTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagInput"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createCashEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashEntryCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteCashEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cashEntryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateCashEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cashEntryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    bulkUpdateTransactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkTransactionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkUpdateResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getTagReport: {
+        parameters: {
+            query?: {
+                /** @description Only these accounts; repeat for several. Omit for every account. */
+                account_id?: number[];
+                include_cash?: boolean;
+            };
+            header?: never;
+            path: {
+                tagId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagReport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     getGoals: {
         parameters: {
             query?: never;
@@ -2699,6 +3194,7 @@ export interface operations {
                 account_id?: number;
                 /** @description Matches the effective category (the user's choice, else the bank's). */
                 category_id?: number;
+                tag_id?: number;
                 /** @description Inclusive start date. */
                 from?: string;
                 /** @description Inclusive end date. */
