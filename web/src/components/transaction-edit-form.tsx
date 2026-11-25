@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label'
 import { CategoryItems } from '@/components/category-items'
 import { fieldClass } from '@/components/ui/field'
 import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { TagField } from '@/components/tag-field'
+import { tagChange } from '@/lib/tags'
 import type { Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
@@ -16,7 +18,7 @@ const NOTES_MAX = 2000
 
 /**
  * Edits what the user may change on a transaction (CLAUDE.md): its display
- * name, its category (optionally as a merchant rule), and its notes. Sends
+ * name, its category (optionally as a merchant rule), its tag, and its notes. Sends
  * only what changed.
  */
 export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () => void }) {
@@ -29,6 +31,7 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
   const [createRule, setCreateRule] = useState(false)
   const [notes, setNotes] = useState(t.notes ?? '')
   const [name, setName] = useState(t.display_name ?? '')
+  const [tag, setTag] = useState(t.tag?.name ?? '')
 
   const categoryChanged = categoryId !== null && categoryId !== currentCategory
   const newNotes = notes.trim() === '' ? null : notes.trim()
@@ -45,6 +48,7 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
   }
   if (notesChanged) body.notes = newNotes
   if (nameChanged) body.display_name = newName
+  Object.assign(body, tagChange(t.tag, tag))
 
   const save = () => {
     if (Object.keys(body).length === 0) return onDone()
@@ -106,6 +110,11 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
           </span>
         </label>
       )}
+
+      <div className="space-y-1.5">
+        <Label htmlFor={`${id}-tag`}>Tag</Label>
+        <TagField id={`${id}-tag`} value={tag} onChange={setTag} disabled={update.isPending} />
+      </div>
 
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-notes`}>Notes</Label>

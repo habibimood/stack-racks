@@ -8,6 +8,7 @@ import { CategoryList } from '@/components/reports/category-list'
 import { CategoryPie } from '@/components/reports/category-pie'
 import { CategoryTransactionsDialog } from '@/components/reports/category-transactions-dialog'
 import { CategoryTreemap, type Tile } from '@/components/reports/category-treemap'
+import { TagReportView } from '@/components/reports/tag-report'
 import { MonthPicker } from '@/components/reports/month-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,48 @@ type Flow = 'spending' | 'income'
 type View = Schemas['ReportView']
 
 export function ReportsPage() {
+  const [params, setParams] = useSearchParams()
+  const tagsMode = params.get('report') === 'tags'
+  const tagParam = Number(params.get('tag'))
+  const setParam = (key: string, value: string | null) =>
+    setParams(
+      (p) => {
+        if (value === null) p.delete(key)
+        else p.set(key, value)
+        return p
+      },
+      { replace: true },
+    )
+
+  return (
+    <div className="space-y-6">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        value={tagsMode ? 'tags' : 'monthly'}
+        onValueChange={(v) => v && setParam('report', v === 'tags' ? 'tags' : null)}
+        aria-label="Report"
+      >
+        <ToggleGroupItem value="monthly" className="px-3">
+          Monthly
+        </ToggleGroupItem>
+        <ToggleGroupItem value="tags" className="px-3">
+          By tag
+        </ToggleGroupItem>
+      </ToggleGroup>
+      {tagsMode ? (
+        <TagReportView
+          tagId={Number.isInteger(tagParam) && tagParam > 0 ? tagParam : null}
+          onTagChange={(id) => setParam('tag', String(id))}
+        />
+      ) : (
+        <MonthlyReportView />
+      )}
+    </div>
+  )
+}
+
+function MonthlyReportView() {
   const [params, setParams] = useSearchParams()
   const month = isMonth(params.get('month')) ? params.get('month')! : currentMonth()
   const setMonth = (m: string) =>

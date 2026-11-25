@@ -1,4 +1,4 @@
-import { Pencil } from 'lucide-react'
+import { Pencil, Tag } from 'lucide-react'
 import { useState } from 'react'
 
 import { TransactionEditForm } from '@/components/transaction-edit-form'
@@ -15,18 +15,23 @@ import { cn } from '@/lib/utils'
 /**
  * One transaction: name, amount, date, account, and an edit button that opens
  * the edit form in a popup. `details` adds the bank fields (the report popup);
- * `showCategory` adds the category chip (the transactions list).
+ * `showCategory` adds the category chip (the transactions list). With
+ * `onSelectChange`, a checkbox selects the row for bulk edits.
  */
 export function TransactionRow({
   t,
   account,
   details = false,
   showCategory = false,
+  selected,
+  onSelectChange,
 }: {
   t: Transaction
   account?: string
   details?: boolean
   showCategory?: boolean
+  selected?: boolean
+  onSelectChange?: (selected: boolean) => void
 }) {
   const [editing, setEditing] = useState(false)
   const title = t.display_name ?? t.merchant_name ?? t.name
@@ -50,7 +55,16 @@ export function TransactionRow({
   if (t.notes) fields.push(['Notes', t.notes])
 
   return (
-    <li className="flex gap-3 py-3">
+    <li className={cn('flex gap-3 py-3', selected && 'bg-primary/5 -mx-2 rounded-lg px-2')}>
+      {onSelectChange && (
+        <input
+          type="checkbox"
+          className="accent-primary mt-2.5 size-4 shrink-0"
+          checked={selected ?? false}
+          aria-label={`Select ${title}`}
+          onChange={(e) => onSelectChange(e.target.checked)}
+        />
+      )}
       <MerchantMark name={title} logo={t.merchant_logo_url} color={color} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
@@ -82,6 +96,13 @@ export function TransactionRow({
                 <span>{t.category?.name ?? 'Uncategorized'}</span>
               </span>
             </>
+          )}
+          {t.tag && (
+            <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px]">
+              <Tag className="size-2.5" aria-hidden />
+              <span className="sr-only">Tag: </span>
+              {t.tag.name}
+            </Badge>
           )}
           {t.pending && <SmallBadge>Pending</SmallBadge>}
           {t.flow === 'spending' && credit && <SmallBadge className="text-positive">Refund</SmallBadge>}
