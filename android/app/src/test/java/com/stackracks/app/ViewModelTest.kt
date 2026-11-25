@@ -1,0 +1,212 @@
+package com.stackracks.app
+
+import com.stackracks.api.models.Account
+import com.stackracks.api.models.AccountType
+import com.stackracks.api.models.Category
+import com.stackracks.api.models.Goals
+import com.stackracks.api.models.MonthBudget
+import com.stackracks.api.models.MonthlyReport
+import com.stackracks.api.models.Recurring
+import com.stackracks.api.models.Settings
+import com.stackracks.api.models.Tag
+import com.stackracks.api.models.Transaction
+import com.stackracks.app.server.ApiException
+import com.stackracks.app.server.AuthRepository
+import com.stackracks.app.server.FinanceRepository
+import com.stackracks.app.ui.Load
+import com.stackracks.app.ui.dashboard.DashboardViewModel
+import com.stackracks.app.ui.login.LoginViewModel
+import com.stackracks.app.ui.transactions.CategoryFilter
+import com.stackracks.app.ui.transactions.TransactionsViewModel
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private class FakeAuth : AuthRepository {
+    var result: Result<Unit> = Result.success(Unit)
+    val calls = mutableListOf<Pair<String, String>>()
+    var gate: CompletableDeferred<Unit>? = null
+    override suspend fun login(serverUrl: String, password: String) {
+        calls += serverUrl to password
+        gate?.await()
+        result.getOrThrow()
+    }
+    override suspend fun logout() = Unit
+}
+
+private open class FakeFinance : FinanceRepository {
+    val month = mutableListOf<Transaction>()
+    val updates = mutableListOf<Pair<Long, JsonObject>>()
+    var updateError: Exception? = null
+    var monthLoads = 0
+    override suspend fun settings(): Settings = settings("Sam")
+    override suspend fun accounts(): List<Account> = listOf(account(1, "Checking", AccountType.checking))
+    override suspend fun monthBudget(month: String): MonthBudget = throw IOException("offline")
+    override suspend fun goals(): Goals = throw ApiException(500, "The server had a problem. Try again.")
+    override suspend fun monthlyReport(month: String): MonthlyReport = throw IOException("offline")
+    override suspend fun recurring(month: String): Recurring = throw IOException("offline")
+    override suspend fun monthTransactions(month: String): List<Transaction> {
+        monthLoads++
+        return this.month.toList()
+    }
+    override suspend fun categories(): List<Category> = listOf(category(8, "Food"), category(9, "Travel"))
+    override suspend fun tags(): List<Tag> = listOf(tag(2, "Vegas"))
+    override suspend fun updateTransaction(id: Long, body: JsonObject): Transaction {
+        updateError?.let { throw it }
+        updates += id to body
+        val t = month.first { it.id == id }
+        return t.copy(notes = (body["notes"] as? JsonPrimitive)?.content)
+    }
+}
+
+class LoginViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun vm(auth: FakeAuth) = runBlocking { LoginViewModel(auth, sessionStore(tmp.root)) }
+
+    @Test fun startsWithTheDebugServerAndNeedsAPassword() {
+        val v = vm(FakeAuth())
+        assertEquals("http://127.0.0.1:8080", v.state.value.serverUrl)
+        assertFalse(v.state.value.canSubmit)
+        v.onPasswordChange("pw")
+        assertTrue(v.state.value.canSubmit)
+    }
+
+    @Test fun badAddressNeverCallsTheServer() {
+        val auth = FakeAuth()
+        val v = vm(auth)
+        v.allowLocalHttp = false
+        v.onPasswordChange("pw")
+        v.submit()
+        assertEquals("Use an https:// address.", v.state.value.serverError)
+        assertTrue(auth.calls.isEmpty())
+    }
+
+    @Test fun wrongPassword() {
+        val auth = FakeAuth().apply { result = Result.failure(ApiException(401, "Wrong password or something")) }
+        val v = vm(auth)
+        v.onServerUrlChange("finance.example.ts.net/")
+        v.onPasswordChange("pw")
+        v.submit()
+        assertEquals(listOf("https://finance.example.ts.net" to "pw"), auth.calls)
+        assertEquals("Wrong password.", v.state.value.error)
+        assertFalse(v.state.value.submitting)
+    }
+
+    @Test fun unreachableLocalServerExplainsAdbReverse() {
+        val v = vm(FakeAuth().apply { result = Result.failure(IOException("refused")) })
+        v.onPasswordChange("pw")
+        v.submit()
+        assertTrue(v.state.value.error!!.contains("adb-reverse"))
+    }
+
+    @Test fun successClearsThePassword() {
+        val auth = FakeAuth().apply { gate = CompletableDeferred() }
+        val v = vm(auth)
+        v.onPasswordChange("pw")
+        v.submit()
+        assertTrue(v.state.value.submitting)
+        v.submit() // ignored while submitting
+        auth.gate!!.complete(Unit)
+        assertEquals(1, auth.calls.size)
+        assertEquals("", v.state.value.password)
+        assertNull(v.state.value.error)
+    }
+}
+
+class DashboardViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun eachCardLoadsOnItsOwn() {
+        val v = DashboardViewModel(FakeFinance())
+        val s = v.state.value
+        assertEquals("Sam", (s.settings as Load.Ready).value.displayName)
+        assertEquals(1, (s.accounts as Load.Ready).value.size)
+        assertTrue(s.budget is Load.Failed)
+        assertEquals("The server had a problem. Try again.", (s.goals as Load.Failed).message)
+        assertFalse(s.refreshing)
+    }
+}
+
+class TransactionsViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private val food = category(8, "Food")
+    private fun repo() = FakeFinance().apply {
+        month += txn(1, date = "2026-11-02", merchantName = "Cafe", category = food)
+        month += txn(2, date = "2026-11-09", merchantName = "Airline")
+    }
+
+    @Test fun filtersNewestFirst() {
+        val v = TransactionsViewModel(repo())
+        assertEquals(listOf(2L, 1L), v.state.value.shown.map { it.id })
+        v.onFilterChange(CategoryFilter.Only(8))
+        assertEquals(listOf(1L), v.state.value.shown.map { it.id })
+        v.onFilterChange(CategoryFilter.All)
+        v.onQueryChange("air")
+        assertEquals(listOf(2L), v.state.value.shown.map { it.id })
+        assertEquals(listOf("Food", "Travel"), v.state.value.pickable.map { it.name })
+        assertEquals("Checking ••0000", v.state.value.accountNames[1])
+    }
+
+    @Test fun savesOnlyWhatChangedAndUpdatesTheRow() {
+        val r = repo()
+        val v = TransactionsViewModel(r)
+        v.startEdit(r.month[0])
+        v.updateDraft { it.copy(notes = "lunch") }
+        v.saveEdit()
+        assertEquals(listOf(1L to buildJsonObject { put("notes", JsonPrimitive("lunch")) }), r.updates)
+        assertNull(v.state.value.editing)
+        assertEquals("lunch", (v.state.value.transactions as Load.Ready).value.first { it.id == 1L }.notes)
+        assertEquals(1, r.monthLoads) // no reload needed for a note
+    }
+
+    @Test fun unchangedFormJustCloses() {
+        val r = repo()
+        val v = TransactionsViewModel(r)
+        v.startEdit(r.month[0])
+        v.saveEdit()
+        assertTrue(r.updates.isEmpty())
+        assertNull(v.state.value.editing)
+    }
+
+    @Test fun aFailedSaveKeepsTheFormOpenWithTheMessage() {
+        val r = repo().apply { updateError = ApiException(400, "Notes are too long.") }
+        val v = TransactionsViewModel(r)
+        v.startEdit(r.month[0])
+        v.updateDraft { it.copy(notes = "x") }
+        v.saveEdit()
+        val edit = v.state.value.editing!!
+        assertEquals("Notes are too long.", edit.error)
+        assertFalse(edit.saving)
+    }
+
+    @Test fun aRuleReloadsTheMonth() {
+        val r = repo()
+        val v = TransactionsViewModel(r)
+        v.startEdit(r.month[1])
+        v.updateDraft { it.copy(categoryId = 9, createRule = true) }
+        v.saveEdit()
+        assertEquals(2, r.monthLoads)
+    }
+
+    @Test fun cantGoPastThisMonth() {
+        val v = TransactionsViewModel(repo())
+        val now = v.state.value.month
+        v.nextMonth()
+        assertEquals(now, v.state.value.month)
+        v.previousMonth()
+        assertTrue(v.state.value.month < now)
+    }
+}

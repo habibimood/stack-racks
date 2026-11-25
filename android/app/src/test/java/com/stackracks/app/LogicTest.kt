@@ -1,0 +1,212 @@
+package com.stackracks.app
+
+import com.stackracks.api.models.AccountType
+import com.stackracks.api.models.CategoryTotal
+import com.stackracks.api.models.MonthBudget
+import com.stackracks.api.models.MonthBudgetPeriod
+import com.stackracks.api.models.MonthBudgetTotals
+import com.stackracks.api.models.TagRef
+import com.stackracks.app.server.ServerUrlCheck
+import com.stackracks.app.server.checkServerUrl
+import com.stackracks.app.money.formatCents
+import com.stackracks.app.money.formatDay
+import com.stackracks.app.money.formatMonth
+import com.stackracks.app.money.formatShare
+import com.stackracks.app.money.monthRange
+import com.stackracks.app.money.shiftMonth
+import com.stackracks.app.ui.dashboard.barPercent
+import com.stackracks.app.ui.dashboard.greeting
+import com.stackracks.app.ui.dashboard.stripAccounts
+import com.stackracks.app.ui.dashboard.toSlices
+import com.stackracks.app.ui.dashboard.topSpends
+import com.stackracks.app.ui.dashboard.upcomingBills
+import com.stackracks.app.ui.transactions.CategoryFilter
+import com.stackracks.app.ui.transactions.TagChange
+import com.stackracks.app.ui.transactions.TransactionDraft
+import com.stackracks.app.ui.transactions.cleanTagName
+import com.stackracks.app.ui.transactions.matchesCategory
+import com.stackracks.app.ui.transactions.matchesSearch
+import com.stackracks.app.ui.transactions.tagChange
+import com.stackracks.app.ui.transactions.updateBody
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MoneyTest {
+    @Test fun formatsCents() {
+        assertEquals("$0.00", formatCents(0))
+        assertEquals("$0.05", formatCents(5))
+        assertEquals("-$1,234.56", formatCents(-123_456))
+        assertEquals("$1,000,000.00", formatCents(100_000_000))
+        assertEquals("$999.99", formatCents(99_999))
+        assertEquals("+$12.30", formatCents(1_230, plusSign = true))
+        assertEquals("$0.00", formatCents(0, plusSign = true))
+        assertEquals("-$0.01", formatCents(-1, plusSign = true))
+        // Far beyond a double's exact range: integer math keeps every cent.
+        assertEquals("$90,071,992,547,409.93", formatCents(9_007_199_254_740_993))
+    }
+
+    @Test fun formatsShares() {
+        assertEquals("0%", formatShare(0.0))
+        assertEquals("<1%", formatShare(0.004))
+        assertEquals("33%", formatShare(1.0 / 3))
+        assertEquals("100%", formatShare(1.0))
+    }
+
+    @Test fun months() {
+        assertEquals("2025-12", shiftMonth("2026-01", -1))
+        assertEquals("2027-01", shiftMonth("2026-12", 1))
+        assertEquals("November 2026", formatMonth("2026-11"))
+        assertEquals("Tue, Nov 3", formatDay("2026-11-03"))
+        assertEquals("2026-02-01" to "2026-02-28", monthRange("2026-02"))
+        assertEquals("2028-02-01" to "2028-02-29", monthRange("2028-02"))
+    }
+}
+
+class ServerUrlTest {
+    private fun ok(input: String, local: Boolean = false) = (checkServerUrl(input, local) as ServerUrlCheck.Ok).url
+    private fun bad(input: String, local: Boolean = false) = checkServerUrl(input, local) is ServerUrlCheck.Invalid
+
+    @Test fun acceptsHttpsAndAddsIt() {
+        assertEquals("https://finance.example.ts.net", ok("https://finance.example.ts.net/"))
+        assertEquals("https://finance.example.ts.net", ok("  finance.example.ts.net "))
+        assertEquals("https://host:8443", ok("https://host:8443"))
+    }
+
+    @Test fun plainHttpOnlyToLocalhostInDebug() {
+        assertEquals("http://127.0.0.1:8080", ok("http://127.0.0.1:8080", local = true))
+        assertEquals("http://localhost:8080", ok("http://localhost:8080/", local = true))
+        assertTrue(bad("http://127.0.0.1:8080", local = false))
+        assertTrue(bad("http://192.168.1.75:8080", local = true))
+    }
+
+    @Test fun rejectsJunkAndPaths() {
+        assertTrue(bad(""))
+        assertTrue(bad("   "))
+        assertTrue(bad("https://host/api"))
+        assertTrue(bad("https://host?x=1"))
+        assertTrue(bad("ftp://host"))
+    }
+}
+
+class DashboardLogicTest {
+    @Test fun greets() {
+        assertEquals("Hello, Sam!", greeting(" Sam "))
+        assertEquals("Hello!", greeting(""))
+        assertEquals("Hello!", greeting(null))
+    }
+
+    @Test fun ordersAccountsAndHidesArchived() {
+        val list = listOf(
+            account(1, "Card", AccountType.credit_card),
+            account(2, "Savings", AccountType.savings),
+            account(3, "Old", AccountType.checking, archived = true),
+            account(4, "B Checking", AccountType.checking),
+            account(5, "A Checking", AccountType.checking),
+        )
+        assertEquals(listOf("A Checking", "B Checking", "Savings", "Card"), stripAccounts(list).map { it.name })
+    }
+
+    @Test fun topSpendsSkipsNothingSpentAndBreaksTiesByName() {
+        val budget = MonthBudget(
+            month = "2026-11", alertPercent = 80,
+            period = MonthBudgetPeriod(MonthBudgetPeriod.Status.current, 30, 25), topOver = emptyList(),
+            categories = listOf(
+                budgetLine(category(1, "Rent"), spent = 150_000, budgeted = 150_000),
+                budgetLine(category(2, "Bars"), spent = 4_000, budgeted = null),
+                budgetLine(category(3, "Food"), spent = 4_000, budgeted = 3_000),
+                budgetLine(category(4, "Gym"), spent = 0, budgeted = 5_000),
+                budgetLine(category(5, "Refunds"), spent = -2_000, budgeted = null),
+            ),
+            totals = MonthBudgetTotals(0, 0, 0, 0, 0, 0),
+        )
+        assertEquals(listOf("Rent", "Bars", "Food"), topSpends(budget).map { it.category.name })
+    }
+
+    @Test fun barPercentCapsAndHandlesZeroBudgets() {
+        val c = category(1)
+        assertEquals(50f, barPercent(budgetLine(c, spent = 500, budgeted = 1_000)))
+        assertEquals(100f, barPercent(budgetLine(c, spent = 5_000, budgeted = 1_000)))
+        assertEquals(100f, barPercent(budgetLine(c, spent = 1, budgeted = 0)))
+        assertEquals(0f, barPercent(budgetLine(c, spent = -100, budgeted = 1_000)))
+        assertEquals(0f, barPercent(budgetLine(c, spent = 100, budgeted = null)))
+    }
+
+    @Test fun upcomingBillsFlagsLateOnesFirst() {
+        val bills = listOf(bill("a", "2026-12-02"), bill("b", "2026-11-20"), bill("c", "2026-11-30"))
+        val up = upcomingBills(bills, today = "2026-11-25")
+        assertEquals(listOf("b", "c", "a"), up.map { it.bill.id })
+        assertEquals(listOf(true, false, false), up.map { it.late })
+    }
+
+    @Test fun slicesShareOnlyPositiveSpending() {
+        val totals = listOf(
+            CategoryTotal(category(1, "Food"), 3_000, 2),
+            CategoryTotal(null, 1_000, 1),
+            CategoryTotal(category(2, "Returns"), -500, 1),
+        )
+        val slices = toSlices(totals)
+        assertEquals(listOf("Food", "Uncategorized", "Returns"), slices.map { it.name })
+        assertEquals(listOf(0.75, 0.25, 0.0), slices.map { it.share })
+    }
+}
+
+class TransactionLogicTest {
+    private val food = category(8, "Food")
+    private val vegas = TagRef(2, "Vegas")
+
+    @Test fun tagChangeIgnoresCaseAndSpaces() {
+        assertEquals(TagChange.None, tagChange(null, "  "))
+        assertEquals(TagChange.None, tagChange(vegas, " vegas "))
+        assertEquals(TagChange.Remove, tagChange(vegas, ""))
+        assertEquals(TagChange.Set("New York"), tagChange(null, " New   York "))
+        assertEquals(TagChange.Set("Reno"), tagChange(vegas, "Reno"))
+        assertEquals("a b", cleanTagName("  a   b  "))
+    }
+
+    @Test fun nothingChangedSendsNothing() {
+        val t = txn(1, category = food, tag = vegas, notes = "hi", displayName = "Mine")
+        assertNull(updateBody(t, TransactionDraft.of(t)))
+        assertNull(updateBody(t, TransactionDraft.of(t).copy(notes = " hi ", tag = "VEGAS", name = "Mine ")))
+    }
+
+    @Test fun clearingSendsExplicitNulls() {
+        val t = txn(1, category = food, tag = vegas, notes = "hi", displayName = "Mine")
+        val body = updateBody(t, TransactionDraft.of(t).copy(notes = " ", name = "", tag = ""))
+        assertEquals(buildJsonObject {
+            put("notes", JsonNull)
+            put("display_name", JsonNull)
+            put("tag_id", JsonNull)
+        }, body)
+    }
+
+    @Test fun categoryWithRuleAndNewTag() {
+        val t = txn(1, category = food)
+        val body = updateBody(t, TransactionDraft.of(t).copy(categoryId = 9, createRule = true, tag = "Trip", notes = "dinner"))
+        assertEquals(buildJsonObject {
+            put("category_id", JsonPrimitive(9L))
+            put("create_rule", JsonPrimitive(true))
+            put("notes", JsonPrimitive("dinner"))
+            put("tag_name", JsonPrimitive("Trip"))
+        }, body)
+    }
+
+    @Test fun ruleOnlyWithACategoryChange() {
+        val t = txn(1, category = food)
+        assertNull(updateBody(t, TransactionDraft.of(t).copy(createRule = true)))
+    }
+
+    @Test fun searchAndCategoryFilter() {
+        val a = txn(1, merchantName = "Starbucks", category = food, notes = "with Sam")
+        val b = txn(2, name = "ZELLE TO X", tag = vegas)
+        assertTrue(matchesSearch(a, "STAR") && matchesSearch(a, "sam") && !matchesSearch(b, "star"))
+        assertTrue(matchesSearch(b, "vegas") && matchesSearch(b, "bank text 2") && matchesSearch(b, " "))
+        assertEquals(listOf(a), listOf(a, b).filter { matchesCategory(it, CategoryFilter.Only(8)) })
+        assertEquals(listOf(b), listOf(a, b).filter { matchesCategory(it, CategoryFilter.None) })
+        assertEquals(2, listOf(a, b).count { matchesCategory(it, CategoryFilter.All) })
+    }
+}

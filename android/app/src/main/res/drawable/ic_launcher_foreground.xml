@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Back bill -->
+    <path
+        android:fillColor="#FF16A34A"
+        android:pathData="M34,38h44a4,4 0,0 1,4 4v22a4,4 0,0 1,-4 4h-44a4,4 0,0 1,-4 -4v-22a4,4 0,0 1,4 -4z" />
+    <!-- Front bill -->
+    <path
+        android:fillColor="#FF4ADE80"
+        android:pathData="M28,44h44a4,4 0,0 1,4 4v22a4,4 0,0 1,-4 4h-44a4,4 0,0 1,-4 -4v-22a4,4 0,0 1,4 -4z" />
+    <!-- Coin -->
+    <path
+        android:fillColor="#FFFACC15"
+        android:pathData="M50,49a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z" />
+    <!-- S of the dollar sign -->
+    <path
+        android:strokeColor="#FF166534"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,54.5c-1,-1.2 -2.4,-1.8 -4,-1.8c-2.2,0 -3.8,1.2 -3.8,2.9c0,4 7.8,2.2 7.8,6.3c0,1.8 -1.7,3.1 -4,3.1c-1.8,0 -3.3,-0.7 -4.3,-1.9M50,50.8v17.4" />
+</vector>

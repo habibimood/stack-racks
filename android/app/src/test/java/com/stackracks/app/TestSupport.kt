@@ -1,0 +1,42 @@
+package com.stackracks.app
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.stackracks.app.server.SessionStore
+import com.stackracks.app.server.TokenCipher
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+/** Stands in for the Keystore (which a JVM test doesn't have): reversible, and marks its output. */
+class FakeCipher : TokenCipher {
+    var resets = 0
+    override fun encrypt(plain: String) = "sealed:" + plain.reversed()
+    override fun decrypt(stored: String) = stored.removePrefix("sealed:").takeIf { it != stored }?.reversed()
+    override fun reset() {
+        resets++
+    }
+}
+
+/** A SessionStore on a real DataStore file in [dir], loaded before it's returned. */
+suspend fun sessionStore(dir: File, cipher: TokenCipher = FakeCipher()): SessionStore {
+    val file = File(dir, "session.preferences_pb")
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val store = SessionStore(PreferenceDataStoreFactory.create(scope = scope) { file }, cipher, scope)
+    store.state.first { it.loaded }
+    return store
+}
+
+/** Runs viewModelScope on a test dispatcher. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule : TestWatcher() {
+    override fun starting(description: Description) = Dispatchers.setMain(UnconfinedTestDispatcher())
+    override fun finished(description: Description) = Dispatchers.resetMain()
+}
