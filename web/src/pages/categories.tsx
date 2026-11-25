@@ -11,6 +11,7 @@ import {
   useUpdateRule,
 } from '@/api/queries'
 import { CategoryDialog } from '@/components/categories/category-dialog'
+import { TagsCard } from '@/components/categories/tags-card'
 import { ColorPicker } from '@/components/color-picker'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { IconPicker } from '@/components/icon-picker'
@@ -102,6 +103,7 @@ export function CategoriesPage() {
       </div>
 
       <RulesCard categories={data} />
+      <TagsCard />
 
       <CategoryDialog open={creating} onOpenChange={setCreating} />
       <CategoryDialog

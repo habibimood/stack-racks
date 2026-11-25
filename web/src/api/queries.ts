@@ -27,6 +27,10 @@ export const queryKeys = {
   plaidItems: ['plaid', 'items'] as const,
   linkSession: (id: number) => ['plaid', 'link', id] as const,
   rules: ['rules'] as const,
+  // Tag reports sit under tags: tagging, cash, and tag changes refresh both.
+  tags: ['tags'] as const,
+  tagReport: (tagId: number, accountIds: number[] | null, includeCash: boolean) =>
+    ['tags', 'report', tagId, accountIds?.join(',') ?? 'all', includeCash] as const,
   transactions: ['transactions'] as const,
   monthTransactions: (month: string, accountId: number | null = null) =>
     ['transactions', 'month', month, accountId ?? 'all'] as const,
@@ -395,7 +399,107 @@ export function useUpdateTransaction() {
         qc.invalidateQueries({ queryKey: queryKeys.rules }),
         // Hiding a transaction or changing its category can change the bills.
         qc.invalidateQueries({ queryKey: queryKeys.recurring }),
+        // A new tag name creates a tag; tag counts and reports change.
+        qc.invalidateQueries({ queryKey: queryKeys.tags }),
       ]),
+  })
+}
+
+/** Sets the category, tag, or hidden flag of many transactions at once (all or nothing). */
+export function useBulkUpdateTransactions() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['BulkTransactionUpdate']) =>
+      unwrap(api.POST('/api/v1/transactions/bulk', { body })),
+    onSuccess: () =>
+      Promise.all(
+        [queryKeys.reports, queryKeys.budgets, queryKeys.transactions, queryKeys.recurring, queryKeys.tags].map(
+          (queryKey) => qc.invalidateQueries({ queryKey }),
+        ),
+      ),
+  })
+}
+
+export function useTags() {
+  return useQuery({
+    queryKey: queryKeys.tags,
+    queryFn: () => unwrap(api.GET('/api/v1/tags')),
+    select: (d) => d.tags,
+  })
+}
+
+/** After a tag changes: transactions show its name, and its report and counts change. */
+function useInvalidateTags() {
+  const qc = useQueryClient()
+  return () =>
+    Promise.all([queryKeys.tags, queryKeys.transactions].map((queryKey) => qc.invalidateQueries({ queryKey })))
+}
+
+export function useRenameTag() {
+  const invalidate = useInvalidateTags()
+  return useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) =>
+      unwrap(api.PATCH('/api/v1/tags/{tagId}', { params: { path: { tagId: id } }, body: { name } })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeleteTag() {
+  const invalidate = useInvalidateTags()
+  return useMutation({
+    mutationFn: (id: number) => unwrap(api.DELETE('/api/v1/tags/{tagId}', { params: { path: { tagId: id } } })),
+    onSuccess: invalidate,
+  })
+}
+
+/** A tag's report; accountIds null means every account. */
+export function useTagReport(tagId: number | null, accountIds: number[] | null, includeCash: boolean) {
+  return useQuery({
+    queryKey: queryKeys.tagReport(tagId ?? 0, accountIds, includeCash),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/reports/tags/{tagId}', {
+          params: {
+            path: { tagId: tagId! },
+            query: { include_cash: includeCash, ...(accountIds ? { account_id: accountIds } : {}) },
+          },
+        }),
+      ),
+    enabled: tagId !== null,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Cash entries live only in tag reports, so only tags need refreshing. */
+function useInvalidateTagReports() {
+  const qc = useQueryClient()
+  return () => qc.invalidateQueries({ queryKey: queryKeys.tags })
+}
+
+export function useCreateCashEntry() {
+  const invalidate = useInvalidateTagReports()
+  return useMutation({
+    mutationFn: ({ tagId, body }: { tagId: number; body: Schemas['CashEntryCreate'] }) =>
+      unwrap(api.POST('/api/v1/tags/{tagId}/cash-entries', { params: { path: { tagId } }, body })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUpdateCashEntry() {
+  const invalidate = useInvalidateTagReports()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Schemas['CashEntryUpdate'] }) =>
+      unwrap(api.PATCH('/api/v1/cash-entries/{cashEntryId}', { params: { path: { cashEntryId: id } }, body })),
+    onSuccess: invalidate,
+  })
+}
+
+export function useDeleteCashEntry() {
+  const invalidate = useInvalidateTagReports()
+  return useMutation({
+    mutationFn: (id: number) =>
+      unwrap(api.DELETE('/api/v1/cash-entries/{cashEntryId}', { params: { path: { cashEntryId: id } } })),
+    onSuccess: invalidate,
   })
 }
 
