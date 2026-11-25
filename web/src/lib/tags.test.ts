@@ -97,7 +97,7 @@ describe('tagReportSlices', () => {
 })
 
 describe('bulkSummary', () => {
-  const food = { id: 8, name: 'Food', kind: 'expense', plaid_primary: null, custom: false, color: '#000000', budget_group: 'wants', icon: 'category' } as const
+  const food = { id: 8, name: 'Food', kind: 'expense', plaid_primary: null, custom: false, default_name: null, color: '#000000', budget_group: 'wants', icon: 'category' } as const
   const list = [txn(1, { category: food }), txn(2, { tag: vegas }), txn(3, { tag: { id: 9, name: 'Work' } })]
 
   it('says how many change category', () => {

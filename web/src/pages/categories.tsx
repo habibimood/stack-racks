@@ -56,8 +56,8 @@ export function CategoriesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-muted-foreground max-w-prose text-sm">
-          Pick a color and an icon for any category; they're used everywhere. Categories you create can also be
-          renamed or deleted.
+          Rename any category and pick its color and icon; they're used everywhere. Categories you create can also
+          change type or be deleted.
         </p>
         <Button onClick={() => setCreating(true)}>
           <Plus />
@@ -145,26 +145,29 @@ function CategoryRow({
     <li className="flex items-center gap-3 py-2">
       <ColorPicker color={c.color} label={`Color for ${c.name}`} disabled={saving} onChange={onColor} />
       <IconPicker icon={c.icon} color={c.color} label={`Icon for ${c.name}`} disabled={saving} onChange={onIcon} />
-      <span className="flex-1 truncate text-sm">{c.name}</span>
-      {c.custom && (
-        <>
-          <Badge variant="secondary">Custom</Badge>
-          <div className="-my-1 flex">
-            <Button variant="ghost" size="icon" className="text-muted-foreground size-8" aria-label={`Edit ${c.name}`} onClick={onEdit}>
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground hover:text-destructive size-8"
-              aria-label={`Delete ${c.name}`}
-              onClick={onDelete}
-            >
-              <Trash2 className="size-3.5" />
-            </Button>
-          </div>
-        </>
-      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm">{c.name}</span>
+        {c.default_name && c.default_name !== c.name && (
+          <span className="text-muted-foreground block truncate text-xs">Bank name: {c.default_name}</span>
+        )}
+      </span>
+      {c.custom && <Badge variant="secondary">Custom</Badge>}
+      <div className="-my-1 flex">
+        <Button variant="ghost" size="icon" className="text-muted-foreground size-8" aria-label={`Edit ${c.name}`} onClick={onEdit}>
+          <Pencil className="size-3.5" />
+        </Button>
+        {c.custom && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground hover:text-destructive size-8"
+            aria-label={`Delete ${c.name}`}
+            onClick={onDelete}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        )}
+      </div>
     </li>
   )
 }

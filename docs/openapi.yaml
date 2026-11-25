@@ -484,8 +484,10 @@ paths:
     patch:
       tags: [transactions]
       operationId: updateCategory
-      summary: Change a category's color, or rename a custom category or change its kind
-      description: Changing the kind re-checks transfer pairs. Built-in categories accept only `color` (409 otherwise).
+      summary: Rename a category, change its color, budget group or icon, or a custom category's kind
+      description: >-
+        Names are unique ignoring case (409 otherwise). Changing the kind re-checks transfer pairs.
+        Built-in categories can't change kind (409).
       requestBody:
         required: true
         content:
@@ -1845,7 +1847,7 @@ components:
 
     Category:
       type: object
-      required: [id, name, kind, plaid_primary, custom, color, budget_group, icon]
+      required: [id, name, kind, plaid_primary, custom, default_name, color, budget_group, icon]
       properties:
         id: {type: integer, format: int64}
         name: {type: string, examples: ['Food & Drink']}
@@ -1858,7 +1860,12 @@ components:
           type: boolean
           description: >-
             Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment)
-            cannot be renamed, deleted, or change kind; their color, budget group and icon can change.
+            cannot be deleted or change kind; their name, color, budget group and icon can change.
+        default_name:
+          type: [string, 'null']
+          description: >-
+            A built-in category's original name; send it as `name` to undo a rename. Null for
+            custom categories. Bank transactions are matched by Plaid category, never by name.
         color:
           $ref: '#/components/schemas/CategoryColor'
           description: Chart color, lowercase #rrggbb.
@@ -1921,7 +1928,7 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: Built-in categories accept only `color`, `budget_group` and `icon`.
+      description: Built-in categories accept everything but `kind`.
       properties:
         name: {type: string, minLength: 1, maxLength: 50}
         kind:

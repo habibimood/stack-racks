@@ -316,8 +316,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Change a category's color, or rename a custom category or change its kind
-         * @description Changing the kind re-checks transfer pairs. Built-in categories accept only `color` (409 otherwise).
+         * Rename a category, change its color, budget group or icon, or a custom category's kind
+         * @description Names are unique ignoring case (409 otherwise). Changing the kind re-checks transfer pairs. Built-in categories can't change kind (409).
          */
         patch: operations["updateCategory"];
         trace?: never;
@@ -1029,8 +1029,10 @@ export interface components {
             kind: components["schemas"]["CategoryKind"];
             /** @description Plaid PFC v2 primary, e.g. FOOD_AND_DRINK. Null for Credit Card Payment and custom categories. */
             plaid_primary: string | null;
-            /** @description Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment) cannot be renamed, deleted, or change kind; their color, budget group and icon can change. */
+            /** @description Created by the owner. Built-in categories (Plaid primaries and Credit Card Payment) cannot be deleted or change kind; their name, color, budget group and icon can change. */
             custom: boolean;
+            /** @description A built-in category's original name; send it as `name` to undo a rename. Null for custom categories. Bank transactions are matched by Plaid category, never by name. */
+            default_name: string | null;
             /** @description Chart color, lowercase */
             color: components["schemas"]["CategoryColor"];
             budget_group: components["schemas"]["BudgetGroup"];
@@ -1063,7 +1065,7 @@ export interface components {
             /** @description Defaults to `category`. */
             icon?: components["schemas"]["CategoryIcon"];
         };
-        /** @description Built-in categories accept only `color`, `budget_group` and `icon`. */
+        /** @description Built-in categories accept everything but `kind`. */
         CategoryUpdate: {
             name?: string;
             kind?: components["schemas"]["CategoryKind"];

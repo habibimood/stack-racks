@@ -120,7 +120,7 @@ func (q *Queries) DeleteRule(ctx context.Context, id int64) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color, budget_group, icon FROM categories WHERE id = ?1
+SELECT id, name, plaid_primary, created_at, kind, plaid_detailed, custom, color, budget_group, icon, default_name FROM categories WHERE id = ?1
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
@@ -137,6 +137,7 @@ func (q *Queries) GetCategory(ctx context.Context, id int64) (Category, error) {
 		&i.Color,
 		&i.BudgetGroup,
 		&i.Icon,
+		&i.DefaultName,
 	)
 	return i, err
 }
@@ -323,6 +324,21 @@ func (q *Queries) ListTransactionsMissingMatchKey(ctx context.Context) ([]ListTr
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameCategory = `-- name: RenameCategory :exec
+UPDATE categories SET name = ?1 WHERE id = ?2
+`
+
+type RenameCategoryParams struct {
+	Name string
+	ID   int64
+}
+
+// Renames any category, built-in included.
+func (q *Queries) RenameCategory(ctx context.Context, arg RenameCategoryParams) error {
+	_, err := q.db.ExecContext(ctx, renameCategory, arg.Name, arg.ID)
+	return err
 }
 
 const setCategoryBudgetGroup = `-- name: SetCategoryBudgetGroup :exec

@@ -1,7 +1,7 @@
 import { budgetHeat, formatShare, HEAT, heatLabel, mixHex, toSlices, UNCATEGORIZED_COLOR } from './report-chart'
 
 const cat = (id: number, name: string, color: string) => ({
-  id, name, color, kind: 'expense' as const, plaid_primary: null, custom: false, budget_group: 'wants' as const, icon: 'category',
+  id, name, color, kind: 'expense' as const, plaid_primary: null, custom: false, default_name: null, budget_group: 'wants' as const, icon: 'category',
 })
 
 describe('toSlices', () => {

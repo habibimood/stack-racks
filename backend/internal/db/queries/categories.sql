@@ -98,3 +98,7 @@ SELECT count(*) FROM categories WHERE custom = 1;
 
 -- name: SetCategoryBudgetGroup :exec
 UPDATE categories SET budget_group = sqlc.arg(budget_group) WHERE id = sqlc.arg(id);
+
+-- Renames any category, built-in included.
+-- name: RenameCategory :exec
+UPDATE categories SET name = sqlc.arg(name) WHERE id = sqlc.arg(id);

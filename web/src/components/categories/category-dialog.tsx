@@ -30,8 +30,8 @@ const KINDS: { value: Kind; label: string; hint: string }[] = [
 const NAME_MAX = 50
 
 /**
- * Creates a custom category, or edits one (name, kind, color). Built-in
- * categories only change color, which the list does in place.
+ * Creates a custom category, or edits one (name, kind, color, icon). Built-in
+ * categories can be renamed (and reset to their bank name) but keep their kind.
  */
 export function CategoryDialog({
   open,
@@ -40,7 +40,7 @@ export function CategoryDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The custom category to edit; omit to create one. */
+  /** The category to edit; omit to create one. */
   category?: Category
 }) {
   return (
@@ -66,6 +66,8 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
   const [icon, setIcon] = useState(category?.icon ?? DEFAULT_ICON)
 
   const trimmed = name.trim()
+  const builtIn = category !== undefined && !category.custom
+  const defaultName = category?.default_name ?? null
   const save = () => {
     if (!trimmed) return
     if (category) {
@@ -121,16 +123,33 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
             value={name}
             maxLength={NAME_MAX}
             autoFocus
-            placeholder="e.g. Coffee"
+            placeholder={defaultName ?? 'e.g. Coffee'}
             disabled={mutation.isPending}
             onChange={(e) => setName(e.target.value)}
           />
         </div>
+        {builtIn && defaultName && (
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+            <span>The bank calls it {defaultName}. Renaming doesn't change which transactions land here.</span>
+            {trimmed !== defaultName && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs"
+                disabled={mutation.isPending}
+                onClick={() => setName(defaultName)}
+              >
+                Reset to {defaultName}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-kind`}>Type</Label>
-        <Select value={kind} disabled={mutation.isPending} onValueChange={(v) => setKind(v as Kind)}>
+        <Select value={kind} disabled={mutation.isPending || builtIn} onValueChange={(v) => setKind(v as Kind)}>
           <SelectTrigger id={`${id}-kind`} className="w-full">
             <SelectValue />
           </SelectTrigger>
@@ -142,7 +161,10 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
             ))}
           </SelectContent>
         </Select>
-        <p className="text-muted-foreground text-xs">{KINDS.find((k) => k.value === kind)?.hint}</p>
+        <p className="text-muted-foreground text-xs">
+          {KINDS.find((k) => k.value === kind)?.hint}
+          {builtIn && ' Built-in categories keep their type.'}
+        </p>
       </div>
 
       {mutation.error && (

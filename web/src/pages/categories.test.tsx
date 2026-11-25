@@ -8,7 +8,7 @@ import { pickOption } from '@/test/select'
 
 const future = new Date(Date.now() + 3600_000).toISOString()
 const cat = (id: number, name: string, color: string, kind = 'expense', custom = false, icon = 'category') => ({
-  id, name, color, kind, plaid_primary: null, custom, icon,
+  id, name, color, kind, plaid_primary: null, custom, icon, default_name: custom ? null : name,
 })
 const food = cat(8, 'Food & Drink', '#f59e0b', 'expense', false, 'restaurant')
 const income = cat(1, 'Income', '#22c55e', 'income')
@@ -39,11 +39,14 @@ function api(calls: Call[], opts: { deleteCategory?: 'ok' | 'in-use'; rules?: un
       categories = categories.map((c) => (c.id === 30 ? { ...c, name: 'Cafés' } : c))
       return json(200, { ...coffee, name: 'Cafés' })
     },
-    'PATCH /api/v1/categories/8': (req) => {
+    'PATCH /api/v1/categories/8': ((req: Request) => {
+      const body = req.clone().json() as Promise<object>
       void record(req)
-      categories = categories.map((c) => (c.id === 8 ? { ...c, icon: 'local_pizza' } : c))
-      return json(200, { ...food, icon: 'local_pizza' })
-    },
+      return body.then((b) => {
+        categories = categories.map((c) => (c.id === 8 ? { ...c, ...b } : c))
+        return json(200, categories.find((c) => c.id === 8))
+      })
+    }) as unknown as (req: Request) => Response,
     'DELETE /api/v1/categories/30': (req) => {
       void record(req)
       if (opts.deleteCategory === 'in-use') {
@@ -90,15 +93,42 @@ describe('categories page', () => {
     expect(await within(screen.getByRole('list', { name: 'Income' })).findByText('Side gig')).toBeInTheDocument()
   })
 
-  it('renames a custom category; built-ins only change color', async () => {
+  it('renames a built-in category, keeps its type, and resets it', async () => {
+    const calls: Call[] = []
+    api(calls)
+    renderAt('/categories')
+
+    const expenses = await screen.findByRole('list', { name: 'Expenses' })
+    expect(screen.queryByRole('button', { name: 'Delete Food & Drink' })).not.toBeInTheDocument()
+    await userEvent.click(within(expenses).getByRole('button', { name: 'Edit Food & Drink' }))
+    let form = screen.getByRole('form', { name: 'Edit Food & Drink' })
+    expect(within(form).getByLabelText('Type')).toBeDisabled()
+    expect(within(form).queryByRole('button', { name: /Reset to/ })).not.toBeInTheDocument()
+    await userEvent.clear(within(form).getByLabelText('Name'))
+    await userEvent.type(within(form).getByLabelText('Name'), 'Eating Out')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/categories/8', body: { name: 'Eating Out' } }]),
+    )
+    expect(await within(expenses).findByText('Eating Out')).toBeInTheDocument()
+    expect(within(expenses).getByText('Bank name: Food & Drink')).toBeInTheDocument()
+
+    await userEvent.click(within(expenses).getByRole('button', { name: 'Edit Eating Out' }))
+    form = screen.getByRole('form', { name: 'Edit Eating Out' })
+    await userEvent.click(within(form).getByRole('button', { name: 'Reset to Food & Drink' }))
+    expect(within(form).getByLabelText('Name')).toHaveValue('Food & Drink')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.at(-1)).toEqual({ method: 'PATCH', path: '/api/v1/categories/8', body: { name: 'Food & Drink' } }))
+    await waitFor(() => expect(within(expenses).queryByText('Bank name: Food & Drink')).not.toBeInTheDocument())
+  })
+
+  it('renames a custom category', async () => {
     const calls: Call[] = []
     api(calls)
     renderAt('/categories')
 
     const expenses = await screen.findByRole('list', { name: 'Expenses' })
     expect(within(expenses).getByText('Coffee')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Edit Food & Drink' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete Food & Drink' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Edit Coffee' }))
     const name = within(screen.getByRole('form', { name: 'Edit Coffee' })).getByLabelText('Name')

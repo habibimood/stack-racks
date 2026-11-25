@@ -20,6 +20,7 @@ type categoryJSON struct {
 	Kind         string  `json:"kind"`
 	PlaidPrimary *string `json:"plaid_primary"`
 	Custom       bool    `json:"custom"`
+	DefaultName  *string `json:"default_name"`
 	Color        string  `json:"color"`
 	BudgetGroup  string  `json:"budget_group"`
 	Icon         string  `json:"icon"`
@@ -30,7 +31,7 @@ func toCategoryJSON(c *transactions.Category) *categoryJSON {
 		return nil
 	}
 	return &categoryJSON{
-		ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary, Custom: c.Custom, Color: c.Color,
+		ID: c.ID, Name: c.Name, Kind: c.Kind, PlaidPrimary: c.PlaidPrimary, Custom: c.Custom, DefaultName: c.DefaultName, Color: c.Color,
 		BudgetGroup: c.BudgetGroup, Icon: c.Icon,
 	}
 }
