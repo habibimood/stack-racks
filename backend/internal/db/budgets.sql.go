@@ -151,7 +151,7 @@ func (q *Queries) ListBudgetOverrides(ctx context.Context, month string) ([]List
 }
 
 const listTransactionsInRange = `-- name: ListTransactionsInRange :many
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id FROM transactions
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id FROM transactions
 WHERE date >= ?1 AND date <= ?2
 ORDER BY date, id
 `
@@ -198,6 +198,7 @@ func (q *Queries) ListTransactionsInRange(ctx context.Context, arg ListTransacti
 			&i.TransferMatchID,
 			&i.MatchKey,
 			&i.RuleCategoryID,
+			&i.TagID,
 		); err != nil {
 			return nil, err
 		}

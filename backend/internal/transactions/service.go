@@ -1,6 +1,6 @@
 // Package transactions reads transactions and applies the user's edits.
 // Transactions are created only by package ingest; the user may change only
-// the category, display name, notes, and hidden flag.
+// the category, display name, notes, hidden flag, and tag.
 package transactions
 
 import (
@@ -84,6 +84,7 @@ type Transaction struct {
 	PlaidCategoryDetailed *string
 	Notes                 *string
 	Hidden                bool
+	Tag                   *TagRef
 	Pending               bool
 	// TransferMatchID is the other side of an internal transfer, if paired.
 	TransferMatchID *int64
@@ -139,6 +140,7 @@ func categoryMap(ctx context.Context, q *db.Queries) (map[int64]Category, error)
 type ListFilter struct {
 	AccountID      *int64
 	CategoryID     *int64
+	TagID          *int64
 	From, To       *string // YYYY-MM-DD, inclusive
 	IncludeHidden  bool
 	IncludeRemoved bool
@@ -179,6 +181,9 @@ func (s *Service) List(ctx context.Context, f ListFilter) (Page, error) {
 	}
 	if f.CategoryID != nil {
 		p.CategoryID = *f.CategoryID
+	}
+	if f.TagID != nil {
+		p.TagID = *f.TagID
 	}
 	if f.From != nil {
 		p.FromDate = *f.From
@@ -253,6 +258,7 @@ type UpdateInput struct {
 	SetNotes       bool
 	Notes          *string
 	Hidden         *bool
+	Tag            TagChoice
 }
 
 func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transaction, error) {
@@ -271,14 +277,7 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 		return Transaction{}, fmt.Errorf("get transaction: %w", err)
 	}
 
-	p := db.UpdateTransactionUserFieldsParams{
-		CategoryID:  row.CategoryID,
-		DisplayName: row.DisplayName,
-		Notes:       row.Notes,
-		Hidden:      row.Hidden,
-		Now:         database.FormatTimestamp(s.now()),
-		ID:          id,
-	}
+	p := userFields(row, database.FormatTimestamp(s.now()))
 	if in.CreateRule && (!in.SetCategory || in.CategoryID == nil) {
 		return Transaction{}, &ValidationError{"create_rule", "requires a category_id"}
 	}
@@ -328,6 +327,9 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 	if in.Hidden != nil {
 		p.Hidden = boolInt(*in.Hidden)
 	}
+	if p.TagID, err = resolveTag(ctx, q, in.Tag, row.TagID, p.Now); err != nil {
+		return Transaction{}, err
+	}
 
 	if err := q.UpdateTransactionUserFields(ctx, p); err != nil {
 		return Transaction{}, fmt.Errorf("update transaction: %w", err)
@@ -371,6 +373,14 @@ func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]T
 			partnerIDs = append(partnerIDs, r.TransferMatchID.Int64)
 		}
 	}
+	tagRows, err := q.ListTagNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list tags: %w", err)
+	}
+	tags := make(map[int64]TagRef, len(tagRows))
+	for _, t := range tagRows {
+		tags[t.ID] = TagRef{ID: t.ID, Name: t.Name}
+	}
 	ruleRows, err := q.ListRuleIDsByMatchKey(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list rules: %w", err)
@@ -395,6 +405,9 @@ func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]T
 		t, err := fromRow(r, cats)
 		if err != nil {
 			return nil, err
+		}
+		if tag, ok := tags[r.TagID.Int64]; ok && r.TagID.Valid {
+			t.Tag = &tag
 		}
 		if id, ok := ruleByKey[r.MatchKey.String]; ok && r.MatchKey.String != "" {
 			t.RuleID = &id

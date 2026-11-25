@@ -42,6 +42,17 @@ type BudgetOverride struct {
 	UpdatedAt   string
 }
 
+type CashEntry struct {
+	ID          int64
+	TagID       int64
+	Date        string
+	AmountCents int64
+	Description string
+	Notes       sql.NullString
+	CreatedAt   string
+	UpdatedAt   string
+}
+
 type Category struct {
 	ID            int64
 	Name          string
@@ -127,6 +138,13 @@ type Setting struct {
 	DisplayName        string
 }
 
+type Tag struct {
+	ID        int64
+	Name      string
+	CreatedAt string
+	UpdatedAt string
+}
+
 type Transaction struct {
 	ID                    int64
 	AccountID             int64
@@ -153,6 +171,7 @@ type Transaction struct {
 	TransferMatchID       sql.NullInt64
 	MatchKey              sql.NullString
 	RuleCategoryID        sql.NullInt64
+	TagID                 sql.NullInt64
 }
 
 type UserCredential struct {
