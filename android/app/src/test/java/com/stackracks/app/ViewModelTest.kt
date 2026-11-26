@@ -78,8 +78,27 @@ class LoginViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     @get:Rule val tmp = TemporaryFolder()
 
+    private val vault = FakeVault(saved = true)
+    private val pending = com.stackracks.app.server.PendingEnrollment()
+
     private fun vm(auth: FakeAuth) = runBlocking {
-        LoginViewModel(auth, sessionStore(tmp.root)).apply { minSpinnerMillis = 0 }
+        LoginViewModel(auth, sessionStore(tmp.root), vault, pending).apply { minSpinnerMillis = 0 }
+    }
+
+    @Test fun aTypedLoginReplacesTheSavedPasswordAndOffersFingerprint() {
+        val v = vm(FakeAuth())
+        v.onPasswordChange("typed-pw")
+        v.submit()
+        assertNull(vault.stored)
+        assertEquals("typed-pw", pending.password.value)
+    }
+
+    @Test fun noOfferWithoutAScreenLock() {
+        vault.canUse = false
+        val v = vm(FakeAuth())
+        v.onPasswordChange("typed-pw")
+        v.submit()
+        assertNull(pending.password.value)
     }
 
     @Test fun startsWithTheDebugServerAndNeedsAPassword() {
@@ -539,7 +558,7 @@ class ProfileViewModelTest {
 
     @Test fun savesNameAndAlertAndValidates() {
         val settings = FakeSettings()
-        val v = com.stackracks.app.ui.settings.ProfileViewModel(settings, prefs())
+        val v = com.stackracks.app.ui.settings.ProfileViewModel(settings, prefs(), FakeVault())
         assertEquals("Sam", v.state.value.nameText)
         v.setName("  Alex ")
         v.saveName()
@@ -713,5 +732,64 @@ class TagsViewModelTest {
         assertEquals(com.stackracks.app.ui.reports.ReportMode.Tags, v.state.value.mode)
         assertEquals(2L, v.state.value.tag!!.id)
         assertNull(link.tag.value)
+    }
+}
+
+class AppGateTest {
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun app(auth: FakeAuth, vault: FakeVault, store: com.stackracks.app.server.SessionStore, pending: com.stackracks.app.server.PendingEnrollment = com.stackracks.app.server.PendingEnrollment()) =
+        com.stackracks.app.ui.AppViewModel(store, auth, FakeSettings(), vault, pending, com.stackracks.app.ui.reports.ReportLink())
+
+    @Test fun unlockWithAValidSessionJustOpens() = runBlocking {
+        val store = sessionStore(tmp.root).apply { signIn("http://127.0.0.1:8080", "tok", "2099-01-01T00:00:00Z") }
+        val auth = FakeAuth()
+        val v = app(auth, FakeVault(saved = true), store)
+        assertTrue(v.gate.value.locked)
+        v.unlock()
+        assertFalse(v.gate.value.locked)
+        assertTrue(auth.calls.isEmpty())
+    }
+
+    @Test fun unlockWithoutASessionLogsInWithTheSavedPassword() = runBlocking {
+        val auth = FakeAuth()
+        val v = app(auth, FakeVault(saved = true), sessionStore(tmp.root))
+        v.unlock()
+        assertEquals(listOf("http://127.0.0.1:8080" to "saved-pw"), auth.calls)
+        assertFalse(v.gate.value.locked)
+    }
+
+    @Test fun aChangedPasswordDropsTheSavedOne() = runBlocking {
+        val auth = FakeAuth().apply { result = Result.failure(ApiException(401, "Wrong password")) }
+        val vault = FakeVault(saved = true)
+        val v = app(auth, vault, sessionStore(tmp.root))
+        v.unlock()
+        assertNull(vault.stored)
+        assertTrue(v.gate.value.usePassword)
+        assertEquals("Your password changed. Log in with the new one.", v.gate.value.notice)
+    }
+
+    @Test fun cancelStaysOnTheUnlockScreenAndNewFingerprintsNeedThePassword() = runBlocking {
+        val vault = FakeVault(saved = true).apply { next = com.stackracks.app.server.UnlockResult.Cancelled }
+        val v = app(FakeAuth(), vault, sessionStore(tmp.root))
+        v.unlock()
+        assertTrue(v.gate.value.locked)
+        assertFalse(v.gate.value.unlocking)
+        vault.next = com.stackracks.app.server.UnlockResult.Invalidated
+        v.unlock()
+        assertTrue(v.gate.value.usePassword)
+    }
+
+    @Test fun offerSavesAndLogoutForgets() = runBlocking {
+        val vault = FakeVault()
+        val pending = com.stackracks.app.server.PendingEnrollment().apply { offer("typed-pw") }
+        val v = app(FakeAuth(), vault, sessionStore(tmp.root), pending)
+        assertTrue(v.offer.value)
+        v.acceptOffer()
+        assertEquals("typed-pw", vault.stored)
+        assertNull(pending.password.value)
+        v.logout()
+        assertNull(vault.stored)
     }
 }

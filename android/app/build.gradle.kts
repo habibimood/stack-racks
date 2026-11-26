@@ -63,6 +63,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.biometric) // BiometricPrompt for fingerprint sign-in (owner approved, step 7a)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

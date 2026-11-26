@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.stackracks.app.BuildConfig
 import com.stackracks.app.server.ApiException
 import com.stackracks.app.server.AuthRepository
+import com.stackracks.app.server.PasswordVault
+import com.stackracks.app.server.PendingEnrollment
 import com.stackracks.app.server.ServerUrlCheck
 import com.stackracks.app.server.SessionStore
 import com.stackracks.app.server.checkServerUrl
@@ -36,6 +38,8 @@ data class LoginUiState(
 class LoginViewModel @Inject constructor(
     private val auth: AuthRepository,
     session: SessionStore,
+    private val vault: PasswordVault,
+    private val pending: PendingEnrollment,
 ) : ViewModel() {
     /** Debug builds may use http://127.0.0.1 (adb reverse); release builds need HTTPS. */
     internal var allowLocalHttp: Boolean = BuildConfig.DEBUG
@@ -75,6 +79,11 @@ class LoginViewModel @Inject constructor(
             }
             val waited = System.currentTimeMillis() - started
             if (waited < minSpinnerMillis) delay(minSpinnerMillis - waited)
+            if (failure == null) {
+                // A typed password replaces any saved one; offer fingerprint sign-in with it.
+                vault.clear()
+                if (vault.available()) pending.offer(current.password)
+            }
             // Signed in: the app switches screens. The password is not kept.
             _state.update {
                 if (failure == null) it.copy(password = "", submitting = false)

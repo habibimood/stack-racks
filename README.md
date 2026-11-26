@@ -10,7 +10,7 @@ Backend in progress: auth, accounts, and Plaid sync (including transfer handling
 
 ## Features (MVP)
 
-- Single-user login (2FA planned for the hardening step)
+- Single-user login (fingerprint sign-in on Android)
 - Accounts (checking, savings, credit card) with balances
 - Bank sync through Plaid, with CSV import as a fallback
 - Unified, searchable transaction list across all accounts
@@ -61,7 +61,7 @@ Copy `.env.example` to `.env` and fill in values once it exists. Never commit `.
 ## Security
 
 - Hosted privately; reachable only over Tailscale
-- Password hashed with argon2id; TOTP 2FA planned for the hardening step
+- Password hashed with argon2id; on Android it can be saved behind a fingerprint (Keystore)
 - Plaid access tokens encrypted at rest; keys kept in environment secrets
 - Encrypted, tested backups
 - Bank login credentials are never stored
@@ -74,7 +74,7 @@ Copy `.env.example` to `.env` and fill in values once it exists. Never commit `.
 4. ~~Budgets and monthly report endpoints~~ (done)
 5. React web app
 6. Kotlin Android app (read-heavy to start)
-7. Biometrics, 2FA, backups, and hardening
+7. Biometrics, backups, and hardening
 
 `CLAUDE.md` holds the detailed status checklist.
 

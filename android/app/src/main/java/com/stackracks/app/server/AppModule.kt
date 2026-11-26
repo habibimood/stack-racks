@@ -144,4 +144,5 @@ abstract class BindingsModule {
     @Binds abstract fun accounts(impl: ApiAccountsRepository): AccountsRepository
     @Binds abstract fun rules(impl: ApiRulesRepository): RulesRepository
     @Binds abstract fun tags(impl: ApiTagsRepository): TagsRepository
+    @Binds abstract fun vault(impl: KeystorePasswordVault): PasswordVault
 }
