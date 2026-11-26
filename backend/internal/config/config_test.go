@@ -10,7 +10,7 @@ import (
 )
 
 func clearEnv(t *testing.T) {
-	for _, k := range []string{"PF_DB_PATH", "PF_LISTEN_ADDR", "PF_SESSION_TTL", "PF_PLAID_ENV", "PF_PLAID_CLIENT_ID",
+	for _, k := range []string{"PF_DB_PATH", "PF_LISTEN_ADDR", "PF_SESSION_TTL", "PF_SESSION_IDLE_TIMEOUT", "PF_PLAID_ENV", "PF_PLAID_CLIENT_ID",
 		"PF_PLAID_SECRET", "PF_TOKEN_ENCRYPTION_KEY", "PF_PLAID_SYNC_INTERVAL", "PF_PLAID_LINK_CUSTOMIZATION", "PF_TEST_A", "PF_TEST_B", "PF_TEST_C", "PF_TEST_D"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
@@ -25,6 +25,19 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.Plaid.Enabled() || cfg.Plaid.Env != "sandbox" || cfg.Plaid.SyncInterval.Hours() != 24 {
 		t.Fatalf("unexpected plaid defaults: %+v", cfg.Plaid)
+	}
+	if cfg.SessionIdle.Hours() != 336 {
+		t.Fatalf("idle timeout default = %v, want 336h", cfg.SessionIdle)
+	}
+}
+
+func TestSessionIdleTimeout(t *testing.T) {
+	for v, ok := range map[string]bool{"0": true, "1h": true, "30s": false, "soon": false} {
+		clearEnv(t)
+		t.Setenv("PF_SESSION_IDLE_TIMEOUT", v)
+		if _, err := config.Load(); (err == nil) != ok {
+			t.Errorf("PF_SESSION_IDLE_TIMEOUT=%s: err = %v", v, err)
+		}
 	}
 }
 

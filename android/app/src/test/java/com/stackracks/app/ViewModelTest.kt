@@ -42,6 +42,12 @@ private class FakeAuth : AuthRepository {
         result.getOrThrow()
     }
     override suspend fun logout() = Unit
+    var logoutAllError: Exception? = null
+    var loggedOutAll = false
+    override suspend fun logoutAll() {
+        logoutAllError?.let { throw it }
+        loggedOutAll = true
+    }
 }
 
 private open class FakeFinance : FinanceRepository {
@@ -779,6 +785,18 @@ class AppGateTest {
         vault.next = com.stackracks.app.server.UnlockResult.Invalidated
         v.unlock()
         assertTrue(v.gate.value.usePassword)
+    }
+
+    @Test fun logoutEverywhereNeedsTheServer() = runBlocking {
+        val auth = FakeAuth().apply { logoutAllError = IOException("offline") }
+        val vault = FakeVault(saved = true)
+        val v = app(auth, vault, sessionStore(tmp.root))
+        assertEquals("Can't reach the server. Check that it's running and your phone can reach it.", v.logoutEverywhere())
+        assertEquals("saved-pw", vault.stored) // nothing changed here
+        auth.logoutAllError = null
+        assertNull(v.logoutEverywhere())
+        assertTrue(auth.loggedOutAll)
+        assertNull(vault.stored)
     }
 
     @Test fun offerSavesAndLogoutForgets() = runBlocking {

@@ -89,6 +89,22 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/logout-all:
+    post:
+      tags: [auth]
+      operationId: logoutAll
+      summary: Revoke every session, on every device
+      description: >-
+        Signs out the web app and every phone, this one included. Each needs the
+        password (or Android's saved fingerprint password) to log in again.
+      responses:
+        '204':
+          description: Every session revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/auth/session:
     get:
       tags: [auth]

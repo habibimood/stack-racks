@@ -16,10 +16,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stackracks.app.ui.components.ConfirmDialog
 import com.stackracks.app.ui.components.SymbolIcon
+import kotlinx.coroutines.launch
 
 /** One row in a settings list: an icon, a name, a line under it, and ">". */
 data class SettingsLink(val icon: String, val label: String, val detail: String, val onClick: () -> Unit)
@@ -68,8 +72,13 @@ fun SettingsScreen(
     onTags: () -> Unit,
     onRules: () -> Unit,
     onLogout: () -> Unit,
+    onLogoutEverywhere: suspend () -> String? = { null },
 ) {
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
+    var confirmEverywhere by rememberSaveable { mutableStateOf(false) }
+    var everywhereSaving by remember { mutableStateOf(false) }
+    var everywhereError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -91,6 +100,27 @@ fun SettingsScreen(
             SymbolIcon("logout", MaterialTheme.colorScheme.onError, size = 20.sp)
             Text("Log out", Modifier.padding(start = 8.dp))
         }
+        OutlinedButton(onClick = { everywhereError = null; confirmEverywhere = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Log out everywhere", color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (confirmEverywhere) {
+        ConfirmDialog(
+            title = "Log out on every device?",
+            text = "Every browser and phone signed in to Stack Racks is signed out, this one too, and this phone forgets its saved password.",
+            confirmLabel = "Log out everywhere",
+            saving = everywhereSaving,
+            error = everywhereError,
+            onConfirm = {
+                everywhereSaving = true
+                scope.launch {
+                    everywhereError = onLogoutEverywhere()
+                    everywhereSaving = false
+                    if (everywhereError == null) confirmEverywhere = false
+                }
+            },
+            onDismiss = { confirmEverywhere = false },
+        )
     }
     if (confirmLogout) {
         ConfirmDialog(

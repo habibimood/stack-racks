@@ -267,3 +267,50 @@ func TestLoginLimiter(t *testing.T) {
 		t.Fatal("success should clear the lockout")
 	}
 }
+
+func TestIdleSessionsEnd(t *testing.T) {
+	svc, clock := newService(t)
+	svc.SetIdleTimeout(10 * time.Minute)
+	ctx := context.Background()
+	if err := svc.SetPassword(ctx, goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	tok, _, _ := svc.Login(ctx, goodPassword)
+
+	// Each use pushes the idle deadline out.
+	clock.Advance(9 * time.Minute)
+	if _, err := svc.Authenticate(ctx, tok); err != nil {
+		t.Fatalf("used within the idle window: %v", err)
+	}
+	clock.Advance(9 * time.Minute)
+	if _, err := svc.Authenticate(ctx, tok); err != nil {
+		t.Fatalf("used again within the window: %v", err)
+	}
+	clock.Advance(10 * time.Minute)
+	if _, err := svc.Authenticate(ctx, tok); !errors.Is(err, auth.ErrInvalidSession) {
+		t.Fatalf("idle session: err = %v", err)
+	}
+	// It was revoked, not just refused: turning the timeout off doesn't bring it back.
+	svc.SetIdleTimeout(0)
+	if _, err := svc.Authenticate(ctx, tok); !errors.Is(err, auth.ErrInvalidSession) {
+		t.Fatalf("revoked idle session came back: err = %v", err)
+	}
+}
+
+func TestLogoutAllRevokesEverySession(t *testing.T) {
+	svc, _ := newService(t)
+	ctx := context.Background()
+	if err := svc.SetPassword(ctx, goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	web, _, _ := svc.Login(ctx, goodPassword)
+	phone, _, _ := svc.Login(ctx, goodPassword)
+	if err := svc.LogoutAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{web, phone} {
+		if _, err := svc.Authenticate(ctx, tok); !errors.Is(err, auth.ErrInvalidSession) {
+			t.Fatalf("session survived logout-all: err = %v", err)
+		}
+	}
+}

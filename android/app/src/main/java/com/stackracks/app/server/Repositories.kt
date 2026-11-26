@@ -29,6 +29,9 @@ interface AuthRepository {
 
     /** Revokes the session on the server when it can, and always forgets it here. */
     suspend fun logout()
+
+    /** Revokes every session on every device (throws if the server can't be reached), then forgets it here. */
+    suspend fun logoutAll()
 }
 
 @Singleton
@@ -40,6 +43,11 @@ class ApiAuthRepository @Inject constructor(
         session.useServer(serverUrl)
         val res = apiCall { api.login(LoginRequest(password)) }
         session.signIn(serverUrl, res.token, res.expiresAt)
+    }
+
+    override suspend fun logoutAll() {
+        apiCall { api.logoutAll() }
+        session.signOut()
     }
 
     override suspend fun logout() {

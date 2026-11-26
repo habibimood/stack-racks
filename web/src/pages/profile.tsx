@@ -99,31 +99,42 @@ export function ProfilePage() {
 
 function SessionCard() {
   const signOut = useSignOut()
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState<'here' | 'everywhere' | null>(null)
   const [pending, setPending] = useState(false)
+  const everywhere = confirming === 'everywhere'
   return (
     <Card>
       <CardHeader>
         <CardTitle>Session</CardTitle>
         <CardDescription>You stay signed in on this tab until you log out or close the browser.</CardDescription>
       </CardHeader>
-      <CardContent>
-        <Button variant="destructive" onClick={() => setConfirming(true)}>
+      <CardContent className="flex flex-wrap gap-2">
+        <Button variant="destructive" onClick={() => setConfirming('here')}>
           <LogOut />
           Log out
         </Button>
+        <Button variant="outline" className="text-destructive" onClick={() => setConfirming('everywhere')}>
+          Log out everywhere
+        </Button>
         <ConfirmDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          title="Are you sure you want to log out?"
-          confirmLabel="Log out"
+          open={confirming !== null}
+          onOpenChange={(open) => !open && setConfirming(null)}
+          title={everywhere ? 'Log out on every device?' : 'Are you sure you want to log out?'}
+          confirmLabel={everywhere ? 'Log out everywhere' : 'Log out'}
           pending={pending}
           onConfirm={() => {
             setPending(true)
-            void signOut()
+            void signOut({ everywhere })
           }}
         >
-          <p>You'll need your password to sign in again.</p>
+          {everywhere ? (
+            <p>
+              Every browser and phone signed in to Stack Racks is signed out, this one too. Phones with fingerprint
+              sign-in can sign back in with it; to stop that, change the password.
+            </p>
+          ) : (
+            <p>You'll need your password to sign in again.</p>
+          )}
         </ConfirmDialog>
       </CardContent>
     </Card>

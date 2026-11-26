@@ -118,6 +118,22 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Signs out every device. The server has to hear it (unlike a plain logout), so a failure
+     * is reported and this phone stays signed in.
+     */
+    suspend fun logoutEverywhere(): String? = try {
+        auth.logoutAll()
+        pending.take()
+        vault.clear()
+        _gate.update { GateState(locked = false) }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.userMessage()
+    }
+
     /** Asks for a fingerprint, then opens the app (logging in again if the session ended). */
     fun unlock() {
         if (_gate.value.unlocking) return
@@ -238,7 +254,7 @@ fun StackRacksApp(viewModel: AppViewModel = hiltViewModel()) {
             UnlockScreen(gate, onUnlock = viewModel::unlock, onUsePassword = viewModel::usePassword)
         !session.signedIn -> LoginRoute(notice = gate.notice)
         else -> {
-            SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, onLogout = viewModel::logout)
+            SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, onLogout = viewModel::logout, onLogoutEverywhere = viewModel::logoutEverywhere)
             if (offer) {
                 ConfirmDialog(
                     title = "Sign in with your fingerprint next time?",
@@ -254,7 +270,7 @@ fun StackRacksApp(viewModel: AppViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun SignedIn(name: String?, reportLink: ReportLink, onLogout: () -> Unit) {
+private fun SignedIn(name: String?, reportLink: ReportLink, onLogout: () -> Unit, onLogoutEverywhere: suspend () -> String?) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -317,6 +333,7 @@ private fun SignedIn(name: String?, reportLink: ReportLink, onLogout: () -> Unit
                     onTags = { nav.navigate(Routes.TAGS) },
                     onRules = { nav.navigate(Routes.RULES) },
                     onLogout = onLogout,
+                    onLogoutEverywhere = onLogoutEverywhere,
                 )
             }
             composable(Routes.PROFILE) { ProfileRoute(padding) }
