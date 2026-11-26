@@ -20,10 +20,10 @@ import com.stackracks.app.money.formatMonth
 
 /** Left and right arrows around "November 2026". No months after the current one. */
 @Composable
-fun MonthSwitcher(month: String, isCurrent: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+fun MonthSwitcher(month: String, isCurrent: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier, canPrevious: Boolean = true) {
     Row(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onPrevious, modifier = Modifier.semantics { contentDescription = "Previous month" }) {
-            SymbolIcon("chevron_left", MaterialTheme.colorScheme.onSurface, size = 26.sp)
+        IconButton(onClick = onPrevious, enabled = canPrevious, modifier = Modifier.semantics { contentDescription = "Previous month" }) {
+            SymbolIcon("chevron_left", if (canPrevious) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f), size = 26.sp)
         }
         Text(
             formatMonth(month),

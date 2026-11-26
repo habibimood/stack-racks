@@ -332,3 +332,22 @@ class BudgetLogicTest {
         assertEquals(listOf("spent", "saved"), split.slices.map { it.key })
     }
 }
+
+class RecurringLogicTest {
+    @Test fun calendarStartsOnSunday() {
+        val weeks = com.stackracks.app.ui.budget.calendarWeeks("2026-11")
+        assertEquals("2026-11-01", weeks[0][0]) // November 1, 2026 is a Sunday
+        assertEquals(5, weeks.size)
+        assertNull(weeks.last().last())
+        val feb = com.stackracks.app.ui.budget.calendarWeeks("2026-02")
+        assertEquals(listOf(null, null, null, null, null, null, null).size, feb[0].size)
+        assertEquals("2026-02-01", feb[0][0])
+    }
+
+    @Test fun whatIfAddsTheServersAmounts() {
+        val bills = listOf(bill("a", "2026-12-01"), bill("b", "2026-12-05"))
+        val w = com.stackracks.app.ui.budget.whatIf(bills, setOf("b"))
+        assertEquals(1, w.count)
+        assertEquals(bills[1].yearlyCents, w.yearlyCents)
+    }
+}

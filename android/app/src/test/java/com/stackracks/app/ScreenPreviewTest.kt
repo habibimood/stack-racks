@@ -162,4 +162,22 @@ class ScreenPreviewTest {
         compose.setContent { Themed(false) { com.stackracks.app.ui.budget.BudgetScreen(state, PaddingValues(), com.stackracks.app.ui.budget.BudgetActions(null)) } }
         save("budget-light")
     }
+
+    @Test fun recurring() {
+        val e = com.stackracks.api.models.BillEntry.Kind.bill
+        val data = com.stackracks.api.models.Recurring(
+            month = "2026-11", today = "2026-11-25",
+            bills = listOf(bill("a", "2026-11-20", "Phone"), bill("b", "2026-12-01", "Streaming")),
+            calendar = listOf(
+                com.stackracks.api.models.BillEntry("2026-11-03", e, "b", "Streaming", 1_500, com.stackracks.api.models.BillEntry.Status.paid),
+                com.stackracks.api.models.BillEntry("2026-11-14", com.stackracks.api.models.BillEntry.Kind.paycheck, "p", "Payroll", 250_000, com.stackracks.api.models.BillEntry.Status.paid),
+                com.stackracks.api.models.BillEntry("2026-11-20", e, "a", "Phone", 1_500, com.stackracks.api.models.BillEntry.Status.late),
+                com.stackracks.api.models.BillEntry("2026-11-28", com.stackracks.api.models.BillEntry.Kind.paycheck, "p", "Payroll", 250_000, com.stackracks.api.models.BillEntry.Status.due),
+            ),
+            dismissed = emptyList(), monthlyCents = 3_000, yearlyCents = 36_000, paidCents = 1_500, dueCents = 1_500,
+        )
+        val state = com.stackracks.app.ui.budget.RecurringUiState("2026-11", "2026-11", Load.Ready(data), ticked = setOf("a"))
+        compose.setContent { Themed(false) { com.stackracks.app.ui.budget.RecurringScreen(state, PaddingValues(), null) } }
+        save("recurring-light")
+    }
 }

@@ -510,3 +510,21 @@ class BuilderViewModelTest {
         assertEquals(before + 1, repo.calls.size)
     }
 }
+
+class RecurringViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun monthsStayWithinAYearAndDismissReloads() {
+        val repo = FakeBudgets()
+        val v = com.stackracks.app.ui.budget.RecurringViewModel(repo)
+        assertFalse(v.state.value.canPrevious)
+        repeat(20) { v.nextMonth() }
+        assertEquals(com.stackracks.app.money.shiftMonth(v.state.value.thisMonth, 12), v.state.value.month)
+        v.toggle("a")
+        v.setDismissed("a", true)
+        assertEquals("dismiss a", repo.calls.last())
+        assertTrue(v.state.value.ticked.isEmpty())
+        v.setDismissed("a", false)
+        assertEquals("restore a", repo.calls.last())
+    }
+}

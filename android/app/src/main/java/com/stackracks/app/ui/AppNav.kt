@@ -28,6 +28,7 @@ import com.stackracks.app.server.SessionStore
 import com.stackracks.app.server.SettingsRepository
 import com.stackracks.app.ui.budget.BudgetRoute
 import com.stackracks.app.ui.budget.BuilderRoute
+import com.stackracks.app.ui.budget.RecurringRoute
 import com.stackracks.app.ui.components.BackButton
 import com.stackracks.app.ui.components.EmptyState
 import com.stackracks.app.ui.components.FloatingNavBar
@@ -182,7 +183,7 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
             }
             composable(Routes.TRANSACTIONS) { TransactionsRoute(padding) }
             composable(Routes.REPORTS) { ReportsRoute(padding) }
-            composable(Routes.RECURRING) { NotBuiltYet(padding) }
+            composable(Routes.RECURRING) { RecurringRoute(padding) }
             composable(Routes.SETTINGS) { NotBuiltYet(padding) }
         }
     }
