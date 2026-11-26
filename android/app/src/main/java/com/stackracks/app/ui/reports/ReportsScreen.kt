@@ -281,7 +281,7 @@ private fun CategoryList(slices: List<Slice>, details: Map<String, String>, onSe
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CategoryTransactionsSheet(sheet: CategorySheet, accountNames: Map<Long, String>, onOpen: (com.stackracks.api.models.Transaction) -> Unit, onDismiss: () -> Unit) {
+internal fun CategoryTransactionsSheet(sheet: CategorySheet, accountNames: Map<Long, String>, onOpen: (com.stackracks.api.models.Transaction) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val detail = (sheet.detail as? Load.Ready)?.value
         val total = detail?.totalCents ?: sheet.slice.amountCents

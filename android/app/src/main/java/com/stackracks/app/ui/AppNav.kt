@@ -26,6 +26,7 @@ import com.stackracks.app.server.AuthRepository
 import com.stackracks.app.server.SessionState
 import com.stackracks.app.server.SessionStore
 import com.stackracks.app.server.SettingsRepository
+import com.stackracks.app.ui.budget.BudgetRoute
 import com.stackracks.app.ui.components.BackButton
 import com.stackracks.app.ui.components.EmptyState
 import com.stackracks.app.ui.components.FloatingNavBar
@@ -149,7 +150,15 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
         },
     ) { padding ->
         NavHost(nav, startDestination = Routes.HOME) {
-            composable(Routes.BUDGET) { NotBuiltYet(padding) }
+            composable(Routes.BUDGET) {
+                BudgetRoute(
+                    padding,
+                    onBuilder = { nav.navigate(Routes.BUDGET_BUILDER) },
+                    onRecurring = { nav.navigate(Routes.RECURRING) },
+                    onGoals = { nav.switchTab(Routes.GOALS) },
+                )
+            }
+            composable(Routes.BUDGET_BUILDER) { NotBuiltYet(padding) }
             composable(Routes.GOALS) { GoalsRoute(padding) }
             composable(Routes.HOME) {
                 DashboardRoute(padding, onOpen = { link ->

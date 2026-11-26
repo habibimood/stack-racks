@@ -152,4 +152,14 @@ class ScreenPreviewTest {
         compose.setContent { Themed(false) { com.stackracks.app.ui.goals.GoalsScreen(com.stackracks.app.ui.goals.GoalsUiState(goals = Load.Ready(data)), PaddingValues(), null) } }
         save("goals-light")
     }
+
+    @Test fun budget() {
+        val state = com.stackracks.app.ui.budget.BudgetUiState(
+            month = "2026-11", today = "2026-11",
+            budget = dashboard().budget, report = dashboard().report,
+            history = Load.Ready(emptyList()), trend = dashboard().report,
+        )
+        compose.setContent { Themed(false) { com.stackracks.app.ui.budget.BudgetScreen(state, PaddingValues(), com.stackracks.app.ui.budget.BudgetActions(null)) } }
+        save("budget-light")
+    }
 }

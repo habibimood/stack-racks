@@ -53,7 +53,7 @@ private open class FakeFinance : FinanceRepository {
     override suspend fun accounts(): List<Account> = listOf(account(1, "Checking", AccountType.checking))
     override suspend fun monthBudget(month: String): MonthBudget = throw IOException("offline")
     override suspend fun goals(): Goals = throw ApiException(500, "The server had a problem. Try again.")
-    override suspend fun monthlyReport(month: String): MonthlyReport = throw IOException("offline")
+    override suspend fun monthlyReport(month: String, months: Int): MonthlyReport = throw IOException("offline")
     override suspend fun recurring(month: String): Recurring = throw IOException("offline")
     override suspend fun monthTransactions(month: String): List<Transaction> {
         monthLoads++
@@ -372,5 +372,69 @@ class GoalsViewModelTest {
         v.confirmDelete()
         assertEquals("delete 2", repo.calls.last())
         assertNull(v.state.value.deleting)
+    }
+}
+
+private class FakeBudgets : com.stackracks.app.server.BudgetRepository {
+    val calls = mutableListOf<String>()
+    var month = MonthBudget(
+        month = "2026-11", alertPercent = 80,
+        period = com.stackracks.api.models.MonthBudgetPeriod(com.stackracks.api.models.MonthBudgetPeriod.Status.current, 30, 10),
+        topOver = emptyList(), categories = listOf(budgetLine(category(1, "Food"), 5_000, 10_000).copy(defaultCents = 10_000)),
+        totals = com.stackracks.api.models.MonthBudgetTotals(10_000, 5_000, 5_000, 5_000, 0, 15_000),
+    )
+    override suspend fun month(month: String) = this.month
+    override suspend fun history(month: String, months: Int) = emptyList<com.stackracks.api.models.BudgetHistoryMonthsInner>()
+    override suspend fun setDefault(categoryId: Long, cents: Long, allMonths: Boolean) {
+        calls += "default $categoryId $cents $allMonths"
+    }
+    override suspend fun setOverride(categoryId: Long, month: String, cents: Long) {
+        calls += "override $categoryId $month $cents"
+    }
+    override suspend fun clearDefault(categoryId: Long) {
+        calls += "clear default $categoryId"
+    }
+    override suspend fun clearOverride(categoryId: Long, month: String) {
+        calls += "clear override $categoryId"
+    }
+    override suspend fun builder(template: com.stackracks.api.models.BudgetTemplate?, incomeCents: Long?): com.stackracks.api.models.BudgetBuilder = throw IOException("offline")
+    override suspend fun saveBuilder(body: com.stackracks.api.models.BudgetBuilderSave) {
+        calls += "save builder"
+    }
+    override suspend fun recurring(month: String): Recurring = throw IOException("offline")
+    override suspend fun dismissBill(id: String) {
+        calls += "dismiss $id"
+    }
+    override suspend fun restoreBill(id: String) {
+        calls += "restore $id"
+    }
+}
+
+class BudgetViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private fun vm(b: FakeBudgets) = com.stackracks.app.ui.budget.BudgetViewModel(b, FakeFinance(), FakeGoals(), FakeReports())
+
+    @Test fun budgetFormScopes() {
+        val b = FakeBudgets()
+        val v = vm(b)
+        val row = b.month.categories[0]
+        v.startEdit(row)
+        assertEquals(com.stackracks.app.ui.budget.BudgetScope.FromNow, v.state.value.form!!.scope)
+        v.updateForm { it.copy(amount = "abc") }
+        v.saveForm()
+        assertTrue(v.state.value.form!!.touched)
+        assertTrue(b.calls.isEmpty())
+        v.updateForm { it.copy(amount = "250", scope = com.stackracks.app.ui.budget.BudgetScope.ThisMonth) }
+        v.saveForm()
+        assertEquals("override 1 ${v.state.value.month} 25000", b.calls.last())
+        v.startEdit(row)
+        v.updateForm { it.copy(amount = "300", scope = com.stackracks.app.ui.budget.BudgetScope.AllMonths) }
+        v.saveForm()
+        assertEquals("default 1 30000 true", b.calls.last())
+        v.startEdit(row)
+        v.removeDefault()
+        assertEquals("clear default 1", b.calls.last())
+        assertNull(v.state.value.form)
     }
 }

@@ -296,3 +296,39 @@ class GoalsLogicTest {
         assertEquals("-$50", com.stackracks.app.money.formatDollarsCompact(-5_000))
     }
 }
+
+class BudgetLogicTest {
+    private val food = category(1, "Food")
+    private val gas = category(2, "Gas")
+
+    private fun month(status: MonthBudgetPeriod.Status, remaining: Long) = MonthBudget(
+        month = "2026-11", alertPercent = 80, period = MonthBudgetPeriod(status, 30, 15),
+        topOver = listOf(com.stackracks.api.models.MonthBudgetTopOverInner(food, 2_000)),
+        categories = listOf(budgetLine(food, 12_000, 10_000), budgetLine(gas, 3_000, null)),
+        totals = MonthBudgetTotals(budgetedCents = 10_000, spentCents = 15_000, spentInBudgetedCents = 10_000 - remaining, remainingCents = remaining, unbudgetedSpendingCents = 3_000, projectedInBudgetedCents = 24_000),
+    )
+
+    @Test fun summaryAndProjection() {
+        val over = com.stackracks.app.ui.budget.summarize(month(MonthBudgetPeriod.Status.current, -2_000))!!
+        assertEquals("So far you are $20.00 over budget.", over.headline)
+        assertEquals("Your top spend category is Food ($20.00 over).", over.detail)
+        assertEquals("Congrats! You are $5.00 under budget.", com.stackracks.app.ui.budget.summarize(month(MonthBudgetPeriod.Status.past, 500))!!.headline)
+        assertEquals(
+            "At this pace you'll spend $240.00 of your $100.00 budget by month-end, $140.00 over.",
+            com.stackracks.app.ui.budget.projectionText(month(MonthBudgetPeriod.Status.current, -2_000)),
+        )
+        assertEquals("A, B and C", com.stackracks.app.ui.budget.joinNames(listOf("A", "B", "C")))
+    }
+
+    @Test fun otherLinesAndIncomeSplit() {
+        val lines = com.stackracks.app.ui.budget.otherSpending(
+            listOf(CategoryTotal(food, 12_000, 2), CategoryTotal(gas, 3_000, 1), CategoryTotal(null, 500, 1)),
+            month(MonthBudgetPeriod.Status.current, 0).categories,
+        )
+        assertEquals(listOf("2", "uncategorized"), lines.map { it.slice.key })
+        assertEquals(2L, lines[0].budgetRow!!.category.id)
+        val split = com.stackracks.app.ui.budget.incomeSplit(com.stackracks.api.models.ReportTotals(10_000, 6_000, 4_000, 0, 0, 4_000))
+        assertEquals(0.4, split.rate!!, 1e-9)
+        assertEquals(listOf("spent", "saved"), split.slices.map { it.key })
+    }
+}
