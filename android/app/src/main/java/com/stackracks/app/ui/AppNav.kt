@@ -41,6 +41,8 @@ import com.stackracks.app.ui.dashboard.HomeLink
 import com.stackracks.app.ui.goals.GoalsRoute
 import com.stackracks.app.ui.login.LoginRoute
 import com.stackracks.app.ui.reports.ReportsRoute
+import com.stackracks.app.ui.settings.ProfileRoute
+import com.stackracks.app.ui.settings.SettingsScreen
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -184,7 +186,22 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
             composable(Routes.TRANSACTIONS) { TransactionsRoute(padding) }
             composable(Routes.REPORTS) { ReportsRoute(padding) }
             composable(Routes.RECURRING) { RecurringRoute(padding) }
-            composable(Routes.SETTINGS) { NotBuiltYet(padding) }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    padding,
+                    onProfile = { nav.navigate(Routes.PROFILE) },
+                    onAccounts = { nav.navigate(Routes.ACCOUNTS) },
+                    onCategories = { nav.navigate(Routes.CATEGORIES) },
+                    onTags = { nav.navigate(Routes.TAGS) },
+                    onRules = { nav.navigate(Routes.RULES) },
+                    onLogout = onLogout,
+                )
+            }
+            composable(Routes.PROFILE) { ProfileRoute(padding) }
+            composable(Routes.ACCOUNTS) { NotBuiltYet(padding) }
+            composable(Routes.CATEGORIES) { NotBuiltYet(padding) }
+            composable(Routes.TAGS) { NotBuiltYet(padding) }
+            composable(Routes.RULES) { NotBuiltYet(padding) }
         }
     }
 }

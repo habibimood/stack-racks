@@ -528,3 +528,31 @@ class RecurringViewModelTest {
         assertEquals("restore a", repo.calls.last())
     }
 }
+
+class ProfileViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun prefs() = com.stackracks.app.server.AppPrefs(
+        androidx.datastore.preferences.core.PreferenceDataStoreFactory.create { java.io.File(tmp.root, "prefs.preferences_pb") },
+    )
+
+    @Test fun savesNameAndAlertAndValidates() {
+        val settings = FakeSettings()
+        val v = com.stackracks.app.ui.settings.ProfileViewModel(settings, prefs())
+        assertEquals("Sam", v.state.value.nameText)
+        v.setName("  Alex ")
+        v.saveName()
+        assertEquals("Alex", settings.updates.last().displayName)
+        assertEquals("Alex", v.state.value.settings!!.displayName)
+        v.setAlert("100")
+        assertNull(v.state.value.alertValue)
+        v.saveAlert()
+        assertEquals(1, settings.updates.size)
+        v.setAlert("75")
+        v.saveAlert()
+        assertEquals(75, settings.updates.last().budgetAlertPercent)
+        v.setReportView(com.stackracks.api.models.ReportView.treemap)
+        assertEquals(com.stackracks.api.models.ReportView.treemap, settings.updates.last().reportView)
+    }
+}
