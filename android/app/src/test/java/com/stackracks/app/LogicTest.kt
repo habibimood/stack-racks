@@ -210,3 +210,22 @@ class TransactionLogicTest {
         assertEquals(2, listOf(a, b).count { matchesCategory(it, CategoryFilter.All) })
     }
 }
+
+class BulkLogicTest {
+    @Test fun summariesSayWhatWillHappen() {
+        val food = category(1, "Food")
+        val list = listOf(txn(1, category = food), txn(2, tag = TagRef(1, "Trip")))
+        assertEquals(
+            "Put 2 transactions in Food? 1 transaction will change; the rest are already there.",
+            com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Category(1, "Food")),
+        )
+        assertEquals(
+            "Tag 2 transactions “Vegas”? 1 transaction will lose another tag.",
+            com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Tag(" Vegas ")),
+        )
+        assertEquals(
+            "Remove the tag from 2 transactions? 1 transaction have one.",
+            com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Tag("")),
+        )
+    }
+}

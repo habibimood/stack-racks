@@ -103,3 +103,81 @@ fun tagChange(current: TagRef?, typed: String): TagChange {
 
 /** "Bank name" and other bank fields shown under the form, like the web row's details. */
 fun bankName(t: Transaction): String = t.merchantName ?: t.description
+
+/** The tag filter: everything, untagged only, or one tag. */
+sealed interface TagFilter {
+    data object All : TagFilter
+    data object None : TagFilter
+    data class Only(val id: Long) : TagFilter
+}
+
+fun matchesTag(t: Transaction, filter: TagFilter): Boolean = when (filter) {
+    TagFilter.All -> true
+    TagFilter.None -> t.tag == null
+    is TagFilter.Only -> t.tag?.id == filter.id
+}
+
+/** The web's sort options. "Expensive" is money out; money in costs least. */
+enum class TransactionSort(val label: String) {
+    Newest("Newest first"),
+    Oldest("Oldest first"),
+    CostDesc("Most expensive first"),
+    CostAsc("Least expensive first"),
+}
+
+private val byDate = compareByDescending<Transaction> { it.date }.thenByDescending { it.id }
+
+/** Ties fall back to newest first, then id, so the order is stable (like web sortTransactions). */
+fun sortTransactions(list: List<Transaction>, sort: TransactionSort): List<Transaction> = when (sort) {
+    TransactionSort.Newest -> list.sortedWith(byDate)
+    TransactionSort.Oldest -> list.sortedWith(byDate.reversed())
+    TransactionSort.CostDesc -> list.sortedWith(compareBy<Transaction> { it.amountCents }.then(byDate))
+    TransactionSort.CostAsc -> list.sortedWith(compareByDescending<Transaction> { it.amountCents }.then(byDate))
+}
+
+/** countLabel(1) == "1 transaction" */
+fun countLabel(n: Int, one: String = "transaction", many: String = one + "s"): String = "$n ${if (n == 1) one else many}"
+
+/** A change to many transactions at once. */
+sealed interface BulkChange {
+    data class Category(val id: Long, val name: String) : BulkChange
+    /** Blank [name] removes the tag. */
+    data class Tag(val name: String) : BulkChange
+    data object Hide : BulkChange
+}
+
+/** What a bulk change will do, for its confirmation (web bulkSummary). */
+fun bulkSummary(selected: List<Transaction>, change: BulkChange): String {
+    val n = countLabel(selected.size)
+    return when (change) {
+        is BulkChange.Category -> {
+            val other = selected.count { it.category?.id != change.id }
+            val moving = if (other == selected.size) "" else " ${countLabel(other)} will change; the rest are already there."
+            "Put $n in ${change.name}?$moving"
+        }
+        is BulkChange.Tag -> {
+            val name = cleanTagName(change.name)
+            if (name.isEmpty()) {
+                val tagged = selected.count { it.tag != null }
+                "Remove the tag from $n?" + if (tagged == selected.size) "" else " ${countLabel(tagged)} have one."
+            } else {
+                val retag = selected.count { it.tag != null && !it.tag!!.name.equals(name, ignoreCase = true) }
+                "Tag $n “$name”?" + if (retag > 0) " ${countLabel(retag)} will lose another tag." else ""
+            }
+        }
+        BulkChange.Hide -> "Hide $n? Hidden transactions don't count in reports or budgets."
+    }
+}
+
+/** The POST /transactions/bulk body (hand-built: removing a tag needs an explicit null). */
+fun bulkBody(ids: List<Long>, change: BulkChange): JsonObject = buildJsonObject {
+    put("transaction_ids", kotlinx.serialization.json.JsonArray(ids.map(::JsonPrimitive)))
+    when (change) {
+        is BulkChange.Category -> put("category_id", JsonPrimitive(change.id))
+        is BulkChange.Tag -> {
+            val name = cleanTagName(change.name)
+            if (name.isEmpty()) put("tag_id", JsonNull) else put("tag_name", JsonPrimitive(name))
+        }
+        BulkChange.Hide -> put("hidden", JsonPrimitive(true))
+    }
+}

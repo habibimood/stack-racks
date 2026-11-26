@@ -111,7 +111,7 @@ class ScreenPreviewTest {
         )
         compose.setContent {
             Themed(false) {
-                TransactionsScreen(state, PaddingValues(), {}, {}, {}, {}, {}, {}, {})
+                TransactionsScreen(state, PaddingValues(), com.stackracks.app.ui.transactions.TransactionsActions())
             }
         }
         save("transactions-light")

@@ -170,12 +170,12 @@ fun TransactionEditSheet(
 }
 
 @Composable
-private fun CategoryPicker(selectedId: Long?, categories: List<Category>, enabled: Boolean, onSelect: (Long) -> Unit) {
+internal fun CategoryPicker(selectedId: Long?, categories: List<Category>, enabled: Boolean, emptyLabel: String = "Uncategorized", onSelect: (Long) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val selected = categories.firstOrNull { it.id == selectedId }
     Box {
         OutlinedTextField(
-            value = selected?.name ?: "Uncategorized",
+            value = selected?.name ?: emptyLabel,
             onValueChange = {},
             readOnly = true,
             enabled = enabled,
@@ -208,7 +208,7 @@ private fun CategoryPicker(selectedId: Long?, categories: List<Category>, enable
 
 /** Type a tag; existing ones that match are suggested. A new name creates the tag on save. */
 @Composable
-private fun TagField(value: String, tags: List<Tag>, enabled: Boolean, onChange: (String) -> Unit) {
+internal fun TagField(value: String, tags: List<Tag>, enabled: Boolean, onChange: (String) -> Unit) {
     val typed = cleanTagName(value)
     val suggestions = tags
         .filter { !it.name.equals(typed, ignoreCase = true) && (typed.isEmpty() || it.name.contains(typed, ignoreCase = true)) }

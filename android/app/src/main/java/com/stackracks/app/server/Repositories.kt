@@ -65,6 +65,9 @@ interface FinanceRepository {
     suspend fun categories(): List<Category>
     suspend fun tags(): List<Tag>
     suspend fun updateTransaction(id: Long, body: JsonObject): Transaction
+
+    /** POST /transactions/bulk; returns how many changed. */
+    suspend fun bulkUpdate(body: JsonObject): Int
 }
 
 @Singleton
@@ -104,4 +107,6 @@ class ApiFinanceRepository @Inject constructor(
 
     override suspend fun updateTransaction(id: Long, body: JsonObject) =
         apiCall { editApi.updateTransaction(id, body) }
+
+    override suspend fun bulkUpdate(body: JsonObject): Int = apiCall { editApi.bulkUpdate(body) }.updated
 }

@@ -33,6 +33,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.PATCH
+import retrofit2.http.POST
 import retrofit2.http.Path
 
 /** A scope that lives as long as the app, for work that must finish after a screen closes. */
@@ -50,6 +51,9 @@ interface TransactionEditApi {
         @Path("transactionId") transactionId: Long,
         @Body body: JsonObject,
     ): Response<com.stackracks.api.models.Transaction>
+
+    @POST("api/v1/transactions/bulk")
+    suspend fun bulkUpdate(@Body body: JsonObject): Response<com.stackracks.api.models.BulkUpdateResult>
 }
 
 @Module

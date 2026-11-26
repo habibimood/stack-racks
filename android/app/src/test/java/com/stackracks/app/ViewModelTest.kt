@@ -67,6 +67,11 @@ private open class FakeFinance : FinanceRepository {
         val t = month.first { it.id == id }
         return t.copy(notes = (body["notes"] as? JsonPrimitive)?.content)
     }
+    val bulks = mutableListOf<JsonObject>()
+    override suspend fun bulkUpdate(body: JsonObject): Int {
+        bulks += body
+        return 1
+    }
 }
 
 class LoginViewModelTest {
@@ -198,6 +203,51 @@ class TransactionsViewModelTest {
         val edit = v.state.value.editing!!
         assertEquals("Notes are too long.", edit.error)
         assertFalse(edit.saving)
+    }
+
+    @Test fun tagFilterAndSort() {
+        val r = repo().apply { month += txn(3, amountCents = -9_000, date = "2026-11-05", tag = com.stackracks.api.models.TagRef(2, "Vegas")) }
+        val v = TransactionsViewModel(r)
+        v.onTagFilterChange(com.stackracks.app.ui.transactions.TagFilter.Only(2))
+        assertEquals(listOf(3L), v.state.value.shown.map { it.id })
+        v.onTagFilterChange(com.stackracks.app.ui.transactions.TagFilter.None)
+        v.onSortChange(com.stackracks.app.ui.transactions.TransactionSort.Oldest)
+        assertEquals(listOf(1L, 2L), v.state.value.shown.map { it.id })
+        assertEquals(2, v.state.value.activeFilters)
+        v.clearFilters()
+        assertEquals(0, v.state.value.activeFilters)
+        v.onSortChange(com.stackracks.app.ui.transactions.TransactionSort.CostDesc)
+        assertEquals(3L, v.state.value.shown.first().id)
+    }
+
+    @Test fun bulkHideIsConfirmedThenSentAndReloads() {
+        val r = repo()
+        val v = TransactionsViewModel(r)
+        v.togglePick(r.month[0])
+        v.togglePick(r.month[1])
+        assertEquals(2, v.state.value.selected.size)
+        v.startBulk(com.stackracks.app.ui.transactions.BulkAction.Hide)
+        assertTrue(r.bulks.isEmpty()) // nothing sent before confirming
+        v.confirmBulk()
+        assertEquals(
+            buildJsonObject {
+                put("transaction_ids", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(2L), JsonPrimitive(1L))))
+                put("hidden", JsonPrimitive(true))
+            },
+            r.bulks.single(),
+        )
+        assertNull(v.state.value.bulk)
+        assertTrue(v.state.value.picked.isEmpty())
+        assertEquals(2, r.monthLoads)
+    }
+
+    @Test fun bulkTagRemovalSendsAnExplicitNull() {
+        val r = repo()
+        val v = TransactionsViewModel(r)
+        v.togglePick(r.month[0])
+        v.startBulk(com.stackracks.app.ui.transactions.BulkAction.Tag)
+        v.confirmBulk()
+        assertEquals(kotlinx.serialization.json.JsonNull, r.bulks.single()["tag_id"])
     }
 
     @Test fun aRuleReloadsTheMonth() {

@@ -28,10 +28,26 @@ data class EditState(
     val error: String? = null,
 )
 
+/** A bulk change waiting for the owner to confirm it. */
+data class BulkState(
+    val action: BulkAction,
+    val change: BulkChange? = null,
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
+enum class BulkAction(val title: String) { Category("Change category"), Tag("Change tag"), Hide("Hide transactions") }
+
 data class TransactionsUiState(
     val month: String,
     val query: String = "",
     val filter: CategoryFilter = CategoryFilter.All,
+    val tagFilter: TagFilter = TagFilter.All,
+    val sort: TransactionSort = TransactionSort.Newest,
+    val filtersOpen: Boolean = false,
+    /** Picked for a bulk edit (long-press a row). Only rows still shown count. */
+    val picked: Set<Long> = emptySet(),
+    val bulk: BulkState? = null,
     val transactions: Load<List<Transaction>> = Load.Loading,
     val refreshing: Boolean = false,
     val categories: List<Category> = emptyList(),
@@ -39,11 +55,17 @@ data class TransactionsUiState(
     val accountNames: Map<Long, String> = emptyMap(),
     val editing: EditState? = null,
 ) {
-    /** The month's transactions after the search and category filter, newest first. */
+    /** The month's transactions after the search and filters, in the chosen order. */
     val shown: List<Transaction>
         get() = (transactions as? Load.Ready)?.value.orEmpty()
-            .filter { matchesCategory(it, filter) && matchesSearch(it, query) }
-            .let(::newestFirst)
+            .filter { matchesCategory(it, filter) && matchesTag(it, tagFilter) && matchesSearch(it, query) }
+            .let { sortTransactions(it, sort) }
+
+    val selected: List<Transaction> get() = if (picked.isEmpty()) emptyList() else shown.filter { it.id in picked }
+
+    /** How many filters differ from the defaults, for the filter button's badge. */
+    val activeFilters: Int
+        get() = listOf(filter != CategoryFilter.All, tagFilter != TagFilter.All, sort != TransactionSort.Newest).count { it }
 
     val isCurrentMonth: Boolean get() = month >= currentMonth()
 
@@ -73,6 +95,42 @@ class TransactionsViewModel @Inject constructor(
 
     fun onQueryChange(q: String) = _state.update { it.copy(query = q) }
     fun onFilterChange(f: CategoryFilter) = _state.update { it.copy(filter = f) }
+    fun onTagFilterChange(f: TagFilter) = _state.update { it.copy(tagFilter = f) }
+    fun onSortChange(s: TransactionSort) = _state.update { it.copy(sort = s) }
+    fun clearFilters() = _state.update { it.copy(filter = CategoryFilter.All, tagFilter = TagFilter.All, sort = TransactionSort.Newest) }
+    fun showFilters(open: Boolean) = _state.update { it.copy(filtersOpen = open) }
+
+    fun togglePick(t: Transaction) = _state.update {
+        it.copy(picked = if (t.id in it.picked) it.picked - t.id else it.picked + t.id)
+    }
+    fun clearPicked() = _state.update { it.copy(picked = emptySet()) }
+
+    fun startBulk(action: BulkAction) = _state.update {
+        it.copy(bulk = BulkState(action, change = if (action == BulkAction.Hide) BulkChange.Hide else if (action == BulkAction.Tag) BulkChange.Tag("") else null))
+    }
+    fun setBulkChange(change: BulkChange) = _state.update { s -> s.copy(bulk = s.bulk?.copy(change = change, error = null)) }
+    fun cancelBulk() = _state.update { if (it.bulk?.saving == true) it else it.copy(bulk = null) }
+
+    /** Sends the confirmed change, then reloads the month (hidden rows drop out). */
+    fun confirmBulk() {
+        val s = _state.value
+        val bulk = s.bulk ?: return
+        val change = bulk.change ?: return
+        if (bulk.saving || s.selected.isEmpty()) return
+        val body = bulkBody(s.selected.map { it.id }, change)
+        _state.update { it.copy(bulk = bulk.copy(saving = true, error = null)) }
+        viewModelScope.launch {
+            try {
+                repo.bulkUpdate(body)
+                _state.update { it.copy(bulk = null, picked = emptySet()) }
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { st -> st.copy(bulk = st.bulk?.copy(saving = false, error = e.userMessage())) }
+            }
+        }
+    }
 
     fun previousMonth() = goTo(shiftMonth(_state.value.month, -1))
     fun nextMonth() {
@@ -80,7 +138,7 @@ class TransactionsViewModel @Inject constructor(
     }
 
     private fun goTo(month: String) {
-        _state.update { it.copy(month = month, transactions = Load.Loading) }
+        _state.update { it.copy(month = month, transactions = Load.Loading, picked = emptySet()) }
         loadMonth()
     }
 
