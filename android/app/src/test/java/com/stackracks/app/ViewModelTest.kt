@@ -645,3 +645,33 @@ class CategoriesViewModelTest {
         assertEquals("update 2 null null #ef4444 null", repo.calls.last())
     }
 }
+
+private class FakeRules : com.stackracks.app.server.RulesRepository {
+    val calls = mutableListOf<String>()
+    var list = listOf(com.stackracks.api.models.Rule(3, "Coffee Shop", category(1, "Rent"), 4, "", ""))
+    override suspend fun rules() = list
+    override suspend fun setCategory(id: Long, categoryId: Long) = list.first().copy(category = category(categoryId, "Fun")).also { calls += "set $id $categoryId" }
+    override suspend fun delete(id: Long) {
+        calls += "delete $id"
+        list = emptyList()
+    }
+}
+
+class RulesViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun repointAndDelete() {
+        val repo = FakeRules()
+        val v = com.stackracks.app.ui.settings.RulesViewModel(repo, FakeCategories())
+        val r = repo.list.first()
+        v.setCategory(r, 1) // same category: nothing sent
+        assertTrue(repo.calls.isEmpty())
+        v.setCategory(r, 2)
+        assertEquals("set 3 2", repo.calls.last())
+        assertEquals(2L, (v.state.value.rules as Load.Ready).value.first().category.id)
+        v.askDelete(r)
+        v.confirmDelete()
+        assertEquals("delete 3", repo.calls.last())
+        assertTrue((v.state.value.rules as Load.Ready).value.isEmpty())
+    }
+}

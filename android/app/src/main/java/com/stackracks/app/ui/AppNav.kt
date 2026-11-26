@@ -45,6 +45,7 @@ import com.stackracks.app.ui.settings.AccountsRoute
 import com.stackracks.app.ui.settings.CategoriesRoute
 import com.stackracks.app.ui.settings.CategoryKindRoute
 import com.stackracks.app.ui.settings.ProfileRoute
+import com.stackracks.app.ui.settings.RulesRoute
 import com.stackracks.app.ui.settings.SettingsScreen
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -205,7 +206,7 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
             composable(Routes.CATEGORIES) { CategoriesRoute(padding, onKind = { nav.navigate(Routes.categoryKind(it)) }) }
             composable(Routes.CATEGORY_KIND) { entry -> CategoryKindRoute(padding, entry.arguments?.getString("kind")) }
             composable(Routes.TAGS) { NotBuiltYet(padding) }
-            composable(Routes.RULES) { NotBuiltYet(padding) }
+            composable(Routes.RULES) { RulesRoute(padding) }
         }
     }
 }
