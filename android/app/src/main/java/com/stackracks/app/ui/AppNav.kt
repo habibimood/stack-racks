@@ -35,6 +35,7 @@ import com.stackracks.app.ui.components.NavItem
 import com.stackracks.app.ui.components.PageHeader
 import com.stackracks.app.ui.dashboard.DashboardRoute
 import com.stackracks.app.ui.dashboard.HomeLink
+import com.stackracks.app.ui.goals.GoalsRoute
 import com.stackracks.app.ui.login.LoginRoute
 import com.stackracks.app.ui.reports.ReportsRoute
 import com.stackracks.app.ui.transactions.TransactionsRoute
@@ -149,7 +150,7 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
     ) { padding ->
         NavHost(nav, startDestination = Routes.HOME) {
             composable(Routes.BUDGET) { NotBuiltYet(padding) }
-            composable(Routes.GOALS) { NotBuiltYet(padding) }
+            composable(Routes.GOALS) { GoalsRoute(padding) }
             composable(Routes.HOME) {
                 DashboardRoute(padding, onOpen = { link ->
                     when (link) {

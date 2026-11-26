@@ -20,6 +20,11 @@ import com.stackracks.app.ui.dashboard.stripAccounts
 import com.stackracks.app.ui.dashboard.toSlices
 import com.stackracks.app.ui.dashboard.topSpends
 import com.stackracks.app.ui.dashboard.upcomingBills
+import com.stackracks.app.ui.goals.GoalCheck
+import com.stackracks.app.ui.goals.GoalDraft
+import com.stackracks.app.ui.goals.goalInput
+import com.stackracks.app.ui.goals.moved
+import com.stackracks.app.ui.goals.paceOf
 import com.stackracks.app.ui.reports.Heat
 import com.stackracks.app.ui.reports.budgetHeat
 import com.stackracks.app.ui.reports.heatLabel
@@ -268,5 +273,26 @@ class ReportLogicTest {
             buildJsonObject { put("amount_cents", JsonPrimitive(1_500L)); put("notes", JsonNull) },
             com.stackracks.app.ui.reports.cashUpdateBody(e, d.copy(amount = "15", notes = " ")),
         )
+    }
+}
+
+class GoalsLogicTest {
+    private fun goal(id: Long, month: String? = null, needed: Long? = null, projected: String? = null, onTrack: Boolean? = null) =
+        com.stackracks.api.models.Goal(id, "Goal $id", 100_000, month, id, null, 40_000, 60_000, needed, projected, onTrack)
+
+    @Test fun paceLines() {
+        assertEquals("On track for March 2027. Needs $100.00 a month to reach it by June 2027.", paceOf(goal(1, "2027-06", 10_000, "2027-03", true)).text)
+        assertEquals("No recent contributions. Needs $100.00 a month to reach it by June 2027.", paceOf(goal(1, "2027-06", 10_000)).text)
+        assertEquals("No recent contributions to project from.", paceOf(goal(1)).text)
+    }
+
+    @Test fun formChecksAndMoves() {
+        assertEquals("Give the goal a name.", (goalInput(GoalDraft(" ", "5", "")) as GoalCheck.Problem).message)
+        val ok = goalInput(GoalDraft("Trip", "4,999.99", "")) as GoalCheck.Ok
+        assertEquals(499_999L, ok.input.targetCents)
+        assertNull(ok.input.targetMonth)
+        assertEquals(listOf(2L, 1L, 3L), moved(listOf(goal(1), goal(2), goal(3)), 1, -1))
+        assertEquals("$1.2K", com.stackracks.app.money.formatDollarsCompact(123_456))
+        assertEquals("-$50", com.stackracks.app.money.formatDollarsCompact(-5_000))
     }
 }

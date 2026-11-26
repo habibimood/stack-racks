@@ -53,9 +53,9 @@ fun Treemap(tiles: List<Tile>, onSelect: (String) -> Unit, modifier: Modifier = 
             val pad = 6.dp.toPx()
             if (w > 48.dp.toPx() && h > 34.dp.toPx()) {
                 val maxW = (w - pad * 2).toInt().coerceAtLeast(1)
-                val name = measurer.measure(t.name, TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = maxW))
+                val name = measurer.measure(t.name, TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = com.stackracks.app.ui.theme.Oxygen), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = maxW))
                 drawText(name, topLeft = Offset(r.x + gap / 2 + pad, r.y + gap / 2 + pad))
-                val amount = measurer.measure(formatCents(t.amountCents), TextStyle(color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = maxW))
+                val amount = measurer.measure(formatCents(t.amountCents), TextStyle(color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontFamily = com.stackracks.app.ui.theme.Oxygen), maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = maxW))
                 if (h > 50.dp.toPx()) drawText(amount, topLeft = Offset(r.x + gap / 2 + pad, r.y + gap / 2 + pad + name.size.height))
             }
         }

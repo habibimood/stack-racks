@@ -323,3 +323,54 @@ class ReportsViewModelTest {
         assertNull(v.state.value.cashEdit)
     }
 }
+
+private class FakeGoals : com.stackracks.app.server.GoalsRepository {
+    var list = listOf(
+        com.stackracks.api.models.Goal(1, "Fund", 100_000, null, 1, null, 50_000, 50_000, null, null, null),
+        com.stackracks.api.models.Goal(2, "Trip", 50_000, null, 2, null, 0, 50_000, null, null, null),
+    )
+    val calls = mutableListOf<String>()
+    fun summary() = com.stackracks.api.models.Goals(
+        "2026-11", 50_000, emptyList(), list, emptyList(),
+        com.stackracks.api.models.SavingsFlow("2026-11", 0, 0, 0, 0), emptyList(), 0, 0,
+    )
+    override suspend fun goals() = summary()
+    override suspend fun create(input: com.stackracks.api.models.GoalInput) = summary().also { calls += "create ${input.name} ${input.targetCents}" }
+    override suspend fun update(id: Long, input: com.stackracks.api.models.GoalInput) = summary().also { calls += "update $id" }
+    override suspend fun delete(id: Long) {
+        calls += "delete $id"
+    }
+    override suspend fun reorder(ids: List<Long>): com.stackracks.api.models.Goals {
+        calls += "reorder $ids"
+        list = ids.map { id -> list.first { it.id == id } }
+        return summary()
+    }
+}
+
+class GoalsViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun formValidatesThenSaves() {
+        val repo = FakeGoals()
+        val v = com.stackracks.app.ui.goals.GoalsViewModel(repo)
+        v.startForm(null)
+        v.saveForm()
+        assertEquals("Give the goal a name.", v.state.value.form!!.error)
+        v.updateForm { it.copy(name = "Car", amount = "8000") }
+        v.saveForm()
+        assertEquals(listOf("create Car 800000"), repo.calls)
+        assertNull(v.state.value.form)
+    }
+
+    @Test fun reorderAndDelete() {
+        val repo = FakeGoals()
+        val v = com.stackracks.app.ui.goals.GoalsViewModel(repo)
+        v.move(1, -1)
+        assertEquals("reorder [2, 1]", repo.calls.last())
+        assertEquals(listOf(2L, 1L), (v.state.value.goals as Load.Ready).value.goals.map { it.id })
+        v.askDelete(repo.list[0])
+        v.confirmDelete()
+        assertEquals("delete 2", repo.calls.last())
+        assertNull(v.state.value.deleting)
+    }
+}

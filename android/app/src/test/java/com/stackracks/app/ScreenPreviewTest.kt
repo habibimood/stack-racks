@@ -134,4 +134,22 @@ class ScreenPreviewTest {
         compose.setContent { Themed(true) { com.stackracks.app.ui.reports.ReportsScreen(reports(com.stackracks.api.models.ReportView.treemap), PaddingValues(), null) } }
         save("reports-treemap-dark")
     }
+
+    @Test fun goals() {
+        val data = com.stackracks.api.models.Goals(
+            month = "2026-11", balanceCents = 640_000,
+            accounts = listOf(com.stackracks.api.models.SavingsAccount(5, "High-yield savings", 640_000, null)),
+            goals = listOf(
+                com.stackracks.api.models.Goal(1, "Emergency fund", 1_000_000, "2027-06", 1, null, 640_000, 360_000, 50_000, "2027-05", true),
+                com.stackracks.api.models.Goal(2, "Trip", 300_000, null, 2, null, 0, 300_000, null, null, null),
+            ),
+            completed = listOf(com.stackracks.api.models.Goal(3, "Laptop", 150_000, null, 3, "2026-09-12T00:00:00Z", 150_000, 0, null, null, null)),
+            thisMonth = com.stackracks.api.models.SavingsFlow("2026-11", 60_000, 20_000, 1_200, 40_000),
+            history = listOf("2026-06" to 50_000L, "2026-07" to 30_000L, "2026-08" to -20_000L, "2026-09" to 45_000L, "2026-10" to 60_000L, "2026-11" to 40_000L)
+                .map { (m, c) -> com.stackracks.api.models.SavingsFlow(m, maxOf(c, 0), maxOf(-c, 0), 0, c) },
+            averageContributionCents = 28_333, neededThisMonthCents = 50_000,
+        )
+        compose.setContent { Themed(false) { com.stackracks.app.ui.goals.GoalsScreen(com.stackracks.app.ui.goals.GoalsUiState(goals = Load.Ready(data)), PaddingValues(), null) } }
+        save("goals-light")
+    }
 }

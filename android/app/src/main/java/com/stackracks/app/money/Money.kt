@@ -89,3 +89,43 @@ fun centsToInput(cents: Long): String {
     val magnitude = abs(cents)
     return (if (cents < 0) "-" else "") + (magnitude / 100) + "." + (magnitude % 100).toString().padStart(2, '0')
 }
+
+/** Whole-dollar chart label: formatDollarsCompact(123456) == "$1.2K". */
+fun formatDollarsCompact(cents: Long): String {
+    val dollars = abs(cents) / 100
+    val sign = if (cents < 0) "-" else ""
+    fun one(v: Long, unit: Long, suffix: String): String {
+        val tenths = (v * 10 + unit / 2) / unit // rounded to one decimal
+        return if (tenths % 10 == 0L) "${tenths / 10}$suffix" else "${tenths / 10}.${tenths % 10}$suffix"
+    }
+    val body = when {
+        dollars >= 1_000_000 -> one(dollars, 1_000_000, "M")
+        dollars >= 1_000 -> one(dollars, 1_000, "K")
+        else -> dollars.toString()
+    }
+    return "$sign$$body"
+}
+
+private val SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US)
+
+/** shortMonth("2026-11") == "Nov" */
+fun shortMonth(month: String): String = YearMonth.parse(month, MONTH).format(SHORT_MONTH)
+
+private val COMPLETED_DAY = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+/** formatLongDay("2026-11-03T…") == "Nov 3, 2026" (the date part of a timestamp). */
+fun formatLongDay(timestamp: String): String = LocalDate.parse(timestamp.take(10)).format(COMPLETED_DAY)
+
+/** "just now", "5 minutes ago", "yesterday", "3 days ago" (web formatAgo). */
+fun formatAgo(timestamp: String, now: java.time.Instant = java.time.Instant.now()): String {
+    val ms = runCatching { java.time.Duration.between(java.time.OffsetDateTime.parse(timestamp).toInstant(), now).toMillis() }.getOrNull() ?: return ""
+    val day = 86_400_000L
+    val hour = 3_600_000L
+    val minute = 60_000L
+    return when {
+        ms < minute -> "just now"
+        ms >= day -> (ms / day).let { if (it == 1L) "yesterday" else "$it days ago" }
+        ms >= hour -> (ms / hour).let { if (it == 1L) "1 hour ago" else "$it hours ago" }
+        else -> (ms / minute).let { if (it == 1L) "1 minute ago" else "$it minutes ago" }
+    }
+}
