@@ -675,3 +675,43 @@ class RulesViewModelTest {
         assertTrue((v.state.value.rules as Load.Ready).value.isEmpty())
     }
 }
+
+private class FakeTags : com.stackracks.app.server.TagsRepository {
+    val calls = mutableListOf<String>()
+    var list = listOf(tag(2, "Vegas").copy(cashEntryCount = 2))
+    override suspend fun tags() = list
+    override suspend fun rename(id: Long, name: String) = list.first().copy(name = name).also { calls += "rename $id $name" }
+    override suspend fun delete(id: Long) {
+        calls += "delete $id"
+    }
+}
+
+class TagsViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun renameCleansTheNameAndDeleteSaysWhatGoes() {
+        val repo = FakeTags()
+        val v = com.stackracks.app.ui.settings.TagsViewModel(repo)
+        val t = repo.list.first()
+        v.startRename(t)
+        v.setName("  Las   Vegas ")
+        v.saveRename()
+        assertEquals("rename 2 Las Vegas", repo.calls.last())
+        assertEquals(
+            "It comes off 1 transaction; the transactions stay. Its 2 cash entries will be deleted. This can't be undone.",
+            com.stackracks.app.ui.settings.tagDeleteMessage(t),
+        )
+        v.askDelete(t)
+        v.confirmDelete()
+        assertEquals("delete 2", repo.calls.last())
+    }
+
+    @Test fun aTagLinkOpensItsReport() {
+        val link = com.stackracks.app.ui.reports.ReportLink()
+        val v = com.stackracks.app.ui.reports.ReportsViewModel(FakeFinance(), FakeReports(), FakeSettings(), link)
+        link.openTag(2)
+        assertEquals(com.stackracks.app.ui.reports.ReportMode.Tags, v.state.value.mode)
+        assertEquals(2L, v.state.value.tag!!.id)
+        assertNull(link.tag.value)
+    }
+}

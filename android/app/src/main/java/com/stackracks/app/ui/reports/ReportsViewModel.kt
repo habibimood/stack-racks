@@ -88,6 +88,7 @@ class ReportsViewModel @Inject constructor(
     private val finance: FinanceRepository,
     private val reports: ReportsRepository,
     private val settings: SettingsRepository,
+    private val link: ReportLink = ReportLink(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ReportsUiState(month = currentMonth()))
     val state: StateFlow<ReportsUiState> = _state.asStateFlow()
@@ -101,6 +102,15 @@ class ReportsViewModel @Inject constructor(
         viewModelScope.launch { runCatching { settings.load() } }
         loadMonth()
         loadLookups()
+        viewModelScope.launch {
+            link.tag.collect { id ->
+                if (id != null) {
+                    link.consumed()
+                    _state.update { it.copy(mode = ReportMode.Tags, tagId = id) }
+                    if (_state.value.tags is Load.Ready) loadTagReport() else loadTags()
+                }
+            }
+        }
     }
 
     fun setMode(mode: ReportMode) {

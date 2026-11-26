@@ -1,7 +1,6 @@
 package com.stackracks.app.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -10,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,7 +28,6 @@ import com.stackracks.app.ui.budget.BudgetRoute
 import com.stackracks.app.ui.budget.BuilderRoute
 import com.stackracks.app.ui.budget.RecurringRoute
 import com.stackracks.app.ui.components.BackButton
-import com.stackracks.app.ui.components.EmptyState
 import com.stackracks.app.ui.components.FloatingNavBar
 import com.stackracks.app.ui.components.InitialAvatar
 import com.stackracks.app.ui.components.LoadingState
@@ -40,12 +37,14 @@ import com.stackracks.app.ui.dashboard.DashboardRoute
 import com.stackracks.app.ui.dashboard.HomeLink
 import com.stackracks.app.ui.goals.GoalsRoute
 import com.stackracks.app.ui.login.LoginRoute
+import com.stackracks.app.ui.reports.ReportLink
 import com.stackracks.app.ui.reports.ReportsRoute
 import com.stackracks.app.ui.settings.AccountsRoute
 import com.stackracks.app.ui.settings.CategoriesRoute
 import com.stackracks.app.ui.settings.CategoryKindRoute
 import com.stackracks.app.ui.settings.ProfileRoute
 import com.stackracks.app.ui.settings.RulesRoute
+import com.stackracks.app.ui.settings.TagsRoute
 import com.stackracks.app.ui.settings.SettingsScreen
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,6 +57,7 @@ class AppViewModel @Inject constructor(
     session: SessionStore,
     private val auth: AuthRepository,
     private val settingsRepo: SettingsRepository,
+    val reportLink: ReportLink,
 ) : ViewModel() {
     val session: StateFlow<SessionState> = session.state
     val settings: StateFlow<Settings?> = settingsRepo.settings
@@ -131,12 +131,12 @@ fun StackRacksApp(viewModel: AppViewModel = hiltViewModel()) {
     when {
         !session.loaded -> Box(Modifier.fillMaxSize()) { LoadingState() }
         !session.signedIn -> LoginRoute()
-        else -> SignedIn(name = settings?.displayName, onLogout = viewModel::logout)
+        else -> SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, onLogout = viewModel::logout)
     }
 }
 
 @Composable
-private fun SignedIn(name: String?, onLogout: () -> Unit) {
+private fun SignedIn(name: String?, reportLink: ReportLink, onLogout: () -> Unit) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -205,7 +205,12 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
             composable(Routes.ACCOUNTS) { AccountsRoute(padding) }
             composable(Routes.CATEGORIES) { CategoriesRoute(padding, onKind = { nav.navigate(Routes.categoryKind(it)) }) }
             composable(Routes.CATEGORY_KIND) { entry -> CategoryKindRoute(padding, entry.arguments?.getString("kind")) }
-            composable(Routes.TAGS) { NotBuiltYet(padding) }
+            composable(Routes.TAGS) {
+                TagsRoute(padding, onOpenReport = { tag ->
+                    reportLink.openTag(tag.id)
+                    nav.switchTab(Routes.REPORTS)
+                })
+            }
             composable(Routes.RULES) { RulesRoute(padding) }
         }
     }
@@ -218,9 +223,4 @@ fun NavController.switchTab(route: String) = navigate(route) {
     popUpTo(graph.findStartDestination().id) { saveState = true }
     launchSingleTop = true
     restoreState = true
-}
-
-@Composable
-private fun NotBuiltYet(padding: PaddingValues) {
-    EmptyState("Coming soon.", Modifier.padding(padding).padding(16.dp))
 }
