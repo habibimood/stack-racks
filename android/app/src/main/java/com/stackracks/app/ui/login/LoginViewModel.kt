@@ -12,11 +12,15 @@ import com.stackracks.app.server.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 data class LoginUiState(
     val serverUrl: String = "",
@@ -36,6 +40,12 @@ class LoginViewModel @Inject constructor(
     /** Debug builds may use http://127.0.0.1 (adb reverse); release builds need HTTPS. */
     internal var allowLocalHttp: Boolean = BuildConfig.DEBUG
 
+    /** The spinner shows at least this long, so a fast answer doesn't just flicker. */
+    internal var minSpinnerMillis: Long = 500
+
+    /** An address that doesn't answer (off, or not on Tailscale) gives up after this. */
+    internal var connectTimeoutMillis: Long = 6_000
+
     private val _state = MutableStateFlow(LoginUiState(serverUrl = session.current.serverUrl))
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
@@ -52,21 +62,35 @@ class LoginViewModel @Inject constructor(
         }
         _state.update { it.copy(serverUrl = url, submitting = true, serverError = null, error = null) }
         viewModelScope.launch {
-            try {
-                auth.login(url, current.password)
-                // Signed in: the app switches screens. The password is not kept.
-                _state.update { it.copy(password = "", submitting = false) }
+            val started = System.currentTimeMillis()
+            val failure: Exception? = try {
+                withTimeout(connectTimeoutMillis) { auth.login(url, current.password) }
+                null
+            } catch (e: TimeoutCancellationException) {
+                IOException("timed out")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.update { it.copy(submitting = false, error = loginError(e, url)) }
+                e
+            }
+            val waited = System.currentTimeMillis() - started
+            if (waited < minSpinnerMillis) delay(minSpinnerMillis - waited)
+            // Signed in: the app switches screens. The password is not kept.
+            _state.update {
+                if (failure == null) it.copy(password = "", submitting = false)
+                else it.copy(submitting = false, error = loginError(failure))
             }
         }
     }
 
-    private fun loginError(e: Exception, url: String): String = when {
-        e is ApiException && e.status == 401 -> "Wrong password."
-        e is IOException && allowLocalHttp && url.startsWith("http://") ->
-            "Can't reach $url. Is the backend running on your PC, and did you run android\\adb-reverse.ps1 with the phone plugged in?"
-        e is IOException -> "Can't reach $url. Check the address and that you're connected to Tailscale."
-        else -> e.userMessage()
+    private fun loginError(e: Exception): String = when {
+        e is ApiException && e.status == 401 -> INCORRECT_PASSWORD
+        e is IOException -> UNREACHABLE
+        else -> "Error: " + e.userMessage()
+    }
+
+    companion object {
+        const val INCORRECT_PASSWORD = "Error: Incorrect password"
+        const val UNREACHABLE = "Error: Server is either turned off or unreachable"
     }
 }

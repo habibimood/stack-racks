@@ -73,7 +73,9 @@ class LoginViewModelTest {
     @get:Rule val main = MainDispatcherRule()
     @get:Rule val tmp = TemporaryFolder()
 
-    private fun vm(auth: FakeAuth) = runBlocking { LoginViewModel(auth, sessionStore(tmp.root)) }
+    private fun vm(auth: FakeAuth) = runBlocking {
+        LoginViewModel(auth, sessionStore(tmp.root)).apply { minSpinnerMillis = 0 }
+    }
 
     @Test fun startsWithTheDebugServerAndNeedsAPassword() {
         val v = vm(FakeAuth())
@@ -100,15 +102,15 @@ class LoginViewModelTest {
         v.onPasswordChange("pw")
         v.submit()
         assertEquals(listOf("https://finance.example.ts.net" to "pw"), auth.calls)
-        assertEquals("Wrong password.", v.state.value.error)
+        assertEquals("Error: Incorrect password", v.state.value.error)
         assertFalse(v.state.value.submitting)
     }
 
-    @Test fun unreachableLocalServerExplainsAdbReverse() {
+    @Test fun unreachableServer() {
         val v = vm(FakeAuth().apply { result = Result.failure(IOException("refused")) })
         v.onPasswordChange("pw")
         v.submit()
-        assertTrue(v.state.value.error!!.contains("adb-reverse"))
+        assertEquals("Error: Server is either turned off or unreachable", v.state.value.error)
     }
 
     @Test fun successClearsThePassword() {

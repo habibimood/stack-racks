@@ -46,12 +46,12 @@ class LoginScreenTest {
         compose.setContent {
             StackRacksTheme {
                 LoginScreen(
-                    state = LoginUiState(serverUrl = "http://10.0.0.5", serverError = "Use an https:// address.", error = "Wrong password."),
+                    state = LoginUiState(serverUrl = "http://10.0.0.5", serverError = "Use an https:// address.", error = "Error: Incorrect password"),
                     onServerUrlChange = {}, onPasswordChange = {}, onSubmit = {},
                 )
             }
         }
         compose.onNodeWithText("Use an https:// address.").assertExists()
-        compose.onNodeWithText("Wrong password.").assertExists()
+        compose.onNodeWithText("Error: Incorrect password").assertExists()
     }
 }
