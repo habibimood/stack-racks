@@ -63,7 +63,7 @@ class AuthInterceptor(private val session: SessionStore) : Interceptor {
 }
 
 /** A failed API call, with a message safe to show the owner (the server never puts financial data in it). */
-class ApiException(val status: Int, message: String) : Exception(message)
+class ApiException(val status: Int, message: String, val code: String? = null) : Exception(message)
 
 /** Runs a Retrofit call and returns its body, or throws [ApiException] / [IOException]. */
 suspend fun <T> apiCall(block: suspend () -> RetrofitResponse<T>): T {
@@ -72,10 +72,10 @@ suspend fun <T> apiCall(block: suspend () -> RetrofitResponse<T>): T {
         @Suppress("UNCHECKED_CAST")
         return response.body() ?: (Unit as T)
     }
-    val message = response.errorBody()?.string()?.let { body ->
-        runCatching { ApiJson.decodeFromString<ApiErrorBody>(body).error.message }.getOrNull()
+    val error = response.errorBody()?.string()?.let { body ->
+        runCatching { ApiJson.decodeFromString<ApiErrorBody>(body).error }.getOrNull()
     }
-    throw ApiException(response.code(), message ?: defaultMessage(response.code()))
+    throw ApiException(response.code(), error?.message ?: defaultMessage(response.code()), error?.code?.value)
 }
 
 private fun defaultMessage(status: Int) = when (status) {

@@ -141,4 +141,5 @@ abstract class BindingsModule {
     @Binds abstract fun goals(impl: ApiGoalsRepository): GoalsRepository
     @Binds abstract fun budgets(impl: ApiBudgetRepository): BudgetRepository
     @Binds abstract fun categories(impl: ApiCategoryRepository): CategoryRepository
+    @Binds abstract fun accounts(impl: ApiAccountsRepository): AccountsRepository
 }

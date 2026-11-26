@@ -556,3 +556,65 @@ class ProfileViewModelTest {
         assertEquals(com.stackracks.api.models.ReportView.treemap, settings.updates.last().reportView)
     }
 }
+
+private class FakeAccounts : com.stackracks.app.server.AccountsRepository {
+    val calls = mutableListOf<String>()
+    var itemsError: Exception? = null
+    var sessionStatus = com.stackracks.api.models.LinkSession.Status.pending
+    val item = com.stackracks.api.models.PlaidItem(4, null, "Test Bank", com.stackracks.api.models.PlaidItem.Status.ok, null, null, "", 2)
+    fun session(status: com.stackracks.api.models.LinkSession.Status) = com.stackracks.api.models.LinkSession(
+        7, com.stackracks.api.models.LinkSession.Mode.add, status, java.net.URI("https://example.com/link"), "2026-11-26T12:00:00Z", null, null,
+    )
+    override suspend fun accounts() = listOf(account(1, "Checking", AccountType.checking))
+    override suspend fun setColor(id: Long, color: String) = account(id, "Checking", AccountType.checking).copy(color = color).also { calls += "color $id $color" }
+    override suspend fun items(): List<com.stackracks.api.models.PlaidItem> {
+        itemsError?.let { throw it }
+        return listOf(item)
+    }
+    override suspend fun startLink(itemId: Long?) = session(com.stackracks.api.models.LinkSession.Status.pending).also { calls += "start $itemId" }
+    override suspend fun completeLink(sessionId: Long) = session(sessionStatus).also { calls += "complete $sessionId" }
+    override suspend fun sync(itemId: Long) = com.stackracks.api.models.SyncResult(3, 0, 0, 0, item).also { calls += "sync $itemId" }
+    override suspend fun unlink(itemId: Long) {
+        calls += "unlink $itemId"
+    }
+}
+
+class AccountsViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun plaidNotConfiguredIsNotAnError() {
+        val repo = FakeAccounts().apply { itemsError = ApiException(503, "Plaid isn't configured.", "plaid_not_configured") }
+        val v = com.stackracks.app.ui.settings.AccountsViewModel(repo)
+        assertTrue(v.state.value.plaidOff)
+        assertTrue(v.state.value.items is Load.Ready)
+    }
+
+    @Test fun linkFlowStartsThenCompletes() {
+        val repo = FakeAccounts()
+        val v = com.stackracks.app.ui.settings.AccountsViewModel(repo).apply { pollMillis = Long.MAX_VALUE }
+        v.startLinkFlow(null)
+        v.continueLink()
+        assertEquals("start null", repo.calls.last())
+        assertEquals(com.stackracks.api.models.LinkSession.Status.pending, v.state.value.link!!.session!!.status)
+        repo.sessionStatus = com.stackracks.api.models.LinkSession.Status.completed
+        v.checkNow()
+        assertEquals("complete 7", repo.calls.last())
+        assertEquals(com.stackracks.api.models.LinkSession.Status.completed, v.state.value.link!!.session!!.status)
+        v.closeLink()
+        assertNull(v.state.value.link)
+    }
+
+    @Test fun syncColorAndUnlink() {
+        val repo = FakeAccounts()
+        val v = com.stackracks.app.ui.settings.AccountsViewModel(repo)
+        v.sync(repo.item)
+        assertEquals(3, v.state.value.syncs[4]!!.added)
+        v.pickColor(account(1, "Checking", AccountType.checking))
+        v.setColor("#EF4444")
+        assertEquals("color 1 #ef4444", repo.calls.last())
+        v.askUnlink(repo.item)
+        v.confirmUnlink()
+        assertEquals("unlink 4", repo.calls.last())
+        assertNull(v.state.value.unlinking)
+    }
+}
