@@ -36,6 +36,7 @@ import com.stackracks.app.ui.components.PageHeader
 import com.stackracks.app.ui.dashboard.DashboardRoute
 import com.stackracks.app.ui.dashboard.HomeLink
 import com.stackracks.app.ui.login.LoginRoute
+import com.stackracks.app.ui.reports.ReportsRoute
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -159,7 +160,7 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
                 })
             }
             composable(Routes.TRANSACTIONS) { TransactionsRoute(padding) }
-            composable(Routes.REPORTS) { NotBuiltYet(padding) }
+            composable(Routes.REPORTS) { ReportsRoute(padding) }
             composable(Routes.RECURRING) { NotBuiltYet(padding) }
             composable(Routes.SETTINGS) { NotBuiltYet(padding) }
         }

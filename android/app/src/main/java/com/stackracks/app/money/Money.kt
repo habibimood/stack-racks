@@ -67,3 +67,25 @@ fun monthRange(month: String): Pair<String, String> {
     val ym = YearMonth.parse(month, MONTH)
     return ym.atDay(1).toString() to ym.atEndOfMonth().toString()
 }
+
+private val DOLLARS = Regex("""^\$?\s*(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d{0,2}))?$""")
+
+/**
+ * What the owner typed, in cents, with integer math only: "1,234.5" -> 123450. Null for
+ * anything that isn't a plain amount (negatives, more than two decimals, letters, empty).
+ * Mirrors web parseDollars.
+ */
+fun parseDollars(input: String): Long? {
+    val m = DOLLARS.matchEntire(input.trim()) ?: return null
+    val whole = m.groupValues[1].replace(",", "")
+    val frac = m.groupValues[2]
+    if (whole.isEmpty() && frac.isEmpty()) return null
+    if (whole.length > 13) return null
+    return (whole.ifEmpty { "0" }.toLong()) * 100 + frac.padEnd(2, '0').toLong()
+}
+
+/** The plain editable form of an amount: centsToInput(50000) == "500.00". */
+fun centsToInput(cents: Long): String {
+    val magnitude = abs(cents)
+    return (if (cents < 0) "-" else "") + (magnitude / 100) + "." + (magnitude % 100).toString().padStart(2, '0')
+}

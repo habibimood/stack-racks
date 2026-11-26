@@ -116,4 +116,22 @@ class ScreenPreviewTest {
         }
         save("transactions-light")
     }
+
+    private fun reports(view: com.stackracks.api.models.ReportView) = com.stackracks.app.ui.reports.ReportsUiState(
+        month = "2026-11",
+        savedView = com.stackracks.api.models.ReportView.pie,
+        chosenView = view,
+        report = dashboard().report,
+        budget = (dashboard().budget as Load.Ready).value,
+    )
+
+    @Test fun reportsPie() {
+        compose.setContent { Themed(false) { com.stackracks.app.ui.reports.ReportsScreen(reports(com.stackracks.api.models.ReportView.pie), PaddingValues(), null) } }
+        save("reports-pie")
+    }
+
+    @Test fun reportsTreemapDark() {
+        compose.setContent { Themed(true) { com.stackracks.app.ui.reports.ReportsScreen(reports(com.stackracks.api.models.ReportView.treemap), PaddingValues(), null) } }
+        save("reports-treemap-dark")
+    }
 }

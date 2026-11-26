@@ -20,6 +20,10 @@ import com.stackracks.app.ui.dashboard.stripAccounts
 import com.stackracks.app.ui.dashboard.toSlices
 import com.stackracks.app.ui.dashboard.topSpends
 import com.stackracks.app.ui.dashboard.upcomingBills
+import com.stackracks.app.ui.reports.Heat
+import com.stackracks.app.ui.reports.budgetHeat
+import com.stackracks.app.ui.reports.heatLabel
+import com.stackracks.app.ui.reports.mixHex
 import com.stackracks.app.ui.transactions.CategoryFilter
 import com.stackracks.app.ui.transactions.TagChange
 import com.stackracks.app.ui.transactions.TransactionDraft
@@ -226,6 +230,43 @@ class BulkLogicTest {
         assertEquals(
             "Remove the tag from 2 transactions? 1 transaction have one.",
             com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Tag("")),
+        )
+    }
+}
+
+class ReportLogicTest {
+    @Test fun parsesDollarsWithIntegerMath() {
+        assertEquals(123450L, com.stackracks.app.money.parseDollars("1,234.5"))
+        assertEquals(1999L, com.stackracks.app.money.parseDollars("$19.99"))
+        assertEquals(50L, com.stackracks.app.money.parseDollars(".5"))
+        assertNull(com.stackracks.app.money.parseDollars("-5"))
+        assertNull(com.stackracks.app.money.parseDollars("1.234"))
+        assertNull(com.stackracks.app.money.parseDollars(""))
+        assertEquals("500.00", com.stackracks.app.money.centsToInput(50_000))
+    }
+
+    @Test fun heatAndLabels() {
+        assertEquals("No budget", heatLabel(budgetHeat(500, null)))
+        assertEquals("Over budget", heatLabel(budgetHeat(500, 0)))
+        assertEquals("50% of budget", heatLabel(budgetHeat(500, 1_000)))
+        assertEquals(Heat.OVER, budgetHeat(2_000, 1_000).fill)
+        assertEquals("#414554", mixHex("#414554", "#22c55e", 0.0))
+    }
+
+    @Test fun squarifyFillsTheBox() {
+        val rects = com.stackracks.app.ui.reports.squarify(listOf(6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0), 600f, 400f)
+        assertEquals(7, rects.size)
+        assertEquals(600f * 400f, rects.sumOf { (it.w * it.h).toDouble() }.toFloat(), 1f)
+        assertTrue(rects.all { it.x >= -0.01f && it.y >= -0.01f && it.x + it.w <= 600.01f && it.y + it.h <= 400.01f })
+    }
+
+    @Test fun cashEditSendsOnlyWhatChanged() {
+        val e = com.stackracks.api.models.CashEntry(1, 2, "2026-11-01", 1_250, "Taxi", "airport", "", "")
+        val d = com.stackracks.app.ui.reports.CashDraft.of(e)
+        assertNull(com.stackracks.app.ui.reports.cashUpdateBody(e, d))
+        assertEquals(
+            buildJsonObject { put("amount_cents", JsonPrimitive(1_500L)); put("notes", JsonNull) },
+            com.stackracks.app.ui.reports.cashUpdateBody(e, d.copy(amount = "15", notes = " ")),
         )
     }
 }

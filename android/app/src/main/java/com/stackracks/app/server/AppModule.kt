@@ -9,6 +9,8 @@ import com.stackracks.api.apis.AccountsApi
 import com.stackracks.api.apis.AuthApi
 import com.stackracks.api.apis.BudgetsApi
 import com.stackracks.api.apis.GoalsApi
+import com.stackracks.api.apis.InsightsApi
+import com.stackracks.api.apis.PlaidApi
 import com.stackracks.api.apis.RecurringApi
 import com.stackracks.api.apis.ReportsApi
 import com.stackracks.api.apis.SettingsApi
@@ -32,9 +34,11 @@ import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /** A scope that lives as long as the app, for work that must finish after a screen closes. */
 @Qualifier
@@ -54,6 +58,25 @@ interface TransactionEditApi {
 
     @POST("api/v1/transactions/bulk")
     suspend fun bulkUpdate(@Body body: JsonObject): Response<com.stackracks.api.models.BulkUpdateResult>
+}
+
+/**
+ * Calls the generated client can't make: the category filter here is a number or "none"
+ * (generated as an empty class), and clearing a cash entry's notes needs an explicit null.
+ */
+interface ManualApi {
+    @GET("api/v1/reports/monthly/transactions")
+    suspend fun monthlyCategoryTransactions(
+        @Query("month") month: String,
+        @Query("flow") flow: String,
+        @Query("category_id") categoryId: String,
+    ): Response<com.stackracks.api.models.MonthlyCategoryTransactions>
+
+    @PATCH("api/v1/cash-entries/{cashEntryId}")
+    suspend fun updateCashEntry(
+        @Path("cashEntryId") cashEntryId: Long,
+        @Body body: JsonObject,
+    ): Response<com.stackracks.api.models.CashEntry>
 }
 
 @Module
@@ -97,6 +120,9 @@ object AppModule {
     @Provides fun settingsApi(r: Retrofit): SettingsApi = r.create(SettingsApi::class.java)
     @Provides fun transactionsApi(r: Retrofit): TransactionsApi = r.create(TransactionsApi::class.java)
     @Provides fun transactionEditApi(r: Retrofit): TransactionEditApi = r.create(TransactionEditApi::class.java)
+    @Provides fun manualApi(r: Retrofit): ManualApi = r.create(ManualApi::class.java)
+    @Provides fun insightsApi(r: Retrofit): InsightsApi = r.create(InsightsApi::class.java)
+    @Provides fun plaidApi(r: Retrofit): PlaidApi = r.create(PlaidApi::class.java)
 }
 
 @Module
@@ -106,4 +132,5 @@ abstract class BindingsModule {
     @Binds abstract fun auth(impl: ApiAuthRepository): AuthRepository
     @Binds abstract fun finance(impl: ApiFinanceRepository): FinanceRepository
     @Binds abstract fun settings(impl: ApiSettingsRepository): SettingsRepository
+    @Binds abstract fun reports(impl: ApiReportsRepository): ReportsRepository
 }

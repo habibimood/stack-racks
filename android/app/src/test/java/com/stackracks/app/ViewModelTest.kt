@@ -268,3 +268,58 @@ class TransactionsViewModelTest {
         assertTrue(v.state.value.month < now)
     }
 }
+
+private class FakeReports : com.stackracks.app.server.ReportsRepository {
+    val calls = mutableListOf<String>()
+    override suspend fun categoryTransactions(month: String, flow: String, categoryId: Long?) =
+        com.stackracks.api.models.MonthlyCategoryTransactions(month, com.stackracks.api.models.MonthlyCategoryTransactions.Flow.spending, 1_000, listOf(txn(1))).also {
+            calls += "category $month $flow $categoryId"
+        }
+    override suspend fun tagReport(tagId: Long, accountIds: List<Long>?, includeCash: Boolean): com.stackracks.api.models.TagReport {
+        calls += "tag $tagId $accountIds $includeCash"
+        return com.stackracks.api.models.TagReport(tag(tagId, "Vegas"), includeCash, 1_000, 0, 1_000, emptyList(), emptyList(), emptyList())
+    }
+    override suspend fun createCashEntry(tagId: Long, body: com.stackracks.api.models.CashEntryCreate): com.stackracks.api.models.CashEntry {
+        calls += "cash ${body.amountCents} ${body.description}"
+        return com.stackracks.api.models.CashEntry(1, tagId, body.date, body.amountCents, body.description, body.notes, "", "")
+    }
+    override suspend fun updateCashEntry(id: Long, body: JsonObject) = throw IOException("offline")
+    override suspend fun deleteCashEntry(id: Long) {
+        calls += "delete $id"
+    }
+}
+
+class ReportsViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun categoryDrillDownAndDefaultChart() {
+        val reports = FakeReports()
+        val settings = FakeSettings()
+        val v = com.stackracks.app.ui.reports.ReportsViewModel(FakeFinance(), reports, settings)
+        assertEquals(com.stackracks.api.models.ReportView.pie, v.state.value.view)
+        v.openCategory(com.stackracks.app.ui.dashboard.Slice("uncategorized", "Uncategorized", null, null, 1_000, 1.0))
+        assertEquals("category ${v.state.value.month} spending null", reports.calls.last())
+        assertTrue(v.state.value.sheet!!.detail is Load.Ready)
+        v.setView(com.stackracks.api.models.ReportView.treemap)
+        v.saveViewAsDefault()
+        assertEquals(com.stackracks.api.models.ReportView.treemap, settings.updates.single().reportView)
+        assertEquals(com.stackracks.api.models.ReportView.treemap, v.state.value.savedView)
+    }
+
+    @Test fun tagReportKeepsOneAccountAndAddsCash() {
+        val reports = FakeReports()
+        val v = com.stackracks.app.ui.reports.ReportsViewModel(FakeFinance(), reports, FakeSettings())
+        v.setMode(com.stackracks.app.ui.reports.ReportMode.Tags)
+        assertEquals("tag 2 null true", reports.calls.last())
+        v.toggleAccount(1) // the only account: stays in
+        assertTrue(v.state.value.excluded.isEmpty())
+        v.toggleCash()
+        assertEquals("tag 2 null false", reports.calls.last())
+        v.toggleCash()
+        v.startCash(null)
+        v.updateCash { it.copy(amount = "12.50", description = "Taxi") }
+        v.saveCash()
+        assertTrue(reports.calls.contains("cash 1250 Taxi"))
+        assertNull(v.state.value.cashEdit)
+    }
+}
