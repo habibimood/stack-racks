@@ -34,6 +34,7 @@ import com.stackracks.app.ui.components.LoadingState
 import com.stackracks.app.ui.components.NavItem
 import com.stackracks.app.ui.components.PageHeader
 import com.stackracks.app.ui.dashboard.DashboardRoute
+import com.stackracks.app.ui.dashboard.HomeLink
 import com.stackracks.app.ui.login.LoginRoute
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -148,9 +149,18 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
         NavHost(nav, startDestination = Routes.HOME) {
             composable(Routes.BUDGET) { NotBuiltYet(padding) }
             composable(Routes.GOALS) { NotBuiltYet(padding) }
-            composable(Routes.HOME) { DashboardRoute(padding) }
+            composable(Routes.HOME) {
+                DashboardRoute(padding, onOpen = { link ->
+                    when (link) {
+                        HomeLink.Budget -> nav.switchTab(Routes.BUDGET)
+                        HomeLink.Reports -> nav.switchTab(Routes.REPORTS)
+                        HomeLink.Recurring -> nav.navigate(Routes.RECURRING)
+                    }
+                })
+            }
             composable(Routes.TRANSACTIONS) { TransactionsRoute(padding) }
             composable(Routes.REPORTS) { NotBuiltYet(padding) }
+            composable(Routes.RECURRING) { NotBuiltYet(padding) }
             composable(Routes.SETTINGS) { NotBuiltYet(padding) }
         }
     }

@@ -131,13 +131,19 @@ class DashboardViewModelTest {
     @get:Rule val main = MainDispatcherRule()
 
     @Test fun eachCardLoadsOnItsOwn() {
-        val v = DashboardViewModel(FakeFinance())
+        val v = DashboardViewModel(FakeFinance(), FakeSettings())
         val s = v.state.value
         assertEquals("Sam", (s.settings as Load.Ready).value.displayName)
         assertEquals(1, (s.accounts as Load.Ready).value.size)
         assertTrue(s.budget is Load.Failed)
-        assertEquals("The server had a problem. Try again.", (s.goals as Load.Failed).message)
         assertFalse(s.refreshing)
+    }
+
+    @Test fun greetingFollowsANameSavedOnProfile() {
+        val settings = FakeSettings()
+        val v = DashboardViewModel(FakeFinance(), settings)
+        runBlocking { settings.update(com.stackracks.api.models.SettingsUpdate(displayName = "Alex")) }
+        assertEquals("Alex", (v.state.value.settings as Load.Ready).value.displayName)
     }
 }
 

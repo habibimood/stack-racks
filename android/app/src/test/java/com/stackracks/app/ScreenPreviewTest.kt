@@ -11,15 +11,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.stackracks.api.models.AccountType
 import com.stackracks.api.models.CategoryTotal
-import com.stackracks.api.models.Goal
-import com.stackracks.api.models.Goals
 import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthBudgetPeriod
 import com.stackracks.api.models.MonthBudgetTotals
 import com.stackracks.api.models.MonthlyReport
 import com.stackracks.api.models.Recurring
 import com.stackracks.api.models.ReportTotals
-import com.stackracks.api.models.SavingsFlow
 import com.stackracks.api.models.TagRef
 import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.dashboard.DashboardScreen
@@ -71,13 +68,6 @@ class ScreenPreviewTest {
                 month = "2026-11", alertPercent = 80, period = MonthBudgetPeriod(MonthBudgetPeriod.Status.current, 30, 25), topOver = emptyList(),
                 categories = listOf(budgetLine(rent, 150_000, 150_000), budgetLine(food, 48_000, 40_000), budgetLine(gas, 9_000, null)),
                 totals = MonthBudgetTotals(budgetedCents = 190_000, spentCents = 207_000, spentInBudgetedCents = 198_000, remainingCents = -8_000, unbudgetedSpendingCents = 9_000, projectedInBudgetedCents = 0),
-            ),
-        ),
-        goals = Load.Ready(
-            Goals(
-                month = "2026-11", balanceCents = 640_000, accounts = emptyList(),
-                goals = listOf(Goal(1, "Emergency fund", 1_000_000, "2027-06", 1, null, 640_000, 360_000, 50_000, null, true)),
-                completed = emptyList(), thisMonth = SavingsFlow("2026-11", 0, 0, 0, 0), history = emptyList(), averageContributionCents = 0, neededThisMonthCents = 0,
             ),
         ),
         report = Load.Ready(
