@@ -18,7 +18,11 @@ import androidx.compose.ui.text.font.FontWeight
 import com.stackracks.app.R
 
 // The web app's palette (web/src/index.css, converted from oklch): grey surfaces, never flat
-// white; red and green as the accent pair (CLAUDE.md UI direction).
+// white; red and green as the accent pair (CLAUDE.md UI direction). The accent (primary) is the
+// Stack Racks logo green.
+
+/** The logo's green: buttons, the selected nav item, switches. */
+val Brand = Color(0xFF0DA740)
 
 /** Red = spending / over budget, green = income / under budget. */
 @Immutable
@@ -30,8 +34,8 @@ private val DarkMoney = MoneyColors(positive = Color(0xFF47C86E), negative = Col
 val LocalMoneyColors = staticCompositionLocalOf { LightMoney }
 
 private val Light: ColorScheme = lightColorScheme(
-    primary = Color(0xFF24262C),
-    onPrimary = Color(0xFFF2F3F5),
+    primary = Brand,
+    onPrimary = Color.White,
     secondary = Color(0xFF60636A),
     onSecondary = Color(0xFFF2F3F5),
     secondaryContainer = Color(0xFFDBDCE0),
@@ -54,8 +58,8 @@ private val Light: ColorScheme = lightColorScheme(
 )
 
 private val Dark: ColorScheme = darkColorScheme(
-    primary = Color(0xFFE3E4E7),
-    onPrimary = Color(0xFF23252A),
+    primary = Brand,
+    onPrimary = Color.White,
     secondary = Color(0xFF9B9EA5),
     onSecondary = Color(0xFF23252A),
     secondaryContainer = Color(0xFF373B41),

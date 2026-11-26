@@ -101,4 +101,5 @@ abstract class BindingsModule {
     @Binds abstract fun tokenCipher(impl: KeystoreTokenCipher): TokenCipher
     @Binds abstract fun auth(impl: ApiAuthRepository): AuthRepository
     @Binds abstract fun finance(impl: ApiFinanceRepository): FinanceRepository
+    @Binds abstract fun settings(impl: ApiSettingsRepository): SettingsRepository
 }
