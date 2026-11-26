@@ -618,3 +618,30 @@ class AccountsViewModelTest {
         assertNull(v.state.value.unlinking)
     }
 }
+
+class CategoriesViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    @Test fun createEditAndQuickColor() {
+        val repo = FakeCategories()
+        val v = com.stackracks.app.ui.settings.CategoriesViewModel(repo)
+        assertEquals(2, v.state.value.of(com.stackracks.api.models.CategoryKind.expense).size)
+        v.startNew(com.stackracks.api.models.CategoryKind.expense)
+        v.saveForm() // blank name: nothing sent
+        assertTrue(repo.calls.isEmpty())
+        v.updateForm { it.copy(name = " Coffee ") }
+        v.saveForm()
+        assertEquals("create Coffee", repo.calls.last())
+        v.startEdit(repo.list[0])
+        v.saveForm() // unchanged: just closes
+        assertNull(v.state.value.form)
+        assertEquals(1, repo.calls.size)
+        v.startEdit(repo.list[0])
+        v.updateForm { it.copy(name = "Housing") }
+        v.saveForm()
+        assertEquals("update 1 Housing null null null", repo.calls.last())
+        v.pickColor(repo.list[1])
+        v.setColor("#EF4444")
+        assertEquals("update 2 null null #ef4444 null", repo.calls.last())
+    }
+}

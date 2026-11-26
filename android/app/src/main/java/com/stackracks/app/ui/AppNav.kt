@@ -42,6 +42,8 @@ import com.stackracks.app.ui.goals.GoalsRoute
 import com.stackracks.app.ui.login.LoginRoute
 import com.stackracks.app.ui.reports.ReportsRoute
 import com.stackracks.app.ui.settings.AccountsRoute
+import com.stackracks.app.ui.settings.CategoriesRoute
+import com.stackracks.app.ui.settings.CategoryKindRoute
 import com.stackracks.app.ui.settings.ProfileRoute
 import com.stackracks.app.ui.settings.SettingsScreen
 import com.stackracks.app.ui.transactions.TransactionsRoute
@@ -200,7 +202,8 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
             }
             composable(Routes.PROFILE) { ProfileRoute(padding) }
             composable(Routes.ACCOUNTS) { AccountsRoute(padding) }
-            composable(Routes.CATEGORIES) { NotBuiltYet(padding) }
+            composable(Routes.CATEGORIES) { CategoriesRoute(padding, onKind = { nav.navigate(Routes.categoryKind(it)) }) }
+            composable(Routes.CATEGORY_KIND) { entry -> CategoryKindRoute(padding, entry.arguments?.getString("kind")) }
             composable(Routes.TAGS) { NotBuiltYet(padding) }
             composable(Routes.RULES) { NotBuiltYet(padding) }
         }
