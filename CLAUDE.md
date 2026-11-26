@@ -88,6 +88,10 @@ npx shadcn@latest add <component> # add a shadcn/ui component to src/components/
 # phone testing: backend on this PC at 127.0.0.1:8080, phone on USB with USB debugging, then
 powershell -ExecutionPolicy Bypass -File android\adb-reverse.ps1   # again after each reconnect
 
+# security scans (now and then; see docs/security.md)
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...   # from backend/
+npm audit                                               # from web/
+
 # whole stack
 docker compose up --build
 ```
@@ -115,7 +119,7 @@ Mark items as they are completed.
 - [ ] 7. Biometrics, backups, hardening
   - [x] 7a. Fingerprint sign-in on Android (owner, 2026-11-26): after a typed login the app offers to save the password, encrypted with a Keystore key that needs a fingerprint, face, or screen lock for every use (and is dropped when fingerprints change). The app asks once per start; it unlocks the session, or logs in again with the saved password if the session ended. Logging out (or turning it off on Profile) deletes the saved password, so the next login is typed
   - [ ] 7c. Backups: deferred by owner until the home server is set up (with 5b)
-  - [ ] 7d. Hardening: API no-store/nosniff headers, log out everywhere, idle session timeout, log audit (rule 3), vulnerability scans, disk encryption docs
+  - [x] 7d. Hardening: API no-store/nosniff/no-referrer headers, log out everywhere (web Profile, Android Settings), idle session timeout (`PF_SESSION_IDLE_TIMEOUT`, default 14 days), log audit (rule 3), vulnerability scans, `docs/security.md` (disk encryption and what the owner does)
 
 ## Decisions and open questions
 
@@ -126,6 +130,7 @@ Mark items as they are completed.
 - **Web session storage:** the bearer token is kept in `sessionStorage` (owner's choice): signed in per tab, gone after the browser closes. A 401 from the API signs out and clears cached data. Kept over httpOnly cookies (owner, 2026-11-26).
 - **Hosting:** backend and web on the owner's server, Tailscale-only; browsers and the Android app reach it at the `*.ts.net` HTTPS name. Decided 2026-11-20 after weighing Vercel/GitHub Pages (no added reach, adds CORS/HTTPS/private-network issues).
 - **Android (owner, 2026-11-25):** app id `com.stackracks.app`, Android 11+ (min SDK 30). The owner tests on their own phone before Tailscale exists: the debug build allows plain http only to 127.0.0.1/localhost and reaches the PC's backend through `adb reverse tcp:8080 tcp:8080` (never bind the backend to the LAN). Release builds require HTTPS (the `*.ts.net` name). The login screen takes the server address; the session token is encrypted with an AES-GCM key held in the Android Keystore and stored in DataStore; a 401 signs out. No app backups, `FLAG_SECURE` (no screenshots or recent-apps preview), no HTTP logging. Oxygen and a Material Symbols subset (the web picker's icons plus a few UI icons, TTF) are bundled in `res/font`. Generated models can't send explicit `null`, so transaction edits, bulk edits, cash entry edits and builder saves use hand-built bodies (`TransactionEditApi` and `ManualApi` in `server/AppModule.kt`). UI (owner, 2026-11-26): the logo green `#0DA740` is the accent; the logo and launcher icon come from `images/` with the white background made transparent; the theme (System, Light, Dark) is kept on the phone (DataStore). Plaid linking opens Plaid's hosted page in the browser and the app polls `/plaid/link/{id}/complete` every 5 s and on return.
+- **Sessions (owner, 2026-11-26):** end after `PF_SESSION_TTL` (30 days) or `PF_SESSION_IDLE_TIMEOUT` unused (14 days, 0 = off); "Log out everywhere" revokes all. See `docs/security.md`.
 - **2FA:** not wanted (owner, 2026-11-26), on web or Android. Tailscale-only access is the perimeter; Android adds fingerprint sign-in.
 - **Plaid networking:** the server is Tailscale-only, so no webhooks and no OAuth redirect URI. Linking uses Plaid **Hosted Link**: Plaid hosts the bank login (including OAuth), and the server polls `/link/token/get` when the client calls complete. Sync is polled. Link uses the Dashboard Link customization named in `PF_PLAID_LINK_CUSTOMIZATION` (blank = "default"); in Production it needs a Data Transparency Messaging use case, or `/link/token/create` fails with `INVALID_LINK_CUSTOMIZATION`.
 - **Plaid plan:** pay-as-you-go. Transactions is billed per Item, so one Item per institution is enforced, and Items are removed at Plaid (`/item/remove`) when unlinked. Do not call `/transactions/refresh` (separately billed) without asking.

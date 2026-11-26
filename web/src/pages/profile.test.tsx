@@ -178,6 +178,20 @@ describe('profile page', () => {
     expect(calls).toContainEqual({ method: 'POST', path: '/api/v1/auth/logout' })
   })
 
+  it('logs out everywhere after confirming', async () => {
+    const calls: Call[] = []
+    api(calls, { 'POST /api/v1/auth/logout-all': () => new Response(null, { status: 204 }) })
+    renderAt('/profile')
+    await banks()
+    await userEvent.click(screen.getByRole('button', { name: 'Log out everywhere' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Log out on every device?' })).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Log out everywhere' }))
+    await waitFor(() => expect(getSession()).toBeNull())
+    expect(calls).toContainEqual({ method: 'POST', path: '/api/v1/auth/logout-all' })
+    expect(calls).not.toContainEqual({ method: 'POST', path: '/api/v1/auth/logout' })
+  })
+
   it('sends old Settings links to Profile', async () => {
     api([])
     const router = renderAt('/settings')

@@ -47,7 +47,7 @@ type server struct{ Deps }
 func NewRouter(d Deps) http.Handler {
 	s := &server{d}
 	r := chi.NewRouter()
-	r.Use(s.recoverer, s.requestLogger)
+	r.Use(s.recoverer, s.requestLogger, securityHeaders)
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, codeNotFound, "not found")
@@ -64,6 +64,7 @@ func NewRouter(d Deps) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireSession)
 			r.Post("/auth/logout", s.logout)
+			r.Post("/auth/logout-all", s.logoutAll)
 			r.Get("/auth/session", s.session)
 
 			r.Get("/accounts", s.listAccounts)
@@ -137,6 +138,18 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 func (s *server) internalError(w http.ResponseWriter, r *http.Request, err error) {
 	s.Logger.ErrorContext(r.Context(), "internal error", "route", routePattern(r), "err", err)
 	writeError(w, http.StatusInternalServerError, codeInternal, "internal server error")
+}
+
+// securityHeaders keeps API responses (financial data) out of caches and stops browsers
+// guessing content types. Browser-page headers (CSP and friends) belong in nginx (step 5b).
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // requestLogger logs method, route pattern, status, and duration only.

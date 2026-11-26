@@ -362,3 +362,35 @@ func TestLogsContainNoSecretsOrFinancialData(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestSecurityHeadersAndLogoutAll(t *testing.T) {
+	api := newAPI(t, true)
+	web := api.login()
+	phone := api.login()
+
+	r := api.do("GET", "/api/v1/auth/session", web, "")
+	if r.status != http.StatusOK {
+		t.Fatalf("session: status %d", r.status)
+	}
+	for k, want := range map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
+		if got := r.header.Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	// Errors carry them too.
+	if got := api.do("GET", "/api/v1/accounts", "", "").header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("401 Cache-Control = %q", got)
+	}
+
+	if r := api.do("POST", "/api/v1/auth/logout-all", phone, ""); r.status != http.StatusNoContent {
+		t.Fatalf("logout-all: status %d body %s", r.status, r.body)
+	}
+	for _, tok := range []string{web, phone} {
+		if r := api.do("GET", "/api/v1/auth/session", tok, ""); r.status != http.StatusUnauthorized {
+			t.Errorf("token still valid after logout-all: status %d", r.status)
+		}
+	}
+	if r := api.do("POST", "/api/v1/auth/logout-all", "", ""); r.status != http.StatusUnauthorized {
+		t.Errorf("logout-all without a session: status %d", r.status)
+	}
+}

@@ -67,6 +67,7 @@ func run(logger *slog.Logger, args []string) error {
 	defer conn.Close()
 
 	authSvc := auth.NewService(conn, cfg.SessionTTL)
+	authSvc.SetIdleTimeout(cfg.SessionIdle)
 
 	switch {
 	case len(args) == 0:

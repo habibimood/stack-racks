@@ -67,6 +67,15 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// logoutAll signs out every device, this one included.
+func (s *server) logoutAll(w http.ResponseWriter, r *http.Request) {
+	if err := s.Auth.LogoutAll(r.Context()); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *server) session(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sessionResponse{ExpiresAt: authFrom(r).session.ExpiresAt})
 }
