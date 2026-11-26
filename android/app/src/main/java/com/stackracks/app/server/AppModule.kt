@@ -37,6 +37,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -71,6 +72,10 @@ interface ManualApi {
         @Query("flow") flow: String,
         @Query("category_id") categoryId: String,
     ): Response<com.stackracks.api.models.MonthlyCategoryTransactions>
+
+    /** A budget of null clears it, so the body is built by hand. */
+    @PUT("api/v1/budgets/builder")
+    suspend fun saveBudgetBuilder(@Body body: JsonObject): Response<com.stackracks.api.models.BudgetBuilderSaved>
 
     @PATCH("api/v1/cash-entries/{cashEntryId}")
     suspend fun updateCashEntry(
@@ -135,4 +140,5 @@ abstract class BindingsModule {
     @Binds abstract fun reports(impl: ApiReportsRepository): ReportsRepository
     @Binds abstract fun goals(impl: ApiGoalsRepository): GoalsRepository
     @Binds abstract fun budgets(impl: ApiBudgetRepository): BudgetRepository
+    @Binds abstract fun categories(impl: ApiCategoryRepository): CategoryRepository
 }

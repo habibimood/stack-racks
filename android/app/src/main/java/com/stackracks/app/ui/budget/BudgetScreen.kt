@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,9 +99,17 @@ fun BudgetRoute(
     onBuilder: () -> Unit,
     onRecurring: () -> Unit,
     onGoals: () -> Unit,
+    changed: Boolean = false,
+    onChangedSeen: () -> Unit = {},
     viewModel: BudgetViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(changed) {
+        if (changed) {
+            viewModel.reload()
+            onChangedSeen()
+        }
+    }
     BudgetScreen(state, contentPadding, BudgetActions(viewModel, onBuilder, onRecurring, onGoals))
     state.sheet?.let { sheet -> CategoryTransactionsSheet(sheet, state.accountNames, onOpen = {}, onDismiss = viewModel::closeCategory) }
     if (state.otherOpen) {

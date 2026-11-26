@@ -397,9 +397,14 @@ private class FakeBudgets : com.stackracks.app.server.BudgetRepository {
     override suspend fun clearOverride(categoryId: Long, month: String) {
         calls += "clear override $categoryId"
     }
-    override suspend fun builder(template: com.stackracks.api.models.BudgetTemplate?, incomeCents: Long?): com.stackracks.api.models.BudgetBuilder = throw IOException("offline")
-    override suspend fun saveBuilder(body: com.stackracks.api.models.BudgetBuilderSave) {
-        calls += "save builder"
+    var makeBuilder: (com.stackracks.api.models.BudgetTemplate?, Long?) -> com.stackracks.api.models.BudgetBuilder = { _, _ -> throw IOException("offline") }
+    val saves = mutableListOf<JsonObject>()
+    override suspend fun builder(template: com.stackracks.api.models.BudgetTemplate?, incomeCents: Long?): com.stackracks.api.models.BudgetBuilder {
+        calls += "builder ${template?.value} $incomeCents"
+        return makeBuilder(template, incomeCents)
+    }
+    override suspend fun saveBuilder(body: JsonObject) {
+        saves += body
     }
     override suspend fun recurring(month: String): Recurring = throw IOException("offline")
     override suspend fun dismissBill(id: String) {
@@ -436,5 +441,72 @@ class BudgetViewModelTest {
         v.removeDefault()
         assertEquals("clear default 1", b.calls.last())
         assertNull(v.state.value.form)
+    }
+}
+
+private class FakeCategories : com.stackracks.app.server.CategoryRepository {
+    val calls = mutableListOf<String>()
+    var list = listOf(category(1, "Rent"), category(2, "Fun"))
+    override suspend fun categories() = list
+    override suspend fun create(body: com.stackracks.api.models.CategoryCreate) = category(9, body.name).also { calls += "create ${body.name}" }
+    override suspend fun update(id: Long, body: com.stackracks.api.models.CategoryUpdate): com.stackracks.api.models.Category {
+        calls += "update $id ${body.name} ${body.budgetGroup?.value} ${body.color} ${body.icon}"
+        return list.first { it.id == id }.let { it.copy(name = body.name ?: it.name) }
+    }
+    override suspend fun delete(id: Long) {
+        calls += "delete $id"
+    }
+}
+
+class BuilderViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private fun row(id: Long, group: com.stackracks.api.models.BudgetGroup, current: Long?, suggested: Long?) =
+        com.stackracks.api.models.BudgetBuilderCategoriesInner(category(id, "Cat $id").copy(budgetGroup = group), current, 0, 0, 0, 3, suggested)
+
+    private fun sample(template: com.stackracks.api.models.BudgetTemplate, current: Long?) = com.stackracks.api.models.BudgetBuilder(
+        month = "2026-11", historyMonths = 6, template = template, savedTemplate = null, incomeCents = 500_000, targets = null,
+        income = com.stackracks.api.models.BudgetBuilderIncome(null, 500_000, 500_000, 500_000, 0, emptyList()),
+        categories = listOf(row(1, com.stackracks.api.models.BudgetGroup.needs, current, 250_000), row(2, com.stackracks.api.models.BudgetGroup.wants, 20_000, 150_000)),
+    )
+
+    @Test fun opensOnCurrentBudgetsAndOnlyATemplateReplacesThem() {
+        val repo = FakeBudgets().apply { makeBuilder = { t, _ -> sample(t ?: com.stackracks.api.models.BudgetTemplate.none, 100_000) } }
+        val v = com.stackracks.app.ui.budget.BuilderViewModel(repo, FakeCategories(), FakeGoals())
+        assertTrue(v.state.value.editing)
+        assertEquals("1000.00", v.state.value.amounts[1L])
+        v.setTemplate(com.stackracks.api.models.BudgetTemplate._50_30_20)
+        assertEquals("builder 50_30_20 500000", repo.calls.last())
+        assertEquals("2500.00", v.state.value.amounts[1L])
+        assertFalse(v.state.value.editing)
+    }
+
+    @Test fun savesOnlyChangesAndClearsWithNull() {
+        val repo = FakeBudgets().apply { makeBuilder = { t, _ -> sample(t ?: com.stackracks.api.models.BudgetTemplate.none, 100_000) } }
+        val v = com.stackracks.app.ui.budget.BuilderViewModel(repo, FakeCategories(), FakeGoals())
+        v.setAmount(1, "")
+        v.setAmount(2, "bad")
+        assertTrue(v.state.value.blocked)
+        v.save()
+        assertTrue(repo.saves.isEmpty())
+        v.setAmount(2, "200")
+        v.save()
+        val body = repo.saves.single()
+        assertEquals("this_month", (body["applies_from"] as JsonPrimitive).content)
+        assertEquals(
+            kotlinx.serialization.json.JsonArray(listOf(buildJsonObject { put("category_id", JsonPrimitive(1L)); put("amount_cents", kotlinx.serialization.json.JsonNull) })),
+            body["budgets"],
+        )
+        assertTrue(v.state.value.saved)
+    }
+
+    @Test fun movingACategoryRefetches() {
+        val repo = FakeBudgets().apply { makeBuilder = { t, _ -> sample(t ?: com.stackracks.api.models.BudgetTemplate.none, null) } }
+        val cats = FakeCategories()
+        val v = com.stackracks.app.ui.budget.BuilderViewModel(repo, cats, FakeGoals())
+        val before = repo.calls.size
+        v.moveCategory(1, com.stackracks.api.models.BudgetGroup.wants)
+        assertEquals("update 1 null wants null null", cats.calls.single())
+        assertEquals(before + 1, repo.calls.size)
     }
 }

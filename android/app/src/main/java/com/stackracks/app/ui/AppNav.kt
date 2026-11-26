@@ -27,6 +27,7 @@ import com.stackracks.app.server.SessionState
 import com.stackracks.app.server.SessionStore
 import com.stackracks.app.server.SettingsRepository
 import com.stackracks.app.ui.budget.BudgetRoute
+import com.stackracks.app.ui.budget.BuilderRoute
 import com.stackracks.app.ui.components.BackButton
 import com.stackracks.app.ui.components.EmptyState
 import com.stackracks.app.ui.components.FloatingNavBar
@@ -150,15 +151,25 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
         },
     ) { padding ->
         NavHost(nav, startDestination = Routes.HOME) {
-            composable(Routes.BUDGET) {
+            composable(Routes.BUDGET) { entry ->
+                // The builder sets this on save, so the month shows the new budgets.
+                val changed by entry.savedStateHandle.getStateFlow(BUDGETS_CHANGED, false).collectAsStateWithLifecycle()
                 BudgetRoute(
+                    changed = changed,
+                    onChangedSeen = { entry.savedStateHandle[BUDGETS_CHANGED] = false },
+                    contentPadding = 
                     padding,
                     onBuilder = { nav.navigate(Routes.BUDGET_BUILDER) },
                     onRecurring = { nav.navigate(Routes.RECURRING) },
                     onGoals = { nav.switchTab(Routes.GOALS) },
                 )
             }
-            composable(Routes.BUDGET_BUILDER) { NotBuiltYet(padding) }
+            composable(Routes.BUDGET_BUILDER) {
+                BuilderRoute(padding, onDone = { saved ->
+                    if (saved) nav.previousBackStackEntry?.savedStateHandle?.set(BUDGETS_CHANGED, true)
+                    nav.popBackStack()
+                })
+            }
             composable(Routes.GOALS) { GoalsRoute(padding) }
             composable(Routes.HOME) {
                 DashboardRoute(padding, onOpen = { link ->
@@ -176,6 +187,8 @@ private fun SignedIn(name: String?, onLogout: () -> Unit) {
         }
     }
 }
+
+private const val BUDGETS_CHANGED = "budgets_changed"
 
 /** Switches pages from the nav bar, keeping each page's scroll and state. */
 fun NavController.switchTab(route: String) = navigate(route) {

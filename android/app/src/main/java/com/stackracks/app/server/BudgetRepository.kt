@@ -4,7 +4,6 @@ import com.stackracks.api.apis.BudgetsApi
 import com.stackracks.api.apis.RecurringApi
 import com.stackracks.api.models.BudgetAmount
 import com.stackracks.api.models.BudgetBuilder
-import com.stackracks.api.models.BudgetBuilderSave
 import com.stackracks.api.models.BudgetDefaultAmount
 import com.stackracks.api.models.BudgetHistoryMonthsInner
 import com.stackracks.api.models.BudgetTemplate
@@ -12,6 +11,7 @@ import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.Recurring
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.json.JsonObject
 
 /** Budgets, the builder, and recurring bills (the Budget tab and its pages). */
 interface BudgetRepository {
@@ -25,7 +25,8 @@ interface BudgetRepository {
     suspend fun clearOverride(categoryId: Long, month: String)
 
     suspend fun builder(template: BudgetTemplate?, incomeCents: Long?): BudgetBuilder
-    suspend fun saveBuilder(body: BudgetBuilderSave)
+    /** PUT /budgets/builder with a hand-built body (null amounts clear budgets). */
+    suspend fun saveBuilder(body: JsonObject)
 
     suspend fun recurring(month: String): Recurring
     suspend fun dismissBill(id: String)
@@ -36,6 +37,7 @@ interface BudgetRepository {
 class ApiBudgetRepository @Inject constructor(
     private val budgets: BudgetsApi,
     private val recurringApi: RecurringApi,
+    private val manual: ManualApi,
 ) : BudgetRepository {
     override suspend fun month(month: String) = apiCall { budgets.getMonthBudget(month) }
     override suspend fun history(month: String, months: Int) = apiCall { budgets.getBudgetHistory(month, months) }.months
@@ -59,8 +61,8 @@ class ApiBudgetRepository @Inject constructor(
 
     override suspend fun builder(template: BudgetTemplate?, incomeCents: Long?) = apiCall { budgets.getBudgetBuilder(template, incomeCents) }
 
-    override suspend fun saveBuilder(body: BudgetBuilderSave) {
-        apiCall { budgets.saveBudgetBuilder(body) }
+    override suspend fun saveBuilder(body: JsonObject) {
+        apiCall { manual.saveBudgetBuilder(body) }
     }
 
     override suspend fun recurring(month: String) = apiCall { recurringApi.getRecurring(month) }
