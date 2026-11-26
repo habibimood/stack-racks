@@ -34,6 +34,7 @@ import com.stackracks.api.models.ReportView
 import com.stackracks.api.models.Settings
 import com.stackracks.api.models.SettingsUpdate
 import com.stackracks.app.server.AppPrefs
+import com.stackracks.app.server.PasswordVault
 import com.stackracks.app.server.SettingsRepository
 import com.stackracks.app.server.ThemeMode
 import com.stackracks.app.server.userMessage
@@ -67,6 +68,8 @@ data class ProfileUiState(
     val saving: ProfileField? = null,
     val error: Pair<ProfileField, String>? = null,
     val theme: ThemeMode = ThemeMode.System,
+    /** The password is saved for fingerprint sign-in on this phone. */
+    val fingerprint: Boolean = false,
 ) {
     /** The name as typed (starts as the saved one). */
     val nameText: String get() = name ?: settings?.displayName.orEmpty()
@@ -83,11 +86,17 @@ data class ProfileUiState(
 class ProfileViewModel @Inject constructor(
     private val repo: SettingsRepository,
     private val prefs: AppPrefs,
+    private val vault: PasswordVault,
 ) : ViewModel() {
     private val local = MutableStateFlow(ProfileUiState())
-    val state: StateFlow<ProfileUiState> = combine(local, repo.settings, prefs.theme.onStart { emit(ThemeMode.System) }) { s, settings, theme ->
-        s.copy(settings = settings ?: s.settings, theme = theme)
+    val state: StateFlow<ProfileUiState> = combine(local, repo.settings, prefs.theme.onStart { emit(ThemeMode.System) }, vault.saved) { s, settings, theme, saved ->
+        s.copy(settings = settings ?: s.settings, theme = theme, fingerprint = saved == true)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ProfileUiState())
+
+    /** Deletes the saved password; the next start asks for it typed. */
+    fun turnOffFingerprint() {
+        viewModelScope.launch { vault.clear() }
+    }
 
     init {
         load()
@@ -212,6 +221,13 @@ fun ProfileScreen(state: ProfileUiState, contentPadding: PaddingValues, vm: Prof
                     FieldError(state, ProfileField.Alert)
                 }
             }
+        }
+        TitledCard(
+            "Fingerprint sign-in",
+            subtitle = if (state.fingerprint) "On. Your password is saved on this phone, locked by your fingerprint, face, or screen lock. Logging out deletes it."
+            else "Off. Log out, then log in with your password to turn it on.",
+        ) {
+            if (state.fingerprint) OutlinedButton(onClick = { vm?.turnOffFingerprint() }) { Text("Turn off") }
         }
         TitledCard("Theme", subtitle = "Kept on this phone only.") {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

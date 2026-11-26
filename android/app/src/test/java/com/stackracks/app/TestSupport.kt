@@ -67,3 +67,24 @@ class FakeSettings(initial: Settings = settings("Sam")) : SettingsRepository {
         current.value = null
     }
 }
+
+/** The saved-password vault without the Keystore or a prompt: [next] is what unlock returns. */
+class FakeVault(saved: Boolean = false, var canUse: Boolean = true) : com.stackracks.app.server.PasswordVault {
+    private val state = MutableStateFlow<Boolean?>(saved)
+    override val saved: StateFlow<Boolean?> = state
+    var stored: String? = if (saved) "saved-pw" else null
+    var next: com.stackracks.app.server.UnlockResult? = null
+    var acceptSave = true
+    override fun available() = canUse
+    override suspend fun save(password: String): Boolean {
+        if (!acceptSave) return false
+        stored = password
+        state.value = true
+        return true
+    }
+    override suspend fun unlock() = next ?: stored?.let { com.stackracks.app.server.UnlockResult.Unlocked(it) } ?: com.stackracks.app.server.UnlockResult.Invalidated
+    override suspend fun clear() {
+        stored = null
+        state.value = false
+    }
+}

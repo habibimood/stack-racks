@@ -43,13 +43,14 @@ import com.stackracks.app.R
 import com.stackracks.app.ui.theme.Brand
 
 @Composable
-fun LoginRoute(viewModel: LoginViewModel = hiltViewModel()) {
+fun LoginRoute(notice: String? = null, viewModel: LoginViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LoginScreen(
         state = state,
         onServerUrlChange = viewModel::onServerUrlChange,
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::submit,
+        notice = notice,
     )
 }
 
@@ -59,6 +60,7 @@ fun LoginScreen(
     onServerUrlChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    notice: String? = null,
 ) {
     // The field keeps its own text; the ViewModel gets a copy to send. Never saved.
     val password = rememberTextFieldState(state.password)
@@ -84,6 +86,9 @@ fun LoginScreen(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (notice != null) {
+                    Text(notice, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 OutlinedTextField(
                     value = state.serverUrl,
                     onValueChange = onServerUrlChange,

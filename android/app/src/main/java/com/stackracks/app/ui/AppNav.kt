@@ -20,7 +20,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.stackracks.api.models.Settings
+import com.stackracks.app.server.ApiException
 import com.stackracks.app.server.AuthRepository
+import com.stackracks.app.server.PasswordVault
+import com.stackracks.app.server.PendingEnrollment
+import com.stackracks.app.server.UnlockResult
+import com.stackracks.app.server.userMessage
 import com.stackracks.app.server.SessionState
 import com.stackracks.app.server.SessionStore
 import com.stackracks.app.server.SettingsRepository
@@ -28,6 +33,7 @@ import com.stackracks.app.ui.budget.BudgetRoute
 import com.stackracks.app.ui.budget.BuilderRoute
 import com.stackracks.app.ui.budget.RecurringRoute
 import com.stackracks.app.ui.components.BackButton
+import com.stackracks.app.ui.components.ConfirmDialog
 import com.stackracks.app.ui.components.FloatingNavBar
 import com.stackracks.app.ui.components.InitialAvatar
 import com.stackracks.app.ui.components.LoadingState
@@ -37,6 +43,8 @@ import com.stackracks.app.ui.dashboard.DashboardRoute
 import com.stackracks.app.ui.dashboard.HomeLink
 import com.stackracks.app.ui.goals.GoalsRoute
 import com.stackracks.app.ui.login.LoginRoute
+import com.stackracks.app.ui.login.LoginViewModel
+import com.stackracks.app.ui.login.UnlockScreen
 import com.stackracks.app.ui.reports.ReportLink
 import com.stackracks.app.ui.reports.ReportsRoute
 import com.stackracks.app.ui.settings.AccountsRoute
@@ -49,18 +57,49 @@ import com.stackracks.app.ui.settings.SettingsScreen
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/**
+ * The fingerprint gate (step 7a). [locked] is true from app start until the owner unlocks with a
+ * fingerprint (or logs in with the password); it isn't set again until the app starts over.
+ */
+data class GateState(
+    val locked: Boolean = true,
+    /** The owner chose to type the password instead. */
+    val usePassword: Boolean = false,
+    val unlocking: Boolean = false,
+    val error: String? = null,
+    /** Shown on the login screen, e.g. why the saved password is gone. */
+    val notice: String? = null,
+)
 
 @HiltViewModel
 class AppViewModel @Inject constructor(
-    session: SessionStore,
+    private val sessionStore: SessionStore,
     private val auth: AuthRepository,
     private val settingsRepo: SettingsRepository,
+    private val vault: PasswordVault,
+    private val pending: PendingEnrollment,
     val reportLink: ReportLink,
 ) : ViewModel() {
-    val session: StateFlow<SessionState> = session.state
+    val session: StateFlow<SessionState> = sessionStore.state
     val settings: StateFlow<Settings?> = settingsRepo.settings
+    val saved: StateFlow<Boolean?> = vault.saved
+
+    /** A password typed at login that could be saved for fingerprint sign-in. */
+    val offer: StateFlow<Boolean> = pending.password.map { it != null }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _gate = MutableStateFlow(GateState())
+    val gate: StateFlow<GateState> = _gate.asStateFlow()
 
     /** Loads the settings for the header's initial; a failure just shows the person icon. */
     fun loadSettings() {
@@ -69,9 +108,70 @@ class AppViewModel @Inject constructor(
 
     fun signedOut() = settingsRepo.clear()
 
+    /** Logging out also forgets the saved password: the next login needs it typed. */
     fun logout() {
-        viewModelScope.launch { auth.logout() }
+        pending.take()
+        _gate.update { GateState(locked = false) }
+        viewModelScope.launch {
+            vault.clear()
+            auth.logout()
+        }
     }
+
+    /** Asks for a fingerprint, then opens the app (logging in again if the session ended). */
+    fun unlock() {
+        if (_gate.value.unlocking) return
+        _gate.update { it.copy(unlocking = true, error = null) }
+        viewModelScope.launch {
+            when (val r = vault.unlock()) {
+                is UnlockResult.Unlocked -> signInWith(r.password)
+                UnlockResult.Cancelled -> _gate.update { it.copy(unlocking = false) }
+                UnlockResult.Invalidated -> _gate.update {
+                    it.copy(unlocking = false, usePassword = true, notice = "The fingerprints or faces on this phone changed, so log in with your password.")
+                }
+                is UnlockResult.Failed -> _gate.update { it.copy(unlocking = false, error = r.message) }
+            }
+        }
+    }
+
+    private suspend fun signInWith(password: String) {
+        if (sessionStore.current.signedIn) {
+            _gate.update { it.copy(locked = false, unlocking = false) }
+            return
+        }
+        try {
+            auth.login(sessionStore.current.serverUrl, password)
+            _gate.update { it.copy(locked = false, unlocking = false) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.status == 401) {
+                vault.clear()
+                _gate.update { it.copy(unlocking = false, usePassword = true, notice = "Your password changed. Log in with the new one.") }
+            } else {
+                _gate.update { it.copy(unlocking = false, error = "Error: " + e.userMessage()) }
+            }
+        } catch (e: IOException) {
+            _gate.update { it.copy(unlocking = false, error = LoginViewModel.UNREACHABLE) }
+        }
+    }
+
+    fun usePassword() = _gate.update { it.copy(usePassword = true, error = null) }
+
+    /** Saves the typed password behind a fingerprint check. */
+    fun acceptOffer() {
+        val password = pending.take() ?: return
+        viewModelScope.launch {
+            if (vault.save(password)) _gate.update { GateState(locked = false) }
+        }
+    }
+
+    fun declineOffer() {
+        pending.take()
+    }
+
+    /** A typed login opens the app; the lock only applies from the next start. */
+    fun loggedInWithPassword() = _gate.update { it.copy(locked = false, notice = null) }
 }
 
 object Routes {
@@ -125,13 +225,31 @@ fun titleFor(route: String?, kind: String? = null): String = when (route) {
 fun StackRacksApp(viewModel: AppViewModel = hiltViewModel()) {
     val session by viewModel.session.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val saved by viewModel.saved.collectAsStateWithLifecycle()
+    val gate by viewModel.gate.collectAsStateWithLifecycle()
+    val offer by viewModel.offer.collectAsStateWithLifecycle()
     LaunchedEffect(session.signedIn) {
         if (session.signedIn) viewModel.loadSettings() else viewModel.signedOut()
     }
+    LaunchedEffect(offer) { if (offer) viewModel.loggedInWithPassword() }
     when {
-        !session.loaded -> Box(Modifier.fillMaxSize()) { LoadingState() }
-        !session.signedIn -> LoginRoute()
-        else -> SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, onLogout = viewModel::logout)
+        !session.loaded || saved == null -> Box(Modifier.fillMaxSize()) { LoadingState() }
+        saved == true && !gate.usePassword && (gate.locked || !session.signedIn) ->
+            UnlockScreen(gate, onUnlock = viewModel::unlock, onUsePassword = viewModel::usePassword)
+        !session.signedIn -> LoginRoute(notice = gate.notice)
+        else -> {
+            SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, onLogout = viewModel::logout)
+            if (offer) {
+                ConfirmDialog(
+                    title = "Sign in with your fingerprint next time?",
+                    text = "Your password is saved on this phone, locked by your fingerprint, face, or screen lock. Logging out deletes it.",
+                    confirmLabel = "Turn on",
+                    destructive = false,
+                    onConfirm = viewModel::acceptOffer,
+                    onDismiss = viewModel::declineOffer,
+                )
+            }
+        }
     }
 }
 

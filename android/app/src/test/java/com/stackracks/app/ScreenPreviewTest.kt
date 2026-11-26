@@ -203,4 +203,11 @@ class ScreenPreviewTest {
         }
         save("chrome-and-login")
     }
+
+    @Test fun unlock() {
+        compose.setContent {
+            Themed(true) { com.stackracks.app.ui.login.UnlockScreen(com.stackracks.app.ui.GateState(error = "Error: Server is either turned off or unreachable"), {}, {}) }
+        }
+        save("unlock-dark")
+    }
 }
