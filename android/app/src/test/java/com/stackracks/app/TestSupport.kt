@@ -1,13 +1,18 @@
 package com.stackracks.app
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.stackracks.api.models.Settings
+import com.stackracks.api.models.SettingsUpdate
 import com.stackracks.app.server.SessionStore
+import com.stackracks.app.server.SettingsRepository
 import com.stackracks.app.server.TokenCipher
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -39,4 +44,26 @@ suspend fun sessionStore(dir: File, cipher: TokenCipher = FakeCipher()): Session
 class MainDispatcherRule : TestWatcher() {
     override fun starting(description: Description) = Dispatchers.setMain(UnconfinedTestDispatcher())
     override fun finished(description: Description) = Dispatchers.resetMain()
+}
+
+/** Settings held in memory; [update] applies the change like the server would. */
+class FakeSettings(initial: Settings = settings("Sam")) : SettingsRepository {
+    private val current = MutableStateFlow<Settings?>(null)
+    private var stored = initial
+    val updates = mutableListOf<SettingsUpdate>()
+    override val settings: StateFlow<Settings?> = current
+    override suspend fun load(): Settings = stored.also { current.value = it }
+    override suspend fun update(change: SettingsUpdate): Settings {
+        updates += change
+        stored = stored.copy(
+            reportView = change.reportView ?: stored.reportView,
+            budgetAlertPercent = change.budgetAlertPercent ?: stored.budgetAlertPercent,
+            displayName = change.displayName ?: stored.displayName,
+        )
+        current.value = stored
+        return stored
+    }
+    override fun clear() {
+        current.value = null
+    }
 }

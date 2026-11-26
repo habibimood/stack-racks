@@ -2591,7 +2591,7 @@ components:
 
     BudgetTemplate:
       type: string
-      enum: [50_30_20, 70_20_10, zero_based, none]
+      enum: ['50_30_20', '70_20_10', zero_based, none]
       description: >-
         `50_30_20` and `70_20_10` are needs / wants / savings shares of income;
         `zero_based` gives every dollar of income a job; `none` starts from current budgets.

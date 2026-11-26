@@ -1,6 +1,24 @@
 package com.stackracks.app.ui.transactions
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import com.stackracks.api.models.Tag
+import com.stackracks.app.ui.components.MonthSwitcher
+import com.stackracks.app.ui.components.SidePanel
+import com.stackracks.app.ui.components.UiIcon
+import com.stackracks.app.ui.components.UiIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,14 +77,40 @@ fun TransactionsRoute(contentPadding: PaddingValues, viewModel: TransactionsView
     TransactionsScreen(
         state = state,
         contentPadding = contentPadding,
-        onPrevious = viewModel::previousMonth,
-        onNext = viewModel::nextMonth,
-        onQueryChange = viewModel::onQueryChange,
-        onFilterChange = viewModel::onFilterChange,
-        onRefresh = viewModel::refresh,
-        onRetry = viewModel::retry,
-        onOpen = viewModel::startEdit,
+        actions = TransactionsActions(
+            onPrevious = viewModel::previousMonth,
+            onNext = viewModel::nextMonth,
+            onQueryChange = viewModel::onQueryChange,
+            onShowFilters = { viewModel.showFilters(true) },
+            onRefresh = viewModel::refresh,
+            onRetry = viewModel::retry,
+            onOpen = viewModel::startEdit,
+            onTogglePick = viewModel::togglePick,
+            onClearPicked = viewModel::clearPicked,
+            onBulk = viewModel::startBulk,
+        ),
     )
+    if (state.filtersOpen) {
+        FilterPanel(
+            state = state,
+            onCategory = viewModel::onFilterChange,
+            onTag = viewModel::onTagFilterChange,
+            onSort = viewModel::onSortChange,
+            onClear = viewModel::clearFilters,
+            onDismiss = { viewModel.showFilters(false) },
+        )
+    }
+    state.bulk?.let { bulk ->
+        BulkDialog(
+            bulk = bulk,
+            selected = state.selected,
+            categories = state.pickable,
+            tags = state.tags,
+            onChange = viewModel::setBulkChange,
+            onConfirm = viewModel::confirmBulk,
+            onDismiss = viewModel::cancelBulk,
+        )
+    }
     state.editing?.let { edit ->
         TransactionEditSheet(
             edit = edit,
@@ -86,66 +124,91 @@ fun TransactionsRoute(contentPadding: PaddingValues, viewModel: TransactionsView
     }
 }
 
+/** What the Transactions page can ask for. */
+data class TransactionsActions(
+    val onPrevious: () -> Unit = {},
+    val onNext: () -> Unit = {},
+    val onQueryChange: (String) -> Unit = {},
+    val onShowFilters: () -> Unit = {},
+    val onRefresh: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onOpen: (Transaction) -> Unit = {},
+    val onTogglePick: (Transaction) -> Unit = {},
+    val onClearPicked: () -> Unit = {},
+    val onBulk: (BulkAction) -> Unit = {},
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TransactionsScreen(
-    state: TransactionsUiState,
-    contentPadding: PaddingValues,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onQueryChange: (String) -> Unit,
-    onFilterChange: (CategoryFilter) -> Unit,
-    onRefresh: () -> Unit,
-    onRetry: () -> Unit,
-    onOpen: (Transaction) -> Unit,
-) {
-    Column(Modifier.fillMaxSize().padding(contentPadding)) {
-        MonthBar(state.month, state.isCurrentMonth, onPrevious, onNext)
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Search name, bank text, notes, or tag") },
-                leadingIcon = { SymbolIcon("search", MaterialTheme.colorScheme.onSurfaceVariant) },
-                trailingIcon = if (state.query.isNotEmpty()) {
-                    { IconButton(onClick = { onQueryChange("") }, modifier = Modifier.semantics { contentDescription = "Clear search" }) { SymbolIcon("close", MaterialTheme.colorScheme.onSurfaceVariant) } }
-                } else null,
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            CategoryFilterMenu(state.filter, state.pickable, onFilterChange)
-        }
-        PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-            when (val load = state.transactions) {
-                Load.Loading -> LoadingState()
-                is Load.Failed -> ErrorState(load.message, onRetry)
-                is Load.Ready -> {
-                    val shown = state.shown
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp)) {
-                        item {
-                            Text(
-                                countLabel(shown.size, load.value.size),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 4.dp),
-                            )
-                        }
-                        if (shown.isEmpty()) {
+fun TransactionsScreen(state: TransactionsUiState, contentPadding: PaddingValues, actions: TransactionsActions) {
+    Box(Modifier.fillMaxSize().padding(contentPadding)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = actions.onQueryChange,
+                    placeholder = { Text("Search") },
+                    leadingIcon = { SymbolIcon("search", MaterialTheme.colorScheme.onSurfaceVariant) },
+                    trailingIcon = if (state.query.isNotEmpty()) {
+                        { IconButton(onClick = { actions.onQueryChange("") }, modifier = Modifier.semantics { contentDescription = "Clear search" }) { SymbolIcon("close", MaterialTheme.colorScheme.onSurfaceVariant) } }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f),
+                )
+                BadgedBox(
+                    badge = { if (state.activeFilters > 0) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(state.activeFilters.toString()) } },
+                ) {
+                    IconButton(onClick = actions.onShowFilters) { UiIcon(UiIcons.Filter, "Filters") }
+                }
+            }
+            MonthSwitcher(state.month, state.isCurrentMonth, actions.onPrevious, actions.onNext)
+            PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = actions.onRefresh, modifier = Modifier.fillMaxSize()) {
+                when (val load = state.transactions) {
+                    Load.Loading -> LoadingState()
+                    is Load.Failed -> ErrorState(load.message, actions.onRetry)
+                    is Load.Ready -> {
+                        val shown = state.shown
+                        val picking = state.picked.isNotEmpty()
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, if (picking) 96.dp else 24.dp)) {
                             item {
-                                EmptyState(
-                                    if (load.value.isEmpty()) "No transactions in ${formatMonth(state.month)}."
-                                    else "Nothing matches. Try another search or category.",
+                                Text(
+                                    countLabel(shown.size, load.value.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 4.dp),
                                 )
                             }
-                        }
-                        items(shown, key = { it.id }) { t ->
-                            TransactionRow(t, state.accountNames[t.accountId], onClick = { onOpen(t) })
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            if (shown.isEmpty()) {
+                                item {
+                                    EmptyState(
+                                        if (load.value.isEmpty()) "No transactions in ${formatMonth(state.month)}."
+                                        else "Nothing matches. Try another search or filter.",
+                                    )
+                                }
+                            }
+                            items(shown, key = { it.id }) { t ->
+                                TransactionRow(
+                                    t,
+                                    state.accountNames[t.accountId],
+                                    picked = if (picking) t.id in state.picked else null,
+                                    onClick = { if (picking) actions.onTogglePick(t) else actions.onOpen(t) },
+                                    onLongClick = { actions.onTogglePick(t) },
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
                         }
                     }
                 }
             }
+        }
+        val selected = state.selected
+        if (selected.isNotEmpty()) {
+            BulkBar(selected.size, actions.onBulk, actions.onClearPicked, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -155,71 +218,169 @@ private fun countLabel(shown: Int, total: Int): String {
     return if (shown == total) "$total $noun" else "$shown of $total $noun"
 }
 
+/** Shown while rows are picked: set their category or tag, or hide them (each confirmed). */
 @Composable
-private fun MonthBar(month: String, isCurrent: Boolean, onPrevious: () -> Unit, onNext: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onPrevious, modifier = Modifier.semantics { contentDescription = "Previous month" }) {
-            SymbolIcon("chevron_left", MaterialTheme.colorScheme.onSurface, size = 24.sp)
-        }
-        Text(
-            formatMonth(month),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        IconButton(onClick = onNext, enabled = !isCurrent, modifier = Modifier.semantics { contentDescription = "Next month" }) {
-            SymbolIcon(
-                "chevron_right",
-                if (isCurrent) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f) else MaterialTheme.colorScheme.onSurface,
-                size = 24.sp,
+private fun BulkBar(count: Int, onBulk: (BulkAction) -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shadowElevation = 8.dp,
+        modifier = modifier.padding(12.dp).fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "$count selected",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             )
+            TextButton(onClick = { onBulk(BulkAction.Category) }) { Text("Category") }
+            TextButton(onClick = { onBulk(BulkAction.Tag) }) { Text("Tag") }
+            TextButton(onClick = { onBulk(BulkAction.Hide) }) { Text("Hide") }
+            IconButton(onClick = onClear) { UiIcon(UiIcons.Close, "Clear selection", size = 20.dp) }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CategoryFilterMenu(filter: CategoryFilter, categories: List<Category>, onChange: (CategoryFilter) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val label = when (filter) {
-        CategoryFilter.All -> "All categories"
-        CategoryFilter.None -> "Uncategorized"
-        is CategoryFilter.Only -> categories.firstOrNull { it.id == filter.id }?.name ?: "Category"
-    }
-    Box {
-        FilterChip(
-            selected = filter != CategoryFilter.All,
-            onClick = { open = true },
-            label = { Text(label) },
-            trailingIcon = { SymbolIcon("expand_more", MaterialTheme.colorScheme.onSurfaceVariant, size = 18.sp) },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("All categories") }, onClick = { onChange(CategoryFilter.All); open = false })
-            DropdownMenuItem(text = { Text("Uncategorized") }, onClick = { onChange(CategoryFilter.None); open = false })
-            HorizontalDivider()
-            categories.forEach { c ->
-                DropdownMenuItem(
-                    text = { Text(c.name) },
-                    leadingIcon = { CategoryBadge(c.icon, c.color, size = 26.dp) },
-                    onClick = { onChange(CategoryFilter.Only(c.id)); open = false },
+private fun BulkDialog(
+    bulk: BulkState,
+    selected: List<Transaction>,
+    categories: List<Category>,
+    tags: List<Tag>,
+    onChange: (BulkChange) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(bulk.action.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    countLabel(selected.size) + " selected." + if (bulk.action == BulkAction.Category) " This doesn't create merchant rules." else "",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
+                when (bulk.action) {
+                    BulkAction.Category -> CategoryPicker(
+                        selectedId = (bulk.change as? BulkChange.Category)?.id,
+                        categories = categories,
+                        enabled = !bulk.saving,
+                        emptyLabel = "Pick a category",
+                    ) { id -> onChange(BulkChange.Category(id, categories.first { it.id == id }.name)) }
+                    BulkAction.Tag -> TagField(
+                        value = (bulk.change as? BulkChange.Tag)?.name.orEmpty(),
+                        tags = tags,
+                        enabled = !bulk.saving,
+                    ) { onChange(BulkChange.Tag(it)) }
+                    BulkAction.Hide -> Unit
+                }
+                bulk.change?.let {
+                    Text(bulkSummary(selected, it), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                bulk.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, enabled = bulk.change != null && !bulk.saving) {
+                if (bulk.saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (bulk.action == BulkAction.Hide) "Hide" else "Apply")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !bulk.saving) { Text("Cancel") } },
+    )
+}
+
+/** Category, tag, and sort, in a panel from the right. */
+@Composable
+private fun FilterPanel(
+    state: TransactionsUiState,
+    onCategory: (CategoryFilter) -> Unit,
+    onTag: (TagFilter) -> Unit,
+    onSort: (TransactionSort) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SidePanel(
+        title = "Filters",
+        onDismiss = onDismiss,
+        footer = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onClear, enabled = state.activeFilters > 0, modifier = Modifier.weight(1f)) { Text("Reset") }
+                Button(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Done") }
+            }
+        },
+    ) {
+        PanelHeading("Sort")
+        TransactionSort.entries.forEach { s -> Choice(s.label, state.sort == s) { onSort(s) } }
+        PanelHeading("Category")
+        Choice("All categories", state.filter == CategoryFilter.All) { onCategory(CategoryFilter.All) }
+        Choice("Uncategorized", state.filter == CategoryFilter.None) { onCategory(CategoryFilter.None) }
+        state.pickable.forEach { c ->
+            Choice(c.name, state.filter == CategoryFilter.Only(c.id), leading = { CategoryBadge(c.icon, c.color, size = 26.dp) }) {
+                onCategory(CategoryFilter.Only(c.id))
             }
         }
+        PanelHeading("Tag")
+        Choice("All tags", state.tagFilter == TagFilter.All) { onTag(TagFilter.All) }
+        Choice("No tag", state.tagFilter == TagFilter.None) { onTag(TagFilter.None) }
+        state.tags.sortedBy { it.name.lowercase() }.forEach { t ->
+            Choice(t.name, state.tagFilter == TagFilter.Only(t.id)) { onTag(TagFilter.Only(t.id)) }
+        }
     }
 }
 
 @Composable
-fun TransactionRow(t: Transaction, account: String?, onClick: () -> Unit) {
+private fun PanelHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        leading?.invoke()
+        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun TransactionRow(
+    t: Transaction,
+    account: String?,
+    onClick: () -> Unit,
+    picked: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
     val title = titleOf(t)
     val credit = t.amountCents > 0
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = "Edit", onClick = onClick)
+            .combinedClickable(
+                onClickLabel = if (picked != null) "Select" else "Edit",
+                onLongClickLabel = if (onLongClick != null) "Select" else null,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (picked != null) Checkbox(checked = picked, onCheckedChange = null)
         MerchantMark(t)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.Top) {

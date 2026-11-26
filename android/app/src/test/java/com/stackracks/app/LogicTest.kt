@@ -20,6 +20,15 @@ import com.stackracks.app.ui.dashboard.stripAccounts
 import com.stackracks.app.ui.dashboard.toSlices
 import com.stackracks.app.ui.dashboard.topSpends
 import com.stackracks.app.ui.dashboard.upcomingBills
+import com.stackracks.app.ui.goals.GoalCheck
+import com.stackracks.app.ui.goals.GoalDraft
+import com.stackracks.app.ui.goals.goalInput
+import com.stackracks.app.ui.goals.moved
+import com.stackracks.app.ui.goals.paceOf
+import com.stackracks.app.ui.reports.Heat
+import com.stackracks.app.ui.reports.budgetHeat
+import com.stackracks.app.ui.reports.heatLabel
+import com.stackracks.app.ui.reports.mixHex
 import com.stackracks.app.ui.transactions.CategoryFilter
 import com.stackracks.app.ui.transactions.TagChange
 import com.stackracks.app.ui.transactions.TransactionDraft
@@ -208,5 +217,137 @@ class TransactionLogicTest {
         assertEquals(listOf(a), listOf(a, b).filter { matchesCategory(it, CategoryFilter.Only(8)) })
         assertEquals(listOf(b), listOf(a, b).filter { matchesCategory(it, CategoryFilter.None) })
         assertEquals(2, listOf(a, b).count { matchesCategory(it, CategoryFilter.All) })
+    }
+}
+
+class BulkLogicTest {
+    @Test fun summariesSayWhatWillHappen() {
+        val food = category(1, "Food")
+        val list = listOf(txn(1, category = food), txn(2, tag = TagRef(1, "Trip")))
+        assertEquals(
+            "Put 2 transactions in Food? 1 transaction will change; the rest are already there.",
+            com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Category(1, "Food")),
+        )
+        assertEquals(
+            "Tag 2 transactions “Vegas”? 1 transaction will lose another tag.",
+            com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Tag(" Vegas ")),
+        )
+        assertEquals(
+            "Remove the tag from 2 transactions? 1 transaction have one.",
+            com.stackracks.app.ui.transactions.bulkSummary(list, com.stackracks.app.ui.transactions.BulkChange.Tag("")),
+        )
+    }
+}
+
+class ReportLogicTest {
+    @Test fun parsesDollarsWithIntegerMath() {
+        assertEquals(123450L, com.stackracks.app.money.parseDollars("1,234.5"))
+        assertEquals(1999L, com.stackracks.app.money.parseDollars("$19.99"))
+        assertEquals(50L, com.stackracks.app.money.parseDollars(".5"))
+        assertNull(com.stackracks.app.money.parseDollars("-5"))
+        assertNull(com.stackracks.app.money.parseDollars("1.234"))
+        assertNull(com.stackracks.app.money.parseDollars(""))
+        assertEquals("500.00", com.stackracks.app.money.centsToInput(50_000))
+    }
+
+    @Test fun heatAndLabels() {
+        assertEquals("No budget", heatLabel(budgetHeat(500, null)))
+        assertEquals("Over budget", heatLabel(budgetHeat(500, 0)))
+        assertEquals("50% of budget", heatLabel(budgetHeat(500, 1_000)))
+        assertEquals(Heat.OVER, budgetHeat(2_000, 1_000).fill)
+        assertEquals("#414554", mixHex("#414554", "#22c55e", 0.0))
+    }
+
+    @Test fun squarifyFillsTheBox() {
+        val rects = com.stackracks.app.ui.reports.squarify(listOf(6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0), 600f, 400f)
+        assertEquals(7, rects.size)
+        assertEquals(600f * 400f, rects.sumOf { (it.w * it.h).toDouble() }.toFloat(), 1f)
+        assertTrue(rects.all { it.x >= -0.01f && it.y >= -0.01f && it.x + it.w <= 600.01f && it.y + it.h <= 400.01f })
+    }
+
+    @Test fun cashEditSendsOnlyWhatChanged() {
+        val e = com.stackracks.api.models.CashEntry(1, 2, "2026-11-01", 1_250, "Taxi", "airport", "", "")
+        val d = com.stackracks.app.ui.reports.CashDraft.of(e)
+        assertNull(com.stackracks.app.ui.reports.cashUpdateBody(e, d))
+        assertEquals(
+            buildJsonObject { put("amount_cents", JsonPrimitive(1_500L)); put("notes", JsonNull) },
+            com.stackracks.app.ui.reports.cashUpdateBody(e, d.copy(amount = "15", notes = " ")),
+        )
+    }
+}
+
+class GoalsLogicTest {
+    private fun goal(id: Long, month: String? = null, needed: Long? = null, projected: String? = null, onTrack: Boolean? = null) =
+        com.stackracks.api.models.Goal(id, "Goal $id", 100_000, month, id, null, 40_000, 60_000, needed, projected, onTrack)
+
+    @Test fun paceLines() {
+        assertEquals("On track for March 2027. Needs $100.00 a month to reach it by June 2027.", paceOf(goal(1, "2027-06", 10_000, "2027-03", true)).text)
+        assertEquals("No recent contributions. Needs $100.00 a month to reach it by June 2027.", paceOf(goal(1, "2027-06", 10_000)).text)
+        assertEquals("No recent contributions to project from.", paceOf(goal(1)).text)
+    }
+
+    @Test fun formChecksAndMoves() {
+        assertEquals("Give the goal a name.", (goalInput(GoalDraft(" ", "5", "")) as GoalCheck.Problem).message)
+        val ok = goalInput(GoalDraft("Trip", "4,999.99", "")) as GoalCheck.Ok
+        assertEquals(499_999L, ok.input.targetCents)
+        assertNull(ok.input.targetMonth)
+        assertEquals(listOf(2L, 1L, 3L), moved(listOf(goal(1), goal(2), goal(3)), 1, -1))
+        assertEquals("$1.2K", com.stackracks.app.money.formatDollarsCompact(123_456))
+        assertEquals("-$50", com.stackracks.app.money.formatDollarsCompact(-5_000))
+    }
+}
+
+class BudgetLogicTest {
+    private val food = category(1, "Food")
+    private val gas = category(2, "Gas")
+
+    private fun month(status: MonthBudgetPeriod.Status, remaining: Long) = MonthBudget(
+        month = "2026-11", alertPercent = 80, period = MonthBudgetPeriod(status, 30, 15),
+        topOver = listOf(com.stackracks.api.models.MonthBudgetTopOverInner(food, 2_000)),
+        categories = listOf(budgetLine(food, 12_000, 10_000), budgetLine(gas, 3_000, null)),
+        totals = MonthBudgetTotals(budgetedCents = 10_000, spentCents = 15_000, spentInBudgetedCents = 10_000 - remaining, remainingCents = remaining, unbudgetedSpendingCents = 3_000, projectedInBudgetedCents = 24_000),
+    )
+
+    @Test fun summaryAndProjection() {
+        val over = com.stackracks.app.ui.budget.summarize(month(MonthBudgetPeriod.Status.current, -2_000))!!
+        assertEquals("So far you are $20.00 over budget.", over.headline)
+        assertEquals("Your top spend category is Food ($20.00 over).", over.detail)
+        assertEquals("Congrats! You are $5.00 under budget.", com.stackracks.app.ui.budget.summarize(month(MonthBudgetPeriod.Status.past, 500))!!.headline)
+        assertEquals(
+            "At this pace you'll spend $240.00 of your $100.00 budget by month-end, $140.00 over.",
+            com.stackracks.app.ui.budget.projectionText(month(MonthBudgetPeriod.Status.current, -2_000)),
+        )
+        assertEquals("A, B and C", com.stackracks.app.ui.budget.joinNames(listOf("A", "B", "C")))
+    }
+
+    @Test fun otherLinesAndIncomeSplit() {
+        val lines = com.stackracks.app.ui.budget.otherSpending(
+            listOf(CategoryTotal(food, 12_000, 2), CategoryTotal(gas, 3_000, 1), CategoryTotal(null, 500, 1)),
+            month(MonthBudgetPeriod.Status.current, 0).categories,
+        )
+        assertEquals(listOf("2", "uncategorized"), lines.map { it.slice.key })
+        assertEquals(2L, lines[0].budgetRow!!.category.id)
+        val split = com.stackracks.app.ui.budget.incomeSplit(com.stackracks.api.models.ReportTotals(10_000, 6_000, 4_000, 0, 0, 4_000))
+        assertEquals(0.4, split.rate!!, 1e-9)
+        assertEquals(listOf("spent", "saved"), split.slices.map { it.key })
+    }
+}
+
+class RecurringLogicTest {
+    @Test fun calendarStartsOnSunday() {
+        val weeks = com.stackracks.app.ui.budget.calendarWeeks("2026-11")
+        assertEquals("2026-11-01", weeks[0][0]) // November 1, 2026 is a Sunday
+        assertEquals(5, weeks.size)
+        assertNull(weeks.last().last())
+        val feb = com.stackracks.app.ui.budget.calendarWeeks("2026-02")
+        assertEquals(listOf(null, null, null, null, null, null, null).size, feb[0].size)
+        assertEquals("2026-02-01", feb[0][0])
+    }
+
+    @Test fun whatIfAddsTheServersAmounts() {
+        val bills = listOf(bill("a", "2026-12-01"), bill("b", "2026-12-05"))
+        val w = com.stackracks.app.ui.budget.whatIf(bills, setOf("b"))
+        assertEquals(1, w.count)
+        assertEquals(bills[1].yearlyCents, w.yearlyCents)
     }
 }

@@ -11,15 +11,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.stackracks.api.models.AccountType
 import com.stackracks.api.models.CategoryTotal
-import com.stackracks.api.models.Goal
-import com.stackracks.api.models.Goals
 import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthBudgetPeriod
 import com.stackracks.api.models.MonthBudgetTotals
 import com.stackracks.api.models.MonthlyReport
 import com.stackracks.api.models.Recurring
 import com.stackracks.api.models.ReportTotals
-import com.stackracks.api.models.SavingsFlow
 import com.stackracks.api.models.TagRef
 import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.dashboard.DashboardScreen
@@ -73,13 +70,6 @@ class ScreenPreviewTest {
                 totals = MonthBudgetTotals(budgetedCents = 190_000, spentCents = 207_000, spentInBudgetedCents = 198_000, remainingCents = -8_000, unbudgetedSpendingCents = 9_000, projectedInBudgetedCents = 0),
             ),
         ),
-        goals = Load.Ready(
-            Goals(
-                month = "2026-11", balanceCents = 640_000, accounts = emptyList(),
-                goals = listOf(Goal(1, "Emergency fund", 1_000_000, "2027-06", 1, null, 640_000, 360_000, 50_000, null, true)),
-                completed = emptyList(), thisMonth = SavingsFlow("2026-11", 0, 0, 0, 0), history = emptyList(), averageContributionCents = 0, neededThisMonthCents = 0,
-            ),
-        ),
         report = Load.Ready(
             MonthlyReport(
                 month = "2026-11", accountId = null, totals = ReportTotals(500_000, 207_000, 293_000, 0, 0, 293_000),
@@ -121,9 +111,96 @@ class ScreenPreviewTest {
         )
         compose.setContent {
             Themed(false) {
-                TransactionsScreen(state, PaddingValues(), {}, {}, {}, {}, {}, {}, {})
+                TransactionsScreen(state, PaddingValues(), com.stackracks.app.ui.transactions.TransactionsActions())
             }
         }
         save("transactions-light")
+    }
+
+    private fun reports(view: com.stackracks.api.models.ReportView) = com.stackracks.app.ui.reports.ReportsUiState(
+        month = "2026-11",
+        savedView = com.stackracks.api.models.ReportView.pie,
+        chosenView = view,
+        report = dashboard().report,
+        budget = (dashboard().budget as Load.Ready).value,
+    )
+
+    @Test fun reportsPie() {
+        compose.setContent { Themed(false) { com.stackracks.app.ui.reports.ReportsScreen(reports(com.stackracks.api.models.ReportView.pie), PaddingValues(), null) } }
+        save("reports-pie")
+    }
+
+    @Test fun reportsTreemapDark() {
+        compose.setContent { Themed(true) { com.stackracks.app.ui.reports.ReportsScreen(reports(com.stackracks.api.models.ReportView.treemap), PaddingValues(), null) } }
+        save("reports-treemap-dark")
+    }
+
+    @Test fun goals() {
+        val data = com.stackracks.api.models.Goals(
+            month = "2026-11", balanceCents = 640_000,
+            accounts = listOf(com.stackracks.api.models.SavingsAccount(5, "High-yield savings", 640_000, null)),
+            goals = listOf(
+                com.stackracks.api.models.Goal(1, "Emergency fund", 1_000_000, "2027-06", 1, null, 640_000, 360_000, 50_000, "2027-05", true),
+                com.stackracks.api.models.Goal(2, "Trip", 300_000, null, 2, null, 0, 300_000, null, null, null),
+            ),
+            completed = listOf(com.stackracks.api.models.Goal(3, "Laptop", 150_000, null, 3, "2026-09-12T00:00:00Z", 150_000, 0, null, null, null)),
+            thisMonth = com.stackracks.api.models.SavingsFlow("2026-11", 60_000, 20_000, 1_200, 40_000),
+            history = listOf("2026-06" to 50_000L, "2026-07" to 30_000L, "2026-08" to -20_000L, "2026-09" to 45_000L, "2026-10" to 60_000L, "2026-11" to 40_000L)
+                .map { (m, c) -> com.stackracks.api.models.SavingsFlow(m, maxOf(c, 0), maxOf(-c, 0), 0, c) },
+            averageContributionCents = 28_333, neededThisMonthCents = 50_000,
+        )
+        compose.setContent { Themed(false) { com.stackracks.app.ui.goals.GoalsScreen(com.stackracks.app.ui.goals.GoalsUiState(goals = Load.Ready(data)), PaddingValues(), null) } }
+        save("goals-light")
+    }
+
+    @Test fun budget() {
+        val state = com.stackracks.app.ui.budget.BudgetUiState(
+            month = "2026-11", today = "2026-11",
+            budget = dashboard().budget, report = dashboard().report,
+            history = Load.Ready(emptyList()), trend = dashboard().report,
+        )
+        compose.setContent { Themed(false) { com.stackracks.app.ui.budget.BudgetScreen(state, PaddingValues(), com.stackracks.app.ui.budget.BudgetActions(null)) } }
+        save("budget-light")
+    }
+
+    @Test fun recurring() {
+        val e = com.stackracks.api.models.BillEntry.Kind.bill
+        val data = com.stackracks.api.models.Recurring(
+            month = "2026-11", today = "2026-11-25",
+            bills = listOf(bill("a", "2026-11-20", "Phone"), bill("b", "2026-12-01", "Streaming")),
+            calendar = listOf(
+                com.stackracks.api.models.BillEntry("2026-11-03", e, "b", "Streaming", 1_500, com.stackracks.api.models.BillEntry.Status.paid),
+                com.stackracks.api.models.BillEntry("2026-11-14", com.stackracks.api.models.BillEntry.Kind.paycheck, "p", "Payroll", 250_000, com.stackracks.api.models.BillEntry.Status.paid),
+                com.stackracks.api.models.BillEntry("2026-11-20", e, "a", "Phone", 1_500, com.stackracks.api.models.BillEntry.Status.late),
+                com.stackracks.api.models.BillEntry("2026-11-28", com.stackracks.api.models.BillEntry.Kind.paycheck, "p", "Payroll", 250_000, com.stackracks.api.models.BillEntry.Status.due),
+            ),
+            dismissed = emptyList(), monthlyCents = 3_000, yearlyCents = 36_000, paidCents = 1_500, dueCents = 1_500,
+        )
+        val state = com.stackracks.app.ui.budget.RecurringUiState("2026-11", "2026-11", Load.Ready(data), ticked = setOf("a"))
+        compose.setContent { Themed(false) { com.stackracks.app.ui.budget.RecurringScreen(state, PaddingValues(), null) } }
+        save("recurring-light")
+    }
+
+    @Test fun chrome() {
+        compose.setContent {
+            androidx.compose.foundation.layout.Column {
+                Themed(false) {
+                    androidx.compose.foundation.layout.Column {
+                        com.stackracks.app.ui.components.PageHeader("Home", leading = { com.stackracks.app.ui.components.InitialAvatar("Sam") {} })
+                        com.stackracks.app.ui.components.FloatingNavBar(com.stackracks.app.ui.TABS, selected = "home", onSelect = {})
+                    }
+                }
+                Themed(true) {
+                    androidx.compose.foundation.layout.Column {
+                        com.stackracks.app.ui.components.PageHeader("Transactions", leading = { com.stackracks.app.ui.components.InitialAvatar(null) {} })
+                        com.stackracks.app.ui.components.FloatingNavBar(com.stackracks.app.ui.TABS, selected = "transactions", onSelect = {})
+                    }
+                }
+                Themed(true) {
+                    com.stackracks.app.ui.login.LoginScreen(com.stackracks.app.ui.login.LoginUiState(serverUrl = "http://127.0.0.1:8080", password = "x", error = "Error: Incorrect password"), {}, {}, {})
+                }
+            }
+        }
+        save("chrome-and-login")
     }
 }

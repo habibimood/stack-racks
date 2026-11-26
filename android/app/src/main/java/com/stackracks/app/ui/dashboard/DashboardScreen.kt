@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stackracks.api.models.Account
-import com.stackracks.api.models.Goals
 import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthlyReport
 import com.stackracks.api.models.Recurring
@@ -44,7 +43,6 @@ import com.stackracks.app.money.formatCents
 import com.stackracks.app.money.formatDay
 import com.stackracks.app.money.formatMonth
 import com.stackracks.app.money.formatShare
-import com.stackracks.app.money.formatToday
 import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.components.CategoryBadge
 import com.stackracks.app.ui.components.Donut
@@ -58,14 +56,26 @@ import com.stackracks.app.ui.components.parseHexColor
 import com.stackracks.app.ui.theme.money
 
 @Composable
-fun DashboardRoute(contentPadding: PaddingValues, viewModel: DashboardViewModel = hiltViewModel()) {
+fun DashboardRoute(
+    contentPadding: PaddingValues,
+    onOpen: (HomeLink) -> Unit,
+    viewModel: DashboardViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    DashboardScreen(state, contentPadding, onRefresh = { viewModel.refresh() })
+    DashboardScreen(state, contentPadding, onRefresh = { viewModel.refresh() }, onOpen = onOpen)
 }
+
+/** Where a Home card leads, like the web dashboard's cards. */
+enum class HomeLink { Budget, Reports, Recurring }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DashboardScreen(state: DashboardUiState, contentPadding: PaddingValues, onRefresh: () -> Unit) {
+fun DashboardScreen(
+    state: DashboardUiState,
+    contentPadding: PaddingValues,
+    onRefresh: () -> Unit,
+    onOpen: (HomeLink) -> Unit = {},
+) {
     PullToRefreshBox(
         isRefreshing = state.refreshing && state.settings !is Load.Loading,
         onRefresh = onRefresh,
@@ -77,21 +87,17 @@ fun DashboardScreen(state: DashboardUiState, contentPadding: PaddingValues, onRe
             modifier = Modifier.fillMaxSize(),
         ) {
             item {
-                Column {
-                    Text(
-                        text = (state.settings as? Load.Ready)?.let { greeting(it.value.displayName) } ?: if (state.settings is Load.Failed) "Hello!" else " ",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(formatToday(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(
+                    text = (state.settings as? Load.Ready)?.let { greeting(it.value.displayName) } ?: if (state.settings is Load.Failed) "Hello!" else " ",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
             }
             item { AccountStrip(state.accounts, onRetry = onRefresh) }
-            item { BudgetCard(state.month, state.budget) }
-            item { GoalsCard(state.goals) }
-            item { SpendingCard(state.month, state.report) }
-            item { BillsCard(state.month, state.recurring) }
+            item { SpendingCard(state.month, state.report, onOpen = { onOpen(HomeLink.Reports) }) }
+            item { BudgetCard(state.month, state.budget, onOpen = { onOpen(HomeLink.Budget) }) }
+            item { BillsCard(state.month, state.recurring, onOpen = { onOpen(HomeLink.Recurring) }) }
         }
     }
 }
@@ -104,7 +110,7 @@ private fun AccountStrip(load: Load<List<Account>>, onRetry: () -> Unit) {
         is Load.Ready -> {
             val accounts = stripAccounts(load.value)
             if (accounts.isEmpty()) {
-                EmptyState("No accounts yet. Link a bank on the web app's Profile page to see balances here.")
+                EmptyState("No accounts yet. Link a bank in Settings, Accounts to see balances here.")
                 return
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -145,13 +151,17 @@ private fun AccountCard(a: Account) {
 
 /** A titled dashboard card. */
 @Composable
-private fun Section(icon: String, title: String, subtitle: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+private fun Section(icon: String, title: String, subtitle: String, onOpen: () -> Unit, content: @Composable () -> Unit) {
+    Card(
+        onClick = onOpen,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SymbolIcon(icon, MaterialTheme.colorScheme.onSurfaceVariant, size = 18.sp)
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
+                    SymbolIcon("chevron_right", MaterialTheme.colorScheme.onSurfaceVariant, size = 20.sp)
                 }
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -179,8 +189,8 @@ private fun SmallLabel(text: String) = Text(
 )
 
 @Composable
-private fun BudgetCard(month: String, load: Load<MonthBudget>) {
-    Section("account_balance_wallet", "Budget", "${formatMonth(month)} so far") {
+private fun BudgetCard(month: String, load: Load<MonthBudget>, onOpen: () -> Unit) {
+    Section("account_balance_wallet", "Budget", "${formatMonth(month)} so far", onOpen) {
         Loaded(load) { b ->
             val t = b.totals
             val budgeted = b.categories.any { it.budgetedCents != null }
@@ -234,58 +244,8 @@ private fun BudgetCard(month: String, load: Load<MonthBudget>) {
 }
 
 @Composable
-private fun GoalsCard(load: Load<Goals>) {
-    Section("savings", "Goals", "Funded from your savings balance") {
-        Loaded(load) { g ->
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SymbolIcon("savings", MaterialTheme.money.positive, size = 30.sp)
-                    Column {
-                        Text(formatCents(g.balanceCents), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (g.accounts.isEmpty()) "No savings account linked" else "In savings",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (g.goals.isEmpty()) {
-                    EmptyState(
-                        if (g.completed.isNotEmpty()) "All ${g.completed.size} of your goals are funded. Set a new one."
-                        else "No goals yet. Set one to start saving toward it.",
-                    )
-                } else {
-                    g.goals.take(3).forEach { goal ->
-                        val pct = goalPercent(goal)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row {
-                                Text(goal.name, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "${formatCents(goal.savedCents)} of ${formatCents(goal.targetCents)}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                            Meter(pct.toFloat(), MaterialTheme.money.positive)
-                            Text(
-                                "$pct%" + (goal.targetMonth?.let { " · by ${formatMonth(it)}" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (g.goals.size > 3) {
-                        Text("and ${g.goals.size - 3} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpendingCard(month: String, load: Load<MonthlyReport>) {
-    Section("pie_chart", "Spending by category", formatMonth(month)) {
+private fun SpendingCard(month: String, load: Load<MonthlyReport>, onOpen: () -> Unit) {
+    Section("pie_chart", "Spending by category", formatMonth(month), onOpen) {
         Loaded(load) { r ->
             val slices = toSlices(r.spendingByCategory)
             val drawn = slices.filter { it.share > 0 }
@@ -328,8 +288,8 @@ private fun SpendingCard(month: String, load: Load<MonthlyReport>) {
 }
 
 @Composable
-private fun BillsCard(month: String, load: Load<Recurring>) {
-    Section("receipt_long", "Upcoming bills", "Next expected payments") {
+private fun BillsCard(month: String, load: Load<Recurring>, onOpen: () -> Unit) {
+    Section("receipt_long", "Upcoming bills", "Next expected payments", onOpen) {
         Loaded(load) { r ->
             val bills = upcomingBills(r.bills, r.today)
             if (bills.isEmpty()) {

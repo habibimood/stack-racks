@@ -3,12 +3,12 @@ package com.stackracks.app.ui.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stackracks.api.models.Account
-import com.stackracks.api.models.Goals
 import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthlyReport
 import com.stackracks.api.models.Recurring
 import com.stackracks.api.models.Settings
 import com.stackracks.app.server.FinanceRepository
+import com.stackracks.app.server.SettingsRepository
 import com.stackracks.app.server.userMessage
 import com.stackracks.app.money.currentMonth
 import com.stackracks.app.ui.Load
@@ -29,7 +29,6 @@ data class DashboardUiState(
     val settings: Load<Settings> = Load.Loading,
     val accounts: Load<List<Account>> = Load.Loading,
     val budget: Load<MonthBudget> = Load.Loading,
-    val goals: Load<Goals> = Load.Loading,
     val report: Load<MonthlyReport> = Load.Loading,
     val recurring: Load<Recurring> = Load.Loading,
 )
@@ -38,12 +37,17 @@ data class DashboardUiState(
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val repo: FinanceRepository,
+    private val settingsRepo: SettingsRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(DashboardUiState(month = currentMonth()))
     val state: StateFlow<DashboardUiState> = _state.asStateFlow()
 
     init {
         refresh(showSpinners = true)
+        // A name saved on Profile shows in the greeting right away.
+        viewModelScope.launch {
+            settingsRepo.settings.collect { s -> if (s != null) _state.update { it.copy(settings = Load.Ready(s)) } }
+        }
     }
 
     /** Reloads every card. Pull-to-refresh keeps what's shown until the new data arrives. */
@@ -55,10 +59,9 @@ class DashboardViewModel @Inject constructor(
         }
         viewModelScope.launch {
             listOf(
-                async { load({ repo.settings() }) { s, v -> s.copy(settings = v) } },
+                async { load({ settingsRepo.load() }) { s, v -> s.copy(settings = v) } },
                 async { load({ repo.accounts() }) { s, v -> s.copy(accounts = v) } },
                 async { load({ repo.monthBudget(month) }) { s, v -> s.copy(budget = v) } },
-                async { load({ repo.goals() }) { s, v -> s.copy(goals = v) } },
                 async { load({ repo.monthlyReport(month) }) { s, v -> s.copy(report = v) } },
                 async { load({ repo.recurring(month) }) { s, v -> s.copy(recurring = v) } },
             ).awaitAll()

@@ -59,12 +59,15 @@ interface FinanceRepository {
     suspend fun accounts(): List<Account>
     suspend fun monthBudget(month: String): MonthBudget
     suspend fun goals(): Goals
-    suspend fun monthlyReport(month: String): MonthlyReport
+    suspend fun monthlyReport(month: String, months: Int = 6): MonthlyReport
     suspend fun recurring(month: String): Recurring
     suspend fun monthTransactions(month: String): List<Transaction>
     suspend fun categories(): List<Category>
     suspend fun tags(): List<Tag>
     suspend fun updateTransaction(id: Long, body: JsonObject): Transaction
+
+    /** POST /transactions/bulk; returns how many changed. */
+    suspend fun bulkUpdate(body: JsonObject): Int
 }
 
 @Singleton
@@ -82,7 +85,7 @@ class ApiFinanceRepository @Inject constructor(
     override suspend fun accounts() = apiCall { accountsApi.listAccounts() }.accounts
     override suspend fun monthBudget(month: String) = apiCall { budgetsApi.getMonthBudget(month) }
     override suspend fun goals() = apiCall { goalsApi.getGoals() }
-    override suspend fun monthlyReport(month: String) = apiCall { reportsApi.getMonthlyReport(month) }
+    override suspend fun monthlyReport(month: String, months: Int) = apiCall { reportsApi.getMonthlyReport(month, months = months) }
     override suspend fun recurring(month: String) = apiCall { recurringApi.getRecurring(month) }
     override suspend fun categories() = apiCall { transactionsApi.listCategories() }.categories
     override suspend fun tags() = apiCall { transactionsApi.listTags() }.tags
@@ -104,4 +107,6 @@ class ApiFinanceRepository @Inject constructor(
 
     override suspend fun updateTransaction(id: Long, body: JsonObject) =
         apiCall { editApi.updateTransaction(id, body) }
+
+    override suspend fun bulkUpdate(body: JsonObject): Int = apiCall { editApi.bulkUpdate(body) }.updated
 }
