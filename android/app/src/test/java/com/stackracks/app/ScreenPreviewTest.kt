@@ -180,4 +180,27 @@ class ScreenPreviewTest {
         compose.setContent { Themed(false) { com.stackracks.app.ui.budget.RecurringScreen(state, PaddingValues(), null) } }
         save("recurring-light")
     }
+
+    @Test fun chrome() {
+        compose.setContent {
+            androidx.compose.foundation.layout.Column {
+                Themed(false) {
+                    androidx.compose.foundation.layout.Column {
+                        com.stackracks.app.ui.components.PageHeader("Home", leading = { com.stackracks.app.ui.components.InitialAvatar("Sam") {} })
+                        com.stackracks.app.ui.components.FloatingNavBar(com.stackracks.app.ui.TABS, selected = "home", onSelect = {})
+                    }
+                }
+                Themed(true) {
+                    androidx.compose.foundation.layout.Column {
+                        com.stackracks.app.ui.components.PageHeader("Transactions", leading = { com.stackracks.app.ui.components.InitialAvatar(null) {} })
+                        com.stackracks.app.ui.components.FloatingNavBar(com.stackracks.app.ui.TABS, selected = "transactions", onSelect = {})
+                    }
+                }
+                Themed(true) {
+                    com.stackracks.app.ui.login.LoginScreen(com.stackracks.app.ui.login.LoginUiState(serverUrl = "http://127.0.0.1:8080", password = "x", error = "Error: Incorrect password"), {}, {}, {})
+                }
+            }
+        }
+        save("chrome-and-login")
+    }
 }

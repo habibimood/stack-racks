@@ -39,6 +39,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -275,14 +277,14 @@ private fun BudgetRow(c: CategoryBudget, pace: Float?, onShow: () -> Unit, onEdi
 /** A budget bar with a tick for how far through the month it is. */
 @Composable
 private fun PaceBar(percent: Float, color: Color, pace: Float?) {
-    var width by remember { mutableStateOf(0) }
+    var width by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     Box(Modifier.fillMaxWidth().height(14.dp).onSizeChanged { width = it.width }, contentAlignment = Alignment.CenterStart) {
         Meter(percent, color)
         if (pace != null && width > 0) {
             Box(
                 Modifier
-                    .offset(x = with(density) { (width * pace / 100f).toDp() } - 1.dp)
+                    .offset { IntOffset((width * pace / 100f).toInt() - with(density) { 1.dp.roundToPx() }, 0) }
                     .width(2.dp)
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), RoundedCornerShape(1.dp)),
