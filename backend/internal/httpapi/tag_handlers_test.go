@@ -303,10 +303,14 @@ type tagReportOut struct {
 	Spending    int64 `json:"spending_cents"`
 	Cash        int64 `json:"cash_cents"`
 	Total       int64 `json:"total_cents"`
-	Accounts    []struct {
-		AccountID int64 `json:"account_id"`
-		Spending  int64 `json:"spending_cents"`
-	} `json:"accounts"`
+	Categories  []struct {
+		Category *struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		} `json:"category"`
+		Amount int64 `json:"amount_cents"`
+		Count  int   `json:"transaction_count"`
+	} `json:"categories"`
 	Transactions []taggedTxn `json:"transactions"`
 	CashEntries  []struct {
 		ID          int64   `json:"id"`
@@ -355,11 +359,13 @@ func TestTagReportAndCash(t *testing.T) {
 	if len(rep.Transactions) != 5 {
 		t.Errorf("listed %d transactions, want 5 (hidden left out)", len(rep.Transactions))
 	}
-	if len(rep.Accounts) != 2 || rep.Accounts[0].AccountID != card || rep.Accounts[0].Spending != 3000 ||
-		rep.Accounts[1].AccountID != checking || rep.Accounts[1].Spending != 2500 {
-		t.Errorf("accounts: %+v", rep.Accounts)
+	// By category, largest first: the card's 40 - 10 refund in Food & Drink,
+	// the Zelle in Transfer Out.
+	if c := rep.Categories; len(c) != 2 || c[0].Category == nil || c[0].Category.Name != "Food & Drink" || c[0].Amount != 3000 || c[0].Count != 2 ||
+		c[1].Category == nil || c[1].Category.Name != "Transfer Out" || c[1].Amount != 2500 || c[1].Count != 1 {
+		t.Errorf("categories: %+v", rep.Categories)
 	}
-	if rep := report("?account_id=" + itoa(card)); rep.Spending != 3000 || len(rep.Transactions) != 2 || len(rep.Accounts) != 1 {
+	if rep := report("?account_id=" + itoa(card)); rep.Spending != 3000 || len(rep.Transactions) != 2 || len(rep.Categories) != 1 {
 		t.Errorf("card only: %+v", rep)
 	}
 	if rep := report("?account_id=" + itoa(card) + "&account_id=" + itoa(checking)); rep.Spending != 5500 {
