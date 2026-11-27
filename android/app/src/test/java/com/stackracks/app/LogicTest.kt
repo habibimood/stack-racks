@@ -351,3 +351,26 @@ class RecurringLogicTest {
         assertEquals(bills[1].yearlyCents, w.yearlyCents)
     }
 }
+
+class TagReportLogicTest {
+    private fun report(includeCash: Boolean, cash: Long, categories: List<CategoryTotal>) = com.stackracks.api.models.TagReport(
+        tag(2, "Vegas"), includeCash, categories.sumOf { it.amountCents }, cash, categories.sumOf { it.amountCents } + cash, categories, emptyList(),
+        if (cash > 0) listOf(com.stackracks.api.models.CashEntry(9, 2, "2026-11-04", cash, "Taxi", null, "", "")) else emptyList(),
+    )
+
+    @Test fun categoriesAndCashShareTheTotal() {
+        val r = report(true, 2_000, listOf(CategoryTotal(category(4, "Travel"), 6_000, 2), CategoryTotal(null, 2_000, 1)))
+        val slices = com.stackracks.app.ui.reports.tagReportSlices(r)
+        assertEquals(listOf("4", "uncategorized", "cash"), slices.map { it.key })
+        assertEquals(listOf(0.6, 0.2, 0.2), slices.map { it.share })
+        val details = com.stackracks.app.ui.reports.tagSliceDetails(r)
+        assertEquals("2 transactions", details["4"])
+        assertEquals("1 cash entry", details["cash"])
+    }
+
+    @Test fun cashLeftOutAndRefundOnlyCategoriesAtZero() {
+        val r = report(false, 0, listOf(CategoryTotal(category(4), 5_000, 1), CategoryTotal(category(5), -500, 1), CategoryTotal(category(6), 0, 2)))
+        val slices = com.stackracks.app.ui.reports.tagReportSlices(r)
+        assertEquals(listOf("4" to 1.0, "5" to 0.0), slices.map { it.key to it.share })
+    }
+}
