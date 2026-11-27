@@ -32,7 +32,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stackracks.api.models.Goal
 import com.stackracks.api.models.Goals
-import com.stackracks.app.money.formatAgo
 import com.stackracks.app.money.formatCents
 import com.stackracks.app.money.formatLongDay
 import com.stackracks.app.money.formatMonth
@@ -106,11 +105,10 @@ fun GoalsScreen(state: GoalsUiState, contentPadding: PaddingValues, vm: GoalsVie
 @Composable
 private fun SavingsCard(data: Goals) {
     val m = data.thisMonth
-    val updated = data.accounts.mapNotNull { it.balanceUpdatedAt }.minOrNull()
     TitledCard(
         "Savings",
         subtitle = if (data.accounts.isEmpty()) "No savings account is linked. Link one in Settings, Accounts to fund your goals."
-        else data.accounts.joinToString { it.name } + (updated?.let { " · balance updated ${formatAgo(it)}" } ?: ""),
+        else data.accounts.joinToString { it.name },
         action = { Text(formatCents(data.balanceCents), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) },
     ) {
         if (m.withdrawalsCents > 0) {
@@ -156,7 +154,7 @@ private fun Stat(label: String, value: String, modifier: Modifier, color: Color?
 private fun GoalsCard(data: Goals, state: GoalsUiState, vm: GoalsViewModel?) {
     TitledCard(
         "Goals",
-        subtitle = "Your savings balance fills them from the top. Use the arrows to change the order.",
+        subtitle = "Use the arrows to change the order.",
         action = {
             Button(onClick = { vm?.startForm(null) }) {
                 UiIcon(UiIcons.Add, null, size = 18.dp)
@@ -218,10 +216,7 @@ private fun GoalRow(g: Goal, first: Boolean, last: Boolean, busy: Boolean, onMov
 
 @Composable
 private fun ContributionsCard(data: Goals) {
-    TitledCard(
-        "Contributions",
-        subtitle = "Money into savings minus money out, by month. Interest isn't counted. Averaging ${formatCents(data.averageContributionCents)} a month over the last 3 full months.",
-    ) {
+    TitledCard("Contributions") {
         BarChart(
             data.history.map { f ->
                 BarGroup(

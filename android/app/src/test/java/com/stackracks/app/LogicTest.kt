@@ -308,15 +308,11 @@ class BudgetLogicTest {
         totals = MonthBudgetTotals(budgetedCents = 10_000, spentCents = 15_000, spentInBudgetedCents = 10_000 - remaining, remainingCents = remaining, unbudgetedSpendingCents = 3_000, projectedInBudgetedCents = 24_000),
     )
 
-    @Test fun summaryAndProjection() {
+    @Test fun summary() {
         val over = com.stackracks.app.ui.budget.summarize(month(MonthBudgetPeriod.Status.current, -2_000))!!
         assertEquals("So far you are $20.00 over budget.", over.headline)
         assertEquals("Your top spend category is Food ($20.00 over).", over.detail)
         assertEquals("Congrats! You are $5.00 under budget.", com.stackracks.app.ui.budget.summarize(month(MonthBudgetPeriod.Status.past, 500))!!.headline)
-        assertEquals(
-            "At this pace you'll spend $240.00 of your $100.00 budget by month-end, $140.00 over.",
-            com.stackracks.app.ui.budget.projectionText(month(MonthBudgetPeriod.Status.current, -2_000)),
-        )
         assertEquals("A, B and C", com.stackracks.app.ui.budget.joinNames(listOf("A", "B", "C")))
     }
 

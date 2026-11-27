@@ -151,7 +151,7 @@ private fun AccountCard(a: Account) {
 
 /** A titled dashboard card. */
 @Composable
-private fun Section(icon: String, title: String, subtitle: String, onOpen: () -> Unit, content: @Composable () -> Unit) {
+private fun Section(icon: String, title: String, subtitle: String?, onOpen: () -> Unit, content: @Composable () -> Unit) {
     Card(
         onClick = onOpen,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -163,7 +163,7 @@ private fun Section(icon: String, title: String, subtitle: String, onOpen: () ->
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
                     SymbolIcon("chevron_right", MaterialTheme.colorScheme.onSurfaceVariant, size = 20.sp)
                 }
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             content()
         }
@@ -289,7 +289,7 @@ private fun SpendingCard(month: String, load: Load<MonthlyReport>, onOpen: () ->
 
 @Composable
 private fun BillsCard(month: String, load: Load<Recurring>, onOpen: () -> Unit) {
-    Section("receipt_long", "Upcoming bills", "Next expected payments", onOpen) {
+    Section("receipt_long", "Upcoming bills", null, onOpen) {
         Loaded(load) { r ->
             val bills = upcomingBills(r.bills, r.today)
             if (bills.isEmpty()) {
