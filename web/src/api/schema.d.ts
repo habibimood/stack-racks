@@ -607,6 +607,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What deserves a phone notification right now
+         * @description The Android app polls this in the background and notifies once per `key`. Budget alerts: a category of this month at the budget alert percent (`budget_near`) or at 100% and over (`budget_reached`), only the higher one. Bills: a detected bill expected within 2 days, today included (`bill_due`), or expected and not paid (`bill_late`). Banks: a linked institution whose Plaid connection needs the owner to log in again (`bank_login`). The client writes the text.
+         */
+        get: operations["listAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/recurring": {
         parameters: {
             query?: never;
@@ -1859,6 +1879,36 @@ export interface components {
             /** Format: date-time */
             dismissed_at: string;
         };
+        Alert: {
+            /** @description Stable for the same event; notify once per key. */
+            key: string;
+            /** @enum {string} */
+            kind: "budget_near" | "budget_reached" | "bill_due" | "bill_late" | "bank_login";
+            /** @description The category, bill, or bank. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Spent this month (budget alerts) or the bill's typical amount; 0 for banks.
+             */
+            amount_cents: number;
+            /**
+             * Format: int64
+             * @description Budget alerts only.
+             */
+            budgeted_cents: number | null;
+            /**
+             * Format: int64
+             * @description Budget alerts only; spent as a whole percent of the budget (0 when the budget is 0).
+             */
+            percent: number | null;
+            /**
+             * Format: date
+             * @description Bill alerts only; the expected date.
+             */
+            date: string | null;
+            /** @description Budget alerts only. */
+            month: string | null;
+        };
         Recurring: {
             month: string;
             /** Format: date */
@@ -3095,6 +3145,30 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current alerts (budgets, then bills by date, then banks) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        alerts: components["schemas"]["Alert"][];
+                    };
+                };
+            };
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
