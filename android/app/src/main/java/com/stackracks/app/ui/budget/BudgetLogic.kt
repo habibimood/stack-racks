@@ -42,20 +42,6 @@ fun summarize(b: MonthBudget): BudgetSummary? {
     return BudgetSummary(false, "$lead$soFar ${formatCents(t.remainingCents)} under budget.")
 }
 
-/** "At this pace…" for the current month. */
-fun projectionText(b: MonthBudget): String? {
-    if (b.period.status != MonthBudgetPeriod.Status.current) return null
-    val p = b.totals.projectedInBudgetedCents
-    val budget = b.totals.budgetedCents
-    val diff = p - budget
-    val tail = when {
-        diff > 0 -> ", ${formatCents(diff)} over"
-        diff < 0 -> ", ${formatCents(-diff)} under"
-        else -> ", right on budget"
-    }
-    return "At this pace you'll spend ${formatCents(p)} of your ${formatCents(budget)} budget by month-end$tail."
-}
-
 enum class BudgetScope(val label: String) {
     FromNow("Every month from now on"),
     ThisMonth("This month only"),

@@ -395,7 +395,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.tagBody(state: Report
     val slices = tagReportSlices(report)
     if (slices.any { it.share > 0 }) {
         item {
-            TitledCard("Spending by category", subtitle = "Where “${report.tag.name}” went, counted like your monthly report.") {
+            TitledCard("Spending by category") {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Donut(slices.filter { it.share > 0 }.map { DonutSlice(parseHexColor(it.colorHex), it.share) }, Modifier.size(190.dp)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -411,7 +411,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.tagBody(state: Report
     item {
         TitledCard(
             "Transactions",
-            subtitle = "${countLabel(report.transactions.size)} tagged “${report.tag.name}”, oldest first. Income and transfers between your accounts are listed but don't count.",
+            subtitle = "${countLabel(report.transactions.size)} found",
         ) {
             if (report.transactions.isEmpty()) {
                 Text("No transactions with this tag in the accounts you picked.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

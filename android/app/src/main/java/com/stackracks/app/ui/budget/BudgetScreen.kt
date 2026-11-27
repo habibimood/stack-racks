@@ -180,7 +180,6 @@ private fun SummaryBanner(b: MonthBudget) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.headline, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
                 s.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                projectionText(b)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text(
                     "${formatCents(b.totals.spentInBudgetedCents)} spent of ${formatCents(b.totals.budgetedCents)} budgeted",
                     style = MaterialTheme.typography.bodySmall,
@@ -198,7 +197,7 @@ private fun BudgetsCard(b: MonthBudget, vm: BudgetViewModel?) {
     val pace = if (b.period.daysInMonth > 0) b.period.daysElapsed * 100f / b.period.daysInMonth else 0f
     TitledCard(
         "Budgets",
-        subtitle = (if (showPace) "Day ${b.period.daysElapsed} of ${b.period.daysInMonth}; the line on each bar marks how far through the month you are. " else "") +
+        subtitle = (if (showPace) "Day ${b.period.daysElapsed} of ${b.period.daysInMonth}. " else "") +
             "Tap a category for its transactions. Flagged at ${b.alertPercent}% used (change it on Profile).",
     ) {
         if (rows.isEmpty()) Text("No category has a budget this month yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -296,7 +295,7 @@ private fun PaceBar(percent: Float, color: Color, pace: Float?) {
 @Composable
 private fun AccountSpendCard(report: MonthlyReport) {
     val slices = accountSlices(report.accounts)
-    TitledCard("Spend by account", subtitle = "Card purchases count on the card. Card payments and transfers between your accounts don't count.") {
+    TitledCard("Spend by account") {
         if (slices.isEmpty()) {
             Text("No spending in ${formatMonth(report.month)}.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@TitledCard
@@ -325,7 +324,7 @@ private fun SavingsCard(report: MonthlyReport, goals: Goals?, onGoals: () -> Uni
     val s = incomeSplit(report.totals)
     val overspent = s.savedCents < 0
     val tone = if (overspent) MaterialTheme.money.negative else MaterialTheme.money.positive
-    TitledCard("Savings", subtitle = "Where this month's income went. Saved = income minus spending.") {
+    TitledCard("Savings") {
         val rate = s.rate
         if (rate == null) {
             Text("No income in ${formatMonth(report.month)} yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -355,22 +354,13 @@ private fun Line(label: String, value: String, color: Color? = null, bold: Boole
     }
 }
 
-/** What went into savings that month, against what the goals need. */
+/** A savings withdrawal that month, and a link to Goals. */
 @Composable
 private fun GoalsLine(month: String, goals: Goals?, onGoals: () -> Unit) {
     if (goals == null || goals.accounts.isEmpty()) return
     val f = goals.history.firstOrNull { it.month == month } ?: return
     val current = month == goals.month
-    val need = if (current) goals.neededThisMonthCents else 0
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    Row {
-        Text("Moved to savings", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            formatCents(f.contributedCents) + if (need > 0) " of ${formatCents(need)} your goals need" else "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (f.contributedCents < 0 || (need > 0 && f.contributedCents < need)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        )
-    }
     if (f.withdrawalsCents > 0) {
         Text("You took ${formatCents(f.withdrawalsCents)} out of savings${if (current) " this month" else ""}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
