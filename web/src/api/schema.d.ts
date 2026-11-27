@@ -507,7 +507,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Everything with one tag, with a total and each account's share
+         * Everything with one tag, with a total and each category's share
          * @description All dates. Lists the tag's transactions in the chosen accounts, oldest first (hidden and removed ones are left out). `spending_cents` counts like the monthly report: only `flow=spending`, with refunds subtracting, so income and transfers between linked accounts are listed but don't count. With `include_cash`, the tag's cash entries are listed and added to `total_cents`.
          */
         get: operations["getTagReport"];
@@ -1341,16 +1341,8 @@ export interface components {
              * @description spending_cents + cash_cents.
              */
             total_cents: number;
-            /** @description Each account's spending, largest first. Cash is cash_cents, not an account. */
-            accounts: {
-                /** Format: int64 */
-                account_id: number;
-                /**
-                 * Format: int64
-                 * @description Net of refunds; can be 0 or negative.
-                 */
-                spending_cents: number;
-            }[];
+            /** @description Each category's spending in the chosen accounts, largest first, net of refunds (can be 0 or negative). transaction_count counts the spending transactions, refunds included. Cash entries have no category; they are cash_cents. */
+            categories: components["schemas"]["CategoryTotal"][];
             transactions: components["schemas"]["Transaction"][];
             /** @description Oldest first; empty unless include_cash. */
             cash_entries: components["schemas"]["CashEntry"][];

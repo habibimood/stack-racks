@@ -34,7 +34,7 @@ export function CategoryList({
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{s.name}</p>
             <p className="text-muted-foreground truncate text-xs">
-              {s.transactionCount} {s.transactionCount === 1 ? 'transaction' : 'transactions'}
+              {s.countText ?? `${s.transactionCount} ${s.transactionCount === 1 ? 'transaction' : 'transactions'}`}
               {details?.get(s.key) && ` · ${details.get(s.key)}`}
             </p>
           </div>

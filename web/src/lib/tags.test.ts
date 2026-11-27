@@ -1,3 +1,4 @@
+import { UNCATEGORIZED_COLOR } from '@/lib/report-chart'
 import {
   bulkSummary,
   CASH_COLOR,
@@ -61,38 +62,46 @@ describe('tag filter', () => {
 })
 
 describe('tagReportSlices', () => {
-  const accounts = [
-    { id: 1, name: 'Checking', color: '#111111' },
-    { id: 3, name: 'Card', color: '#333333' },
-  ]
+  const cat = (id: number, name: string, color: string) =>
+    ({ id, name, kind: 'expense', plaid_primary: null, custom: false, default_name: null, color, budget_group: 'wants', icon: 'flight' }) as const
   const report = (over: Partial<TagReport>): TagReport => ({
     tag: { id: 2, name: 'Vegas', transaction_count: 3, cash_entry_count: 1, created_at: '', updated_at: '' },
     include_cash: true, spending_cents: 8000, cash_cents: 2000, total_cents: 10000,
-    accounts: [
-      { account_id: 3, spending_cents: 6000 },
-      { account_id: 1, spending_cents: 2000 },
+    categories: [
+      { category: cat(4, 'Travel', '#333333'), amount_cents: 6000, transaction_count: 2 },
+      { category: null, amount_cents: 2000, transaction_count: 1 },
     ],
-    transactions: [], cash_entries: [], ...over,
+    transactions: [],
+    cash_entries: [{ id: 1, tag_id: 2, date: '2026-11-04', amount_cents: 2000, description: 'Taxi', notes: null, created_at: '', updated_at: '' }],
+    ...over,
   })
 
-  it('adds a cash slice and shares the total', () => {
-    const slices = tagReportSlices(report({}), accounts)
+  it('draws categories like the monthly pie and adds a cash slice', () => {
+    const slices = tagReportSlices(report({}))
     expect(slices.map((s) => [s.key, s.name, s.color, s.amountCents, s.share])).toEqual([
-      ['3', 'Card', '#333333', 6000, 0.6],
-      ['1', 'Checking', '#111111', 2000, 0.2],
+      ['4', 'Travel', '#333333', 6000, 0.6],
+      ['uncategorized', 'Uncategorized', UNCATEGORIZED_COLOR, 2000, 0.2],
       ['cash', 'Cash', CASH_COLOR, 2000, 0.2],
     ])
+    expect(slices[0].icon).toBe('flight')
+    expect(slices[2].countText).toBe('1 cash entry')
   })
-  it('leaves cash out when not included or zero, and keeps refunds-only accounts at share 0', () => {
+  it('leaves cash out when not included or zero, and keeps refund-only categories at share 0', () => {
     const slices = tagReportSlices(
-      report({ include_cash: false, accounts: [{ account_id: 1, spending_cents: 5000 }, { account_id: 3, spending_cents: -500 }] }),
-      accounts,
+      report({
+        include_cash: false,
+        categories: [
+          { category: cat(4, 'Travel', '#333333'), amount_cents: 5000, transaction_count: 1 },
+          { category: cat(5, 'Shops', '#555555'), amount_cents: -500, transaction_count: 1 },
+          { category: cat(6, 'Gas', '#666666'), amount_cents: 0, transaction_count: 2 },
+        ],
+      }),
     )
     expect(slices.map((s) => [s.key, s.share])).toEqual([
-      ['1', 1],
-      ['3', 0],
+      ['4', 1],
+      ['5', 0],
     ])
-    expect(tagReportSlices(report({ cash_cents: 0 }), accounts).some((s) => s.key === 'cash')).toBe(false)
+    expect(tagReportSlices(report({ cash_cents: 0 })).some((s) => s.key === 'cash')).toBe(false)
   })
 })
 

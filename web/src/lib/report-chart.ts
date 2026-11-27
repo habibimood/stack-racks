@@ -19,6 +19,8 @@ export interface Slice {
   icon?: string
   amountCents: number
   transactionCount: number
+  /** Replaces "N transactions" under the name (the tag report's Cash slice counts cash entries). */
+  countText?: string
   /** Share of the chart's total (0..1); 0 for amounts the chart can't draw. */
   share: number
 }

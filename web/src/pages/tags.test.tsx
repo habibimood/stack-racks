@@ -176,7 +176,7 @@ const report = (includeCash: boolean) => ({
   spending_cents: 4200,
   cash_cents: includeCash ? 1800 : 0,
   total_cents: includeCash ? 6000 : 4200,
-  accounts: [{ account_id: 3, spending_cents: 4200 }],
+  categories: [{ category: null, amount_cents: 4200, transaction_count: 1 }],
   transactions: [list[0]],
   cash_entries: includeCash
     ? [{ id: 9, tag_id: 2, date: '2026-11-13', amount_cents: 1800, description: 'Taxi', notes: null, created_at: future, updated_at: future }]
@@ -205,15 +205,15 @@ describe('tag report', () => {
     })
   }
 
-  it('shows the total, each account’s share, the transactions, and cash', async () => {
+  it('shows the total, each category’s share, the transactions, and cash', async () => {
     const calls: Call[] = []
     reportApi(calls)
     renderAt('/reports?report=tags&tag=2')
 
-    const shares = await screen.findByRole('list', { name: 'Share by account' })
+    const shares = await screen.findByRole('list', { name: 'Categories' })
     expect(within(shares).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Checking$42.0070%',
-      'Cash$18.0030%',
+      expect.stringMatching(/Uncategorized1 transaction\$42\.0070%$/),
+      expect.stringMatching(/Cash1 cash entry\$18\.0030%$/),
     ])
     expect(screen.getByText('Total').nextSibling).toHaveTextContent('$60.00')
     expect(screen.getByText('From accounts').nextSibling).toHaveTextContent('$42.00')

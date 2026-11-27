@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/client'
-import type { Slice } from '@/lib/report-chart'
+import { toSlices, type Slice } from '@/lib/report-chart'
 import type { Transaction } from '@/lib/transactions'
 
 // Tags: one optional label per transaction (CLAUDE.md, owner 2026-11-25). The
@@ -47,37 +47,32 @@ export function matchesTag(t: Transaction, filter: TagFilter): boolean {
   return t.tag?.id === filter
 }
 
-/** Cash's slice color in the tag report's account pie. */
+/** Cash's slice color in the tag report's category pie. */
 export const CASH_COLOR = '#84cc16'
 
 /**
- * The account pie: each account's spending plus a Cash slice when cash is
- * included. Only positive amounts can be drawn; the rest keep share 0.
+ * The tag report's pie: each category's spending, like the monthly report's
+ * pie, plus a Cash slice when cash is included (cash entries have no
+ * category). Only positive amounts can be drawn; the rest keep share 0.
  */
-export function tagReportSlices(
-  report: TagReport,
-  accounts: { id: number; name: string; color: string }[],
-): Slice[] {
-  const byId = new Map(accounts.map((a) => [a.id, a]))
-  const rows = report.accounts
-    .filter((a) => a.spending_cents !== 0)
-    .map((a) => ({
-      key: String(a.account_id),
-      name: byId.get(a.account_id)?.name ?? 'Account',
-      color: byId.get(a.account_id)?.color ?? '#9ca3af',
-      amountCents: a.spending_cents,
-    }))
+export function tagReportSlices(report: TagReport): Slice[] {
+  const rows: Slice[] = toSlices(report.categories.filter((c) => c.amount_cents !== 0))
   if (report.include_cash && report.cash_cents > 0) {
-    rows.push({ key: 'cash', name: 'Cash', color: CASH_COLOR, amountCents: report.cash_cents })
+    rows.push({
+      key: 'cash',
+      categoryId: null,
+      name: 'Cash',
+      color: CASH_COLOR,
+      icon: 'payments',
+      amountCents: report.cash_cents,
+      transactionCount: 0,
+      countText: countLabel(report.cash_entries.length, 'cash entry', 'cash entries'),
+      share: 0,
+    })
   }
   const drawable = rows.reduce((sum, r) => sum + Math.max(r.amountCents, 0), 0)
   return rows
-    .map((r) => ({
-      ...r,
-      categoryId: null,
-      transactionCount: 0,
-      share: drawable > 0 && r.amountCents > 0 ? r.amountCents / drawable : 0,
-    }))
+    .map((r) => ({ ...r, share: drawable > 0 && r.amountCents > 0 ? r.amountCents / drawable : 0 }))
     .sort((a, b) => b.amountCents - a.amountCents)
 }
 
