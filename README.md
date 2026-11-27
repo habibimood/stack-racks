@@ -20,7 +20,7 @@ Backend in progress: auth, accounts, and Plaid sync (including transfer handling
 - Monthly reports across all accounts: income, spending, net savings, by category, by account, top merchants, month-over-month trend
 - Data export (CSV/JSON)
 
-Out of scope for the MVP: net worth, investments, goals, subscription detection, partner sharing, push notifications, multi-currency.
+Out of scope for the MVP: net worth, investments, goals, subscription detection, partner sharing, push notifications from the server (the Android app polls for its own notifications), multi-currency.
 
 ## Stack
 

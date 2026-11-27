@@ -36,6 +36,8 @@ What protects the money data in Stack Racks, and what the owner has to do. Singl
 - The session token is encrypted with an Android Keystore key.
 - With fingerprint sign-in turned on, the password is saved under a second Keystore key. That key needs a fingerprint, face, or screen lock for every use, and Android deletes it if fingerprints or faces change. Logging out deletes the saved password.
 - No app backups. `FLAG_SECURE` blocks screenshots and the recent-apps preview. No HTTP logging.
+- Notifications show amounts, so they are private on the lock screen: it shows only "Stack Racks: New alert" until the phone is unlocked.
+- The background alert check (every 6 hours, `GET /alerts`) uses the saved session, so it counts as use: a phone that keeps checking never reaches the idle timeout. The 30-day session limit still applies (owner, 2026-11-27).
 
 ## What the owner does
 
