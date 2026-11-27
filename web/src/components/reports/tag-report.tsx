@@ -12,6 +12,7 @@ import {
   useUpdateCashEntry,
 } from '@/api/queries'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { CategoryList } from '@/components/reports/category-list'
 import { CategoryPie } from '@/components/reports/category-pie'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { TransactionRow } from '@/components/transactions/transaction-row'
@@ -31,7 +32,6 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { centsToInput, formatCents, parseDollars } from '@/lib/money'
 import { formatDay } from '@/lib/month'
-import { formatShare } from '@/lib/report-chart'
 import { countLabel, tagReportSlices, type CashEntry, type TagReport } from '@/lib/tags'
 import { cn } from '@/lib/utils'
 
@@ -39,7 +39,7 @@ const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.m
 
 /**
  * One tag's report: pick the tag and the accounts, optionally add cash. Lists
- * every transaction with the tag (all dates), the total, and each account's
+ * every transaction with the tag (all dates), the total, and each category's
  * share. Cash entries are added and edited here and count nowhere else.
  */
 export function TagReportView({ tagId, onTagChange }: { tagId: number | null; onTagChange: (id: number) => void }) {
@@ -143,7 +143,7 @@ export function TagReportView({ tagId, onTagChange }: { tagId: number | null; on
 }
 
 function TagReportBody({ report, accounts }: { report: TagReport; accounts: Schemas['Account'][] }) {
-  const slices = useMemo(() => tagReportSlices(report, accounts), [report, accounts])
+  const slices = useMemo(() => tagReportSlices(report), [report])
   const accountNames = useMemo(
     () => new Map(accounts.map((a) => [a.id, a.mask ? `${a.name} ••${a.mask}` : a.name])),
     [accounts],
@@ -170,23 +170,12 @@ function TagReportBody({ report, accounts }: { report: TagReport; accounts: Sche
       {slices.some((s) => s.share > 0) && (
         <Card>
           <CardHeader>
-            <CardTitle>Where the money came from</CardTitle>
-            <CardDescription>Each account's share of “{report.tag.name}”, counted like your monthly report.</CardDescription>
+            <CardTitle>Spending by category</CardTitle>
+            <CardDescription>Where “{report.tag.name}” went, counted like your monthly report.</CardDescription>
           </CardHeader>
           <CardContent className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <CategoryPie slices={slices} totalCents={report.total_cents} label="Total spent" />
-            <ul className="divide-border divide-y" aria-label="Share by account">
-              {slices.map((s) => (
-                <li key={s.key} className="flex items-center gap-3 py-2.5 text-sm">
-                  <span className="size-3 shrink-0 rounded-full" style={{ background: s.color }} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                  <span className="text-right">
-                    <span className="block font-medium tabular-nums">{formatCents(s.amountCents)}</span>
-                    <span className="text-muted-foreground block text-xs tabular-nums">{formatShare(s.share)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <CategoryList slices={slices} />
           </CardContent>
         </Card>
       )}

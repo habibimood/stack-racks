@@ -1,10 +1,11 @@
 package com.stackracks.app.ui.reports
 
-import com.stackracks.api.models.Account
 import com.stackracks.api.models.CashEntry
 import com.stackracks.api.models.TagReport
 import com.stackracks.app.money.formatShare
 import com.stackracks.app.ui.dashboard.Slice
+import com.stackracks.app.ui.dashboard.toSlices
+import com.stackracks.app.ui.transactions.countLabel
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -138,18 +139,20 @@ fun squarify(weights: List<Double>, w: Float, h: Float): List<Rect> {
 
 const val CASH_COLOR = "#84cc16"
 
-/** Each account's share of a tag (plus cash), largest first, like web tagReportSlices. */
-fun tagReportSlices(report: TagReport, accounts: List<Account>): List<Slice> {
-    val byId = accounts.associateBy { it.id }
-    val rows = report.accounts.filter { it.spendingCents != 0L }.map {
-        Triple(it.accountId.toString(), byId[it.accountId], it.spendingCents)
-    }.map { (key, a, cents) -> Slice(key, a?.name ?: "Account", a?.color ?: "#9ca3af", null, cents, 0.0) }.toMutableList()
+/** Each category's share of a tag (plus cash), largest first, like web tagReportSlices. */
+fun tagReportSlices(report: TagReport): List<Slice> {
+    val rows = toSlices(report.categories.filter { it.amountCents != 0L }).toMutableList()
     if (report.includeCash && report.cashCents > 0) rows += Slice("cash", "Cash", CASH_COLOR, "payments", report.cashCents, 0.0)
     val drawable = rows.sumOf { max(it.amountCents, 0L) }
     return rows
         .map { it.copy(share = if (drawable > 0 && it.amountCents > 0) it.amountCents.toDouble() / drawable else 0.0) }
         .sortedByDescending { it.amountCents }
 }
+
+/** The line under each slice: "2 transactions", or the cash entries for Cash. */
+fun tagSliceDetails(report: TagReport): Map<String, String> =
+    report.categories.associate { (it.category?.id?.toString() ?: "uncategorized") to countLabel(it.transactionCount) } +
+        ("cash" to countLabel(report.cashEntries.size, "cash entry", "cash entries"))
 
 /** The cash entry form, as typed. */
 data class CashDraft(val amount: String, val date: String, val description: String, val notes: String) {

@@ -1,0 +1,46 @@
+# Security
+
+What protects the money data in Stack Racks, and what the owner has to do. Single user, self-hosted, reachable only over Tailscale (see `CLAUDE.md`).
+
+## What the code does
+
+**Network**
+- The API listens on `127.0.0.1` (or the Tailscale interface). It is never exposed to the internet or the LAN.
+- Android debug builds allow plain http only to `127.0.0.1` / `localhost` (through `adb reverse`). Release builds require HTTPS (`tailscale serve`).
+
+**Login and sessions**
+- One password, hashed with argon2id. `server set-password` replaces it and signs out every device.
+- Failed logins lock out for longer and longer after a few tries.
+- Sessions are random bearer tokens. The server stores only their SHA-256 hash.
+- A session ends after `PF_SESSION_TTL` (default 30 days), or after `PF_SESSION_IDLE_TIMEOUT` unused (default 14 days; `0` turns it off).
+- **Log out everywhere** (web Profile, Android Settings) ends every session on every device.
+- No 2FA (owner, 2026-11-26). Tailscale is the outer wall.
+
+**API responses**
+- `Cache-Control: no-store`, so balances and transactions are never cached.
+- `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- Content-Security-Policy and other page headers belong in nginx (step 5b).
+
+**Logs** (CLAUDE.md rule 3)
+- Request logs hold the method, route pattern, status, and time. They never hold headers, query strings, or bodies.
+- Error messages carry IDs and counts only, never names, amounts, or tokens.
+- `TestLogsContainNoSecretsOrFinancialData` and the per-feature log tests check this.
+
+**Plaid**
+- Access tokens are encrypted with `PF_TOKEN_ENCRYPTION_KEY` (AES-GCM) and never returned by the API.
+
+**Web app**
+- The session token sits in `sessionStorage` (owner's choice): one tab, gone when the browser closes. A 401 signs out and clears cached data.
+
+**Android**
+- The session token is encrypted with an Android Keystore key.
+- With fingerprint sign-in turned on, the password is saved under a second Keystore key. That key needs a fingerprint, face, or screen lock for every use, and Android deletes it if fingerprints or faces change. Logging out deletes the saved password.
+- No app backups. `FLAG_SECURE` blocks screenshots and the recent-apps preview. No HTTP logging.
+
+## What the owner does
+
+1. **Encrypt the server's disk.** SQLite files are not encrypted, so anyone holding the disk can read them. On Windows, turn on BitLocker for the drive with `PF_DB_PATH`: Settings, Privacy & security, Device encryption (or BitLocker on Pro). Keep the recovery key somewhere other than that PC.
+2. **Keep `.env` private.** It holds the Plaid secret and `PF_TOKEN_ENCRYPTION_KEY`. It is gitignored. Don't copy it anywhere that syncs to the cloud unencrypted.
+3. **Keep `PF_TOKEN_ENCRYPTION_KEY` safe.** Store it in a password manager. Losing it means linking the banks again; leaking it with the database exposes the Plaid tokens. (Backups: step 7c, after the home server is set up.)
+4. **Lost or stolen phone:** use Log out everywhere from the web, then `server set-password` so a saved password on the phone stops working.
+5. **Run the scans now and then** (commands in `CLAUDE.md`): `govulncheck` for Go, `npm audit` for the web app, Android lint.

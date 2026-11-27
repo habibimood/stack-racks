@@ -479,13 +479,15 @@ type TagReport struct {
 	SpendingCents int64
 	CashCents     int64
 	TotalCents    int64
-	// Accounts is each account's spending, largest first (cash not included).
-	Accounts []TagAccountTotal
+	// Categories is each category's spending, largest first (cash not
+	// included). Category is nil for uncategorized spending.
+	Categories []TagCategoryTotal
 }
 
-type TagAccountTotal struct {
-	AccountID     int64
-	SpendingCents int64
+type TagCategoryTotal struct {
+	Category         *Category
+	SpendingCents    int64
+	TransactionCount int // spending transactions counted, refunds included
 }
 
 // TagReport builds a tag's report. accountIDs limits it to those accounts
@@ -518,21 +520,26 @@ func (s *Service) TagReport(ctx context.Context, tagID int64, accountIDs []int64
 	}
 	rep := TagReport{Tag: tag, Transactions: txns, CashEntries: []CashEntry{}}
 
-	byAccount := map[int64]int{}
+	byCategory := map[int64]int{} // category id (0 = none) -> index
 	for _, t := range txns {
 		if t.Flow != transfers.FlowSpending {
 			continue
 		}
 		rep.SpendingCents -= t.AmountCents
-		i, ok := byAccount[t.AccountID]
-		if !ok {
-			i = len(rep.Accounts)
-			byAccount[t.AccountID] = i
-			rep.Accounts = append(rep.Accounts, TagAccountTotal{AccountID: t.AccountID})
+		var key int64
+		if t.Category != nil {
+			key = t.Category.ID
 		}
-		rep.Accounts[i].SpendingCents -= t.AmountCents
+		i, ok := byCategory[key]
+		if !ok {
+			i = len(rep.Categories)
+			byCategory[key] = i
+			rep.Categories = append(rep.Categories, TagCategoryTotal{Category: t.Category})
+		}
+		rep.Categories[i].SpendingCents -= t.AmountCents
+		rep.Categories[i].TransactionCount++
 	}
-	sortAccountTotals(rep.Accounts)
+	sortCategoryTotals(rep.Categories)
 
 	if includeCash {
 		cash, err := s.q.ListCashEntries(ctx, tagID)
@@ -552,11 +559,19 @@ func (s *Service) TagReport(ctx context.Context, tagID int64, accountIDs []int64
 	return rep, nil
 }
 
-func sortAccountTotals(a []TagAccountTotal) {
-	sort.Slice(a, func(i, j int) bool {
-		if a[i].SpendingCents != a[j].SpendingCents {
-			return a[i].SpendingCents > a[j].SpendingCents
+// sortCategoryTotals orders by spending, largest first, then by name with
+// uncategorized last, so the order is stable.
+func sortCategoryTotals(c []TagCategoryTotal) {
+	sort.SliceStable(c, func(i, j int) bool {
+		if c[i].SpendingCents != c[j].SpendingCents {
+			return c[i].SpendingCents > c[j].SpendingCents
 		}
-		return a[i].AccountID < a[j].AccountID
+		if (c[i].Category == nil) != (c[j].Category == nil) {
+			return c[j].Category == nil
+		}
+		if c[i].Category == nil {
+			return false
+		}
+		return c[i].Category.Name < c[j].Category.Name
 	})
 }

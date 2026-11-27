@@ -34,12 +34,17 @@ type Service struct {
 	db  *sql.DB
 	q   *db.Queries
 	ttl time.Duration
-	now func() time.Time
+	// idle ends a session that hasn't been used for this long; 0 means never.
+	idle time.Duration
+	now  func() time.Time
 }
 
 func NewService(conn *sql.DB, ttl time.Duration) *Service {
 	return &Service{db: conn, q: db.New(conn), ttl: ttl, now: time.Now}
 }
+
+// SetIdleTimeout ends sessions unused for d (0 turns it off).
+func (s *Service) SetIdleTimeout(d time.Duration) { s.idle = d }
 
 // SetNow overrides the clock (tests only).
 func (s *Service) SetNow(now func() time.Time) { s.now = now }
@@ -150,6 +155,19 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	if err != nil {
 		return Session{}, err
 	}
+	if s.idle > 0 {
+		lastUsed, err := database.ParseTimestamp(row.LastUsedAt)
+		if err != nil {
+			return Session{}, err
+		}
+		if !s.now().Before(lastUsed.Add(s.idle)) {
+			// Idle too long: revoke it so the token can't come back.
+			if err := s.q.DeleteSessionByTokenHash(ctx, row.TokenHash); err != nil {
+				return Session{}, fmt.Errorf("delete idle session: %w", err)
+			}
+			return Session{}, ErrInvalidSession
+		}
+	}
 	if err := s.q.TouchSession(ctx, db.TouchSessionParams{LastUsedAt: now, ID: row.ID}); err != nil {
 		return Session{}, fmt.Errorf("touch session: %w", err)
 	}
@@ -160,6 +178,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 func (s *Service) Logout(ctx context.Context, token string) error {
 	if err := s.q.DeleteSessionByTokenHash(ctx, hashToken(token)); err != nil {
 		return fmt.Errorf("delete session: %w", err)
+	}
+	return nil
+}
+
+// LogoutAll revokes every session, on every device, including the caller's.
+func (s *Service) LogoutAll(ctx context.Context) error {
+	if err := s.q.DeleteAllSessions(ctx); err != nil {
+		return fmt.Errorf("delete sessions: %w", err)
 	}
 	return nil
 }

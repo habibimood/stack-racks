@@ -280,9 +280,10 @@ func (s *server) tagReport(w http.ResponseWriter, r *http.Request) {
 		s.tagError(w, r, err)
 		return
 	}
-	type accountJSON struct {
-		AccountID     int64 `json:"account_id"`
-		SpendingCents int64 `json:"spending_cents"`
+	type categoryTotalJSON struct {
+		Category         *categoryJSON `json:"category"`
+		AmountCents      int64         `json:"amount_cents"`
+		TransactionCount int           `json:"transaction_count"`
 	}
 	out := struct {
 		Tag           tagJSON           `json:"tag"`
@@ -290,18 +291,18 @@ func (s *server) tagReport(w http.ResponseWriter, r *http.Request) {
 		SpendingCents int64             `json:"spending_cents"`
 		CashCents     int64             `json:"cash_cents"`
 		TotalCents    int64             `json:"total_cents"`
-		Accounts      []accountJSON     `json:"accounts"`
+		Categories    []categoryTotalJSON `json:"categories"`
 		Transactions  []transactionJSON `json:"transactions"`
 		CashEntries   []cashEntryJSON   `json:"cash_entries"`
 	}{
 		Tag: toTagJSON(rep.Tag), IncludeCash: includeCash,
 		SpendingCents: rep.SpendingCents, CashCents: rep.CashCents, TotalCents: rep.TotalCents,
-		Accounts:     make([]accountJSON, 0, len(rep.Accounts)),
+		Categories:   make([]categoryTotalJSON, 0, len(rep.Categories)),
 		Transactions: make([]transactionJSON, 0, len(rep.Transactions)),
 		CashEntries:  make([]cashEntryJSON, 0, len(rep.CashEntries)),
 	}
-	for _, a := range rep.Accounts {
-		out.Accounts = append(out.Accounts, accountJSON{a.AccountID, a.SpendingCents})
+	for _, c := range rep.Categories {
+		out.Categories = append(out.Categories, categoryTotalJSON{toCategoryJSON(c.Category), c.SpendingCents, c.TransactionCount})
 	}
 	for _, t := range rep.Transactions {
 		out.Transactions = append(out.Transactions, toTransactionJSON(t))

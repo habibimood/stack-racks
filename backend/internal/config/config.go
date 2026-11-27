@@ -14,6 +14,8 @@ type Config struct {
 	DBPath     string
 	ListenAddr string
 	SessionTTL time.Duration
+	// SessionIdle ends a session unused for this long; 0 turns it off.
+	SessionIdle time.Duration
 
 	Plaid PlaidConfig
 }
@@ -49,6 +51,15 @@ func Load() (Config, error) {
 		return Config{}, errors.New("PF_SESSION_TTL must be at least 1m")
 	}
 	cfg.SessionTTL = ttl
+
+	idle, err := time.ParseDuration(getenv("PF_SESSION_IDLE_TIMEOUT", "336h"))
+	if err != nil {
+		return Config{}, fmt.Errorf("PF_SESSION_IDLE_TIMEOUT: %w", err)
+	}
+	if idle != 0 && idle < time.Minute {
+		return Config{}, errors.New("PF_SESSION_IDLE_TIMEOUT must be 0 (off) or at least 1m")
+	}
+	cfg.SessionIdle = idle
 
 	cfg.Plaid = PlaidConfig{
 		Env:      getenv("PF_PLAID_ENV", "sandbox"),

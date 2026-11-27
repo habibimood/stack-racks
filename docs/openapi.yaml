@@ -89,6 +89,22 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/logout-all:
+    post:
+      tags: [auth]
+      operationId: logoutAll
+      summary: Revoke every session, on every device
+      description: >-
+        Signs out the web app and every phone, this one included. Each needs the
+        password (or Android's saved fingerprint password) to log in again.
+      responses:
+        '204':
+          description: Every session revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/auth/session:
     get:
       tags: [auth]
@@ -832,7 +848,7 @@ paths:
     get:
       tags: [reports]
       operationId: getTagReport
-      summary: Everything with one tag, with a total and each account's share
+      summary: Everything with one tag, with a total and each category's share
       description: >-
         All dates. Lists the tag's transactions in the chosen accounts, oldest first (hidden and
         removed ones are left out). `spending_cents` counts like the monthly report: only
@@ -2291,7 +2307,7 @@ components:
 
     TagReport:
       type: object
-      required: [tag, include_cash, spending_cents, cash_cents, total_cents, accounts, transactions, cash_entries]
+      required: [tag, include_cash, spending_cents, cash_cents, total_cents, categories, transactions, cash_entries]
       properties:
         tag:
           $ref: '#/components/schemas/Tag'
@@ -2308,18 +2324,14 @@ components:
           type: integer
           format: int64
           description: spending_cents + cash_cents.
-        accounts:
+        categories:
           type: array
-          description: Each account's spending, largest first. Cash is cash_cents, not an account.
+          description: >-
+            Each category's spending in the chosen accounts, largest first, net of refunds (can be
+            0 or negative). transaction_count counts the spending transactions, refunds included.
+            Cash entries have no category; they are cash_cents.
           items:
-            type: object
-            required: [account_id, spending_cents]
-            properties:
-              account_id: {type: integer, format: int64}
-              spending_cents:
-                type: integer
-                format: int64
-                description: Net of refunds; can be 0 or negative.
+            $ref: '#/components/schemas/CategoryTotal'
         transactions:
           type: array
           items:

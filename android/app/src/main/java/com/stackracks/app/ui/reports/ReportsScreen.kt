@@ -253,14 +253,16 @@ private fun HeatLegend() {
     }
 }
 
-/** Each category with its amount and share; tap one for its transactions. */
+/** Each category with its amount and share; tap one for its transactions (when [onSelect] is set). */
 @Composable
-private fun CategoryList(slices: List<Slice>, details: Map<String, String>, onSelect: (Slice) -> Unit) {
+private fun CategoryList(slices: List<Slice>, details: Map<String, String>, onSelect: ((Slice) -> Unit)?) {
     Column {
         slices.forEachIndexed { i, s ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Show transactions") { onSelect(s) }.padding(vertical = 10.dp),
+                Modifier.fillMaxWidth()
+                    .then(if (onSelect != null) Modifier.clickable(onClickLabel = "Show transactions") { onSelect(s) } else Modifier)
+                    .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -273,7 +275,7 @@ private fun CategoryList(slices: List<Slice>, details: Map<String, String>, onSe
                     Text(formatCents(s.amountCents), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                     Text(formatShare(s.share), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                SymbolIcon("chevron_right", MaterialTheme.colorScheme.onSurfaceVariant, size = 18.sp)
+                if (onSelect != null) SymbolIcon("chevron_right", MaterialTheme.colorScheme.onSurfaceVariant, size = 18.sp)
             }
         }
     }
@@ -390,10 +392,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.tagBody(state: Report
             ),
         )
     }
-    val slices = tagReportSlices(report, state.accounts)
+    val slices = tagReportSlices(report)
     if (slices.any { it.share > 0 }) {
         item {
-            TitledCard("Where the money came from", subtitle = "Each account's share of “${report.tag.name}”, counted like your monthly report.") {
+            TitledCard("Spending by category", subtitle = "Where “${report.tag.name}” went, counted like your monthly report.") {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Donut(slices.filter { it.share > 0 }.map { DonutSlice(parseHexColor(it.colorHex), it.share) }, Modifier.size(190.dp)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -402,16 +404,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.tagBody(state: Report
                         }
                     }
                 }
-                slices.forEach { s ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(12.dp).background(parseHexColor(s.colorHex), CircleShape))
-                        Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(formatCents(s.amountCents), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text(formatShare(s.share), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+                CategoryList(slices, tagSliceDetails(report), onSelect = null)
             }
         }
     }
