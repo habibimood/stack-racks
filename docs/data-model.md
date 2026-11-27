@@ -438,7 +438,9 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
 - **Tag report** (`GET /reports/tags/{id}`): all dates; the tag's transactions in the chosen
   accounts (hidden and removed left out). Spending counts like the monthly report (only
   `flow = spending`, refunds subtract); income and internal transfers are listed but not counted.
-  Cash is added to the total when included, and is its own share next to the accounts.
+  Spending is split by each transaction's effective category (null = uncategorized), largest
+  first, with each category's count of spending transactions. Cash is added to the total when
+  included; clients draw it as its own "Cash" slice next to the categories.
 - **Bulk edit** (`POST /transactions/bulk`): one category, tag, or hidden change for up to 500
   transactions, all or nothing. It never creates merchant rules.
 
