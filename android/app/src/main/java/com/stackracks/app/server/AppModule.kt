@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.stackracks.api.apis.AccountsApi
+import com.stackracks.api.apis.AlertsApi
 import com.stackracks.api.apis.AuthApi
 import com.stackracks.api.apis.BudgetsApi
 import com.stackracks.api.apis.GoalsApi
@@ -128,6 +129,7 @@ object AppModule {
     @Provides fun manualApi(r: Retrofit): ManualApi = r.create(ManualApi::class.java)
     @Provides fun insightsApi(r: Retrofit): InsightsApi = r.create(InsightsApi::class.java)
     @Provides fun plaidApi(r: Retrofit): PlaidApi = r.create(PlaidApi::class.java)
+    @Provides fun alertsApi(r: Retrofit): AlertsApi = r.create(AlertsApi::class.java)
 }
 
 @Module

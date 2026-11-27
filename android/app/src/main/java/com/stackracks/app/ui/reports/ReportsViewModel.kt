@@ -111,6 +111,15 @@ class ReportsViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            link.month.collect { month ->
+                if (month != null) {
+                    link.monthConsumed()
+                    _state.update { it.copy(mode = ReportMode.Monthly) }
+                    if (month != _state.value.month) goTo(month)
+                }
+            }
+        }
     }
 
     fun setMode(mode: ReportMode) {

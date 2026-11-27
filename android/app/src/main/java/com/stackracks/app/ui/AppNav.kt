@@ -53,6 +53,8 @@ import com.stackracks.app.ui.settings.CategoryKindRoute
 import com.stackracks.app.ui.settings.ProfileRoute
 import com.stackracks.app.ui.settings.RulesRoute
 import com.stackracks.app.ui.settings.TagsRoute
+import com.stackracks.app.notify.NotificationEffects
+import com.stackracks.app.notify.OpenTarget
 import com.stackracks.app.ui.settings.SettingsScreen
 import com.stackracks.app.ui.transactions.TransactionsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -254,7 +256,7 @@ fun StackRacksApp(viewModel: AppViewModel = hiltViewModel()) {
             UnlockScreen(gate, onUnlock = viewModel::unlock, onUsePassword = viewModel::usePassword)
         !session.signedIn -> LoginRoute(notice = gate.notice)
         else -> {
-            SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, onLogout = viewModel::logout, onLogoutEverywhere = viewModel::logoutEverywhere)
+            SignedIn(name = settings?.displayName, reportLink = viewModel.reportLink, canAskNotifications = !offer, onLogout = viewModel::logout, onLogoutEverywhere = viewModel::logoutEverywhere)
             if (offer) {
                 ConfirmDialog(
                     title = "Sign in with your fingerprint next time?",
@@ -270,8 +272,19 @@ fun StackRacksApp(viewModel: AppViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun SignedIn(name: String?, reportLink: ReportLink, onLogout: () -> Unit, onLogoutEverywhere: suspend () -> String?) {
+private fun SignedIn(name: String?, reportLink: ReportLink, canAskNotifications: Boolean, onLogout: () -> Unit, onLogoutEverywhere: suspend () -> String?) {
     val nav = rememberNavController()
+    NotificationEffects(canAskNotifications, onOpen = { open ->
+        when (open.target) {
+            OpenTarget.Reports -> {
+                open.month?.let(reportLink::openMonth)
+                nav.switchTab(Routes.REPORTS)
+            }
+            OpenTarget.Budget -> nav.switchTab(Routes.BUDGET)
+            OpenTarget.Recurring -> nav.navigate(Routes.RECURRING) { launchSingleTop = true }
+            OpenTarget.Accounts -> nav.navigate(Routes.ACCOUNTS) { launchSingleTop = true }
+        }
+    })
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val isTab = route == null || TABS.any { it.route == route }

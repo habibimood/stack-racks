@@ -1,5 +1,6 @@
 package com.stackracks.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -11,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stackracks.app.server.AppPrefs
 import com.stackracks.app.server.BiometricPrompter
 import com.stackracks.app.server.ThemeMode
+import com.stackracks.app.notify.OpenRequests
 import com.stackracks.app.ui.StackRacksApp
 import com.stackracks.app.ui.theme.StackRacksTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -21,10 +23,12 @@ import javax.inject.Inject
 class MainActivity : FragmentActivity() {
     @Inject lateinit var prefs: AppPrefs
     @Inject lateinit var prompter: BiometricPrompter
+    @Inject lateinit var openRequests: OpenRequests
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prompter.attach(this)
+        if (savedInstanceState == null) openRequests.from(intent)
         // Balances and transactions stay out of screenshots and the recent-apps preview.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
@@ -39,5 +43,11 @@ class MainActivity : FragmentActivity() {
                 StackRacksApp()
             }
         }
+    }
+
+    /** A tapped notification while the app is open (singleTop). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openRequests.from(intent)
     }
 }

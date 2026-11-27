@@ -2,4 +2,6 @@
 <resources>
     <color name="background">#FFE5E6E9</color>
     <color name="launcher_background">#FFFFFFFF</color>
+    <!-- The logo green, for the notification icon. -->
+    <color name="notification_accent">#FF0DA740</color>
 </resources>
