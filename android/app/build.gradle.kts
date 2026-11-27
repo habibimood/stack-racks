@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.biometric) // BiometricPrompt for fingerprint sign-in (owner approved, step 7a)
+    implementation(libs.androidx.work.runtime) // WorkManager: background alert checks and the monthly report reminder (owner approved, 2026-11-27)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

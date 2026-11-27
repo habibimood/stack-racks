@@ -370,3 +370,61 @@ class TagReportLogicTest {
         assertEquals(listOf("4" to 1.0, "5" to 0.0), slices.map { it.key to it.share })
     }
 }
+
+class NotifyLogicTest {
+    private fun alert(kind: com.stackracks.api.models.Alert.Kind, name: String, amount: Long, budget: Long? = null, percent: Long? = null, date: String? = null, key: String = "k") =
+        com.stackracks.api.models.Alert(key, kind, name, amount, budget, percent, date, if (budget != null) "2026-11" else null)
+
+    private val today = java.time.LocalDate.of(2026, 11, 24) // a Tuesday
+
+    @Test fun budgetMessages() {
+        val near = com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.budget_near, "Dining", 8_250, 10_000, 82), today)!!
+        assertEquals("Dining is at 82% of its budget", near.title)
+        assertEquals("$82.50 of $100.00 spent this month.", near.body)
+        val over = com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.budget_reached, "Gas", 6_400, 5_000, 128), today)!!
+        assertEquals("Gas is $14.00 over budget", over.title)
+        val exact = com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.budget_reached, "Gas", 5_000, 5_000, 100), today)!!
+        assertEquals("Gas has used its whole budget", exact.title)
+    }
+
+    @Test fun billAndBankMessages() {
+        val due = com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.bill_due, "Netflix", 1_549, date = "2026-11-26"), today)!!
+        assertEquals("Netflix ($15.49) is due Thursday", due.title)
+        assertEquals("Netflix ($15.49) is due tomorrow", com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.bill_due, "Netflix", 1_549, date = "2026-11-25"), today)!!.title)
+        val late = com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.bill_late, "Rent", 120_000, date = "2026-11-02"), today)!!
+        assertEquals("Rent looks late", late.title)
+        assertEquals("Expected Nov 2 ($1,200.00); no payment has shown up yet.", late.body)
+        assertEquals("Chase needs you to log in again", com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.bank_login, "Chase", 0), today)!!.title)
+        assertEquals(null, com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.unknown_default_open_api, "?", 0), today))
+    }
+
+    @Test fun monthlyReportTiming() {
+        assertEquals("2026-10", com.stackracks.app.notify.reportMonth(java.time.LocalDate.of(2026, 11, 1)))
+        assertEquals("2025-12", com.stackracks.app.notify.reportMonth(java.time.LocalDate.of(2026, 1, 1)))
+        assertEquals("Your October report is ready", com.stackracks.app.notify.monthlyReportMessage("2026-10").title)
+        fun t(y: Int, mo: Int, d: Int, h: Int, mi: Int) = java.time.LocalDateTime.of(y, mo, d, h, mi)
+        assertEquals(t(2026, 12, 1, 9, 0), com.stackracks.app.notify.nextReportTime(t(2026, 11, 24, 15, 0)))
+        assertEquals(t(2026, 11, 1, 9, 0), com.stackracks.app.notify.nextReportTime(t(2026, 11, 1, 8, 59)))
+        assertEquals(t(2026, 12, 1, 9, 0), com.stackracks.app.notify.nextReportTime(t(2026, 11, 1, 9, 0)))
+        assertEquals(t(2027, 1, 1, 9, 0), com.stackracks.app.notify.nextReportTime(t(2026, 12, 31, 23, 0)))
+    }
+
+    @Test fun onlyNewSwitchedOnAlerts() {
+        val list = listOf(
+            alert(com.stackracks.api.models.Alert.Kind.budget_near, "Dining", 1, 2, 50, key = "a"),
+            alert(com.stackracks.api.models.Alert.Kind.bill_due, "Netflix", 1, date = "2026-11-25", key = "b"),
+            alert(com.stackracks.api.models.Alert.Kind.bank_login, "Chase", 0, key = "c"),
+            alert(com.stackracks.api.models.Alert.Kind.unknown_default_open_api, "?", 0, key = "d"),
+        )
+        val on = setOf(com.stackracks.app.notify.NotifyType.Budget, com.stackracks.app.notify.NotifyType.Banks)
+        assertEquals(listOf("c"), com.stackracks.app.notify.newAlerts(list, setOf("a"), on).map { it.key })
+    }
+
+    @Test fun shownKeysExpire() {
+        val day = today.toEpochDay()
+        val stored = setOf("${day - 70}|old", "${day - 10}|recent")
+        val updated = com.stackracks.app.notify.updateShown(stored, listOf("new"), today)
+        assertEquals(setOf("${day - 10}|recent", "$day|new"), updated)
+        assertEquals(setOf("recent", "new"), com.stackracks.app.notify.shownKeys(updated))
+    }
+}

@@ -105,6 +105,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Delete("/goals/{goalId}", s.deleteGoal)
 			r.Get("/insights", s.getInsights)
 			r.Get("/recurring", s.listRecurring)
+			r.Get("/alerts", s.listAlerts)
 			r.Put("/recurring/bills/{billId}/dismissal", s.dismissBill)
 			r.Delete("/recurring/bills/{billId}/dismissal", s.restoreBill)
 			r.Get("/settings", s.getSettings)

@@ -19,6 +19,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.stackracks.app.notify.NotificationsCard
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,11 +160,11 @@ class ProfileViewModel @Inject constructor(
 @Composable
 fun ProfileRoute(contentPadding: PaddingValues, viewModel: ProfileViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    ProfileScreen(state, contentPadding, viewModel)
+    ProfileScreen(state, contentPadding, viewModel, notifications = { NotificationsCard() })
 }
 
 @Composable
-fun ProfileScreen(state: ProfileUiState, contentPadding: PaddingValues, vm: ProfileViewModel?) {
+fun ProfileScreen(state: ProfileUiState, contentPadding: PaddingValues, vm: ProfileViewModel?, notifications: @Composable () -> Unit = {}) {
     Column(
         Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -222,6 +223,7 @@ fun ProfileScreen(state: ProfileUiState, contentPadding: PaddingValues, vm: Prof
                 }
             }
         }
+        notifications()
         TitledCard(
             "Fingerprint sign-in",
             subtitle = if (state.fingerprint) "On. Your password is saved on this phone, locked by your fingerprint, face, or screen lock. Logging out deletes it."
