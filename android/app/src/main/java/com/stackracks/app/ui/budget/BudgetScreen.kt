@@ -197,8 +197,7 @@ private fun BudgetsCard(b: MonthBudget, vm: BudgetViewModel?) {
     val pace = if (b.period.daysInMonth > 0) b.period.daysElapsed * 100f / b.period.daysInMonth else 0f
     TitledCard(
         "Budgets",
-        subtitle = (if (showPace) "Day ${b.period.daysElapsed} of ${b.period.daysInMonth}. " else "") +
-            "Tap a category for its transactions. Flagged at ${b.alertPercent}% used (change it on Profile).",
+        subtitle = if (showPace) "Day ${b.period.daysElapsed} of ${b.period.daysInMonth}" else null,
     ) {
         if (rows.isEmpty()) Text("No category has a budget this month yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         rows.forEachIndexed { i, c ->
