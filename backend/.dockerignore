@@ -1,0 +1,16 @@
+# Never send secrets or financial data into a build.
+.env
+.env.*
+data/
+*.db
+*.db-*
+*.sqlite*
+*.csv
+bin/
+tmp/
+*.exe
+*.test
+*.out
+coverage.*
+Dockerfile
+.dockerignore

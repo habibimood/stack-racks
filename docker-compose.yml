@@ -1,0 +1,42 @@
+# The whole stack: `docker compose up -d --build` from the repo root.
+# Needs a .env next to this file (copy .env.example). See docs/deploy.md.
+name: stack-racks
+
+services:
+  backend:
+    build: ./backend
+    # PF_ENV_FILE picks another file (e.g. a throwaway one for testing).
+    env_file: ${PF_ENV_FILE:-.env}
+    environment:
+      # Inside the container only; no port is published, so just nginx reaches it.
+      PF_LISTEN_ADDR: 0.0.0.0:8080
+    volumes:
+      # PF_DB_PATH=./data/<file>.db lands here (the container works in /app).
+      - data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: &logging
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  web:
+    build: ./web
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # This machine only. `tailscale serve` adds HTTPS for the tailnet.
+      - "127.0.0.1:8081:80"
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  # The SQLite database. Back this up (step 7c), with PF_TOKEN_ENCRYPTION_KEY.
+  data:

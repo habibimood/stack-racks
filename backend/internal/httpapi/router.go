@@ -240,7 +240,8 @@ func bearerToken(r *http.Request) (string, bool) {
 }
 
 // clientAddr is the direct peer address. X-Forwarded-For is deliberately
-// ignored: there is no trusted proxy in front of the server.
+// ignored. Behind nginx (Docker Compose) every request comes from nginx, so
+// the login limiter counts all failed logins together, which is fine for one user.
 func clientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
