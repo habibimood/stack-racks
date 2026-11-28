@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+coverage
+.vite
+*.tsbuildinfo
+.env
+.env.*
+*.log
+Dockerfile
+.dockerignore
