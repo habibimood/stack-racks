@@ -36,14 +36,19 @@ Proxmox VE on Debian. Docker runs in **one Debian VM** on Proxmox (Docker inside
 
 ## Moving the existing database
 
-The PC's database is in `backend/data/` (or wherever `PF_DB_PATH` points). Stop the server on the PC first, then copy the `.db` file into the volume:
+The PC's database is in `backend/data/` (or wherever `PF_DB_PATH` points). Stop the server on the PC first, so the file has no `-wal`/`-shm` next to it. Run `docker compose up -d` once so the volume exists, then copy the `.db` file in. The file name must match `PF_DB_PATH`:
 
 ```bash
 docker compose stop backend
 docker compose cp ./finance-prod.db backend:/app/data/finance-prod.db
-docker compose run --rm --user root --entrypoint chown backend app:app /app/data/finance-prod.db
+# The backend container drops every capability, so even root can't chown in it;
+# fix ownership from a plain container, and drop the empty database's WAL files.
+docker run --rm -v stack-racks_data:/d alpine:3 sh -c \
+  'rm -f /d/finance-prod.db-wal /d/finance-prod.db-shm; chown 10001:10001 /d/finance-prod.db; chmod 600 /d/finance-prod.db'
 docker compose start backend
 ```
+
+`docker compose logs backend` should show `plaid sync complete` for each bank. (On Windows PowerShell, put the `docker run` line on one line.)
 
 Bring `PF_TOKEN_ENCRYPTION_KEY` with it (same `.env` values), or the linked banks must be linked again.
 
