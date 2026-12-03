@@ -11,6 +11,7 @@ import { OtherDialog } from '@/components/budgets/other-dialog'
 import { CategoryTransactionsDialog } from '@/components/reports/category-transactions-dialog'
 import { MonthPicker } from '@/components/reports/month-picker'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,6 +21,7 @@ import { usedPercent } from '@/lib/budget-charts'
 import {
   barPercent,
   projectionText,
+  splitBlank,
   splitBudgeted,
   summarize,
   type CategoryBudget,
@@ -167,6 +169,7 @@ function BudgetsCard({
   onOther: () => void
 }) {
   const [budgeted] = splitBudgeted(b.categories)
+  const [shown, blank] = splitBlank(b.categories)
   const showPace = b.period.status === 'current'
   const pace = b.period.days_in_month > 0 ? (b.period.days_elapsed / b.period.days_in_month) * 100 : 0
   return (
@@ -201,10 +204,10 @@ function BudgetsCard({
       </CardHeader>
       <CardContent>
         <ul className="divide-border divide-y" aria-label="Budgeted categories">
-          {budgeted.length === 0 && (
+          {shown.length === 0 && (
             <li className="text-muted-foreground py-3 text-sm">No category has a budget this month yet.</li>
           )}
-          {budgeted.map((c) => (
+          {shown.map((c) => (
             <BudgetRow
               key={c.category.id}
               c={c}
@@ -213,6 +216,39 @@ function BudgetsCard({
               onEdit={() => onEdit(c)}
             />
           ))}
+          {blank.length > 0 && (
+            <li>
+              <Accordion type="single" collapsible>
+                <AccordionItem value="blank" className="border-b-0">
+                  <AccordionTrigger className="py-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="block">Blank/Not Set Budgets</span>
+                      <span className="text-muted-foreground block text-xs font-normal">
+                        {blank.length} {blank.length === 1 ? 'category' : 'categories'} with a $0 budget or none
+                      </span>
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent className="pb-1">
+                    <ul className="divide-border divide-y" aria-label="Blank or not set budgets">
+                      {blank.map((c) =>
+                        c.budgeted_cents === null ? (
+                          <UnsetRow key={c.category.id} c={c} onShow={() => onShow(c)} onEdit={() => onEdit(c)} />
+                        ) : (
+                          <BudgetRow
+                            key={c.category.id}
+                            c={c}
+                            pace={showPace ? pace : null}
+                            onShow={() => onShow(c)}
+                            onEdit={() => onEdit(c)}
+                          />
+                        ),
+                      )}
+                    </ul>
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+            </li>
+          )}
           <li>
             <button
               type="button"
@@ -332,6 +368,38 @@ function BudgetRow({
         size="icon"
         className="text-muted-foreground mt-1.5 size-7 shrink-0"
         aria-label={`Edit budget for ${c.category.name}`}
+        aria-haspopup="dialog"
+        onClick={onEdit}
+      >
+        <Pencil className="size-3.5" />
+      </Button>
+    </li>
+  )
+}
+
+/** A category without a budget, inside "Blank/Not Set Budgets". */
+function UnsetRow({ c, onShow, onEdit }: { c: CategoryBudget; onShow: () => void; onEdit: () => void }) {
+  return (
+    <li className="flex items-center gap-1 py-1" aria-label={c.category.name}>
+      <button
+        type="button"
+        onClick={onShow}
+        aria-haspopup="dialog"
+        aria-label={`${c.category.name} transactions`}
+        className="hover:bg-muted/60 -ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left"
+      >
+        <CategoryIcon icon={c.category.icon} color={c.category.color} className="text-base" />
+        <span className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">{c.category.name}</span>
+        <span className="shrink-0 text-sm tabular-nums">
+          <span className="font-medium">{formatCents(c.spent_cents)}</span>
+          <span className="text-muted-foreground"> · not set</span>
+        </span>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="text-muted-foreground size-7 shrink-0"
+        aria-label={`Set budget for ${c.category.name}`}
         aria-haspopup="dialog"
         onClick={onEdit}
       >

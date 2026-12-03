@@ -54,10 +54,11 @@ func TestBuild(t *testing.T) {
 	}
 	p := ptr
 	want := []row{
-		{"coffee", p(0), nil, p(0), p(-1200), 1200},                 // $0 budget, over
-		{"Food & Drink", p(50000), nil, p(50000), p(-10000), 60000}, // over by $100
-		{"Gifts", nil, nil, nil, nil, 9900},                         // no budget
+		// Largest budget first, then $0, then no budget.
 		{"Travel", p(20000), p(100000), p(100000), p(70000), 30000}, // override wins
+		{"Food & Drink", p(50000), nil, p(50000), p(-10000), 60000}, // over by $100
+		{"coffee", p(0), nil, p(0), p(-1200), 1200},                 // $0 budget, over
+		{"Gifts", nil, nil, nil, nil, 9900},                         // no budget
 	}
 	if len(got.Categories) != len(want) {
 		t.Fatalf("categories = %d, want %d (expense only): %+v", len(got.Categories), len(want), got.Categories)
@@ -97,6 +98,32 @@ func TestBuild(t *testing.T) {
 			t.Errorf("alert %s = %q, want %q", k, alerts[k], v)
 		}
 	}
+}
+
+func TestSortByBudget(t *testing.T) {
+	p := ptr
+	cb := func(name string, b *int64) CategoryBudget {
+		return CategoryBudget{Category: transactions.Category{Name: name}, BudgetedCents: b}
+	}
+	cs := []CategoryBudget{
+		cb("Unset b", nil), cb("zero", p(0)), cb("Rent", p(150000)), cb("unset A", nil),
+		cb("Gas", p(20000)), cb("dining", p(20000)), cb("Groceries", p(60000)),
+	}
+	sortByBudget(cs)
+	want := []string{"Rent", "Groceries", "dining", "Gas", "zero", "unset A", "Unset b"}
+	for i, w := range want {
+		if cs[i].Category.Name != w {
+			t.Fatalf("order = %v, want %v", names(cs), want)
+		}
+	}
+}
+
+func names(cs []CategoryBudget) []string {
+	out := make([]string, len(cs))
+	for i, c := range cs {
+		out[i] = c.Category.Name
+	}
+	return out
 }
 
 func TestTopOverKeepsThree(t *testing.T) {

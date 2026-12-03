@@ -41,10 +41,12 @@ fun typeLabel(type: AccountType): String = when (type) {
 fun accountSubtitle(a: Account): String =
     listOfNotNull(a.institution, typeLabel(a.type), a.mask?.let { "••$it" }).joinToString(" · ")
 
-/** The month's biggest spending categories, largest first (nothing spent left out). */
-fun topSpends(b: MonthBudget, count: Int = 3): List<MonthBudgetCategoriesInner> = b.categories
-    .filter { it.spentCents > 0 }
-    .sortedWith(compareByDescending<MonthBudgetCategoriesInner> { it.spentCents }.thenBy { it.category.name })
+/**
+ * The month's biggest budgets: categories with a budget above $0, in the server's order (largest
+ * budget first). Blank budgets ($0 or none) are left out.
+ */
+fun topBudgets(b: MonthBudget, count: Int = 3): List<MonthBudgetCategoriesInner> = b.categories
+    .filter { (it.budgetedCents ?: 0) > 0 }
     .take(count)
 
 /** How full a category's budget bar is, 0..100. */

@@ -14,11 +14,13 @@ import com.stackracks.app.money.formatMonth
 import com.stackracks.app.money.formatShare
 import com.stackracks.app.money.monthRange
 import com.stackracks.app.money.shiftMonth
+import com.stackracks.app.ui.budget.blankBudgets
+import com.stackracks.app.ui.budget.shownBudgets
 import com.stackracks.app.ui.dashboard.barPercent
 import com.stackracks.app.ui.dashboard.greeting
 import com.stackracks.app.ui.dashboard.stripAccounts
 import com.stackracks.app.ui.dashboard.toSlices
-import com.stackracks.app.ui.dashboard.topSpends
+import com.stackracks.app.ui.dashboard.topBudgets
 import com.stackracks.app.ui.dashboard.upcomingBills
 import com.stackracks.app.ui.goals.GoalCheck
 import com.stackracks.app.ui.goals.GoalDraft
@@ -120,20 +122,24 @@ class DashboardLogicTest {
         assertEquals(listOf("A Checking", "B Checking", "Savings", "Card"), stripAccounts(list).map { it.name })
     }
 
-    @Test fun topSpendsSkipsNothingSpentAndBreaksTiesByName() {
+    @Test fun topBudgetsKeepsServerOrderAndSkipsBlankBudgets() {
         val budget = MonthBudget(
             month = "2026-11", alertPercent = 80,
             period = MonthBudgetPeriod(MonthBudgetPeriod.Status.current, 30, 25), topOver = emptyList(),
+            // Server order: largest budget first, then $0, then none.
             categories = listOf(
                 budgetLine(category(1, "Rent"), spent = 150_000, budgeted = 150_000),
-                budgetLine(category(2, "Bars"), spent = 4_000, budgeted = null),
-                budgetLine(category(3, "Food"), spent = 4_000, budgeted = 3_000),
+                budgetLine(category(3, "Food"), spent = 4_000, budgeted = 30_000),
                 budgetLine(category(4, "Gym"), spent = 0, budgeted = 5_000),
-                budgetLine(category(5, "Refunds"), spent = -2_000, budgeted = null),
+                budgetLine(category(6, "Gas"), spent = 900, budgeted = 4_000),
+                budgetLine(category(7, "Gifts"), spent = 900, budgeted = 0),
+                budgetLine(category(2, "Bars"), spent = 4_000, budgeted = null),
             ),
             totals = MonthBudgetTotals(0, 0, 0, 0, 0, 0),
         )
-        assertEquals(listOf("Rent", "Bars", "Food"), topSpends(budget).map { it.category.name })
+        assertEquals(listOf("Rent", "Food", "Gym"), topBudgets(budget).map { it.category.name })
+        assertEquals(listOf("Rent", "Food", "Gym", "Gas"), shownBudgets(budget.categories).map { it.category.name })
+        assertEquals(listOf("Gifts", "Bars"), blankBudgets(budget.categories).map { it.category.name })
     }
 
     @Test fun barPercentCapsAndHandlesZeroBudgets() {

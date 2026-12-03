@@ -16,6 +16,16 @@ export function splitBudgeted(categories: CategoryBudget[]): [CategoryBudget[], 
   return [categories.filter((c) => c.budgeted_cents !== null), categories.filter((c) => c.budgeted_cents === null)]
 }
 
+/**
+ * Categories with a budget above $0, then the blank ones ($0 or not set),
+ * keeping the server's order (largest budget first) in each. Blank budgets
+ * still count in the totals; the UI only tucks them away.
+ */
+export function splitBlank(categories: CategoryBudget[]): [CategoryBudget[], CategoryBudget[]] {
+  const set = (c: CategoryBudget) => c.budgeted_cents !== null && c.budgeted_cents > 0
+  return [categories.filter(set), categories.filter((c) => !set(c))]
+}
+
 export interface BudgetSummary {
   tone: 'over' | 'under'
   headline: string

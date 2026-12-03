@@ -1,7 +1,7 @@
 import type { MonthBudget } from '@/lib/budgets'
 import type { Bill } from '@/lib/recurring'
 
-import { greeting, stripAccounts, topSpends, upcomingBills } from './dashboard'
+import { greeting, stripAccounts, topBudgets, upcomingBills } from './dashboard'
 
 describe('greeting', () => {
   it('uses the name when set', () => {
@@ -16,16 +16,16 @@ describe('greeting', () => {
 })
 
 const cat = (id: number, name: string) => ({ id, name }) as MonthBudget['categories'][number]['category']
-const row = (id: number, name: string, spent: number) =>
-  ({ category: cat(id, name), spent_cents: spent }) as MonthBudget['categories'][number]
+const row = (id: number, name: string, budget: number | null) =>
+  ({ category: cat(id, name), budgeted_cents: budget, spent_cents: 100 }) as MonthBudget['categories'][number]
 
-describe('topSpends', () => {
-  it('takes the biggest spenders, ties by name, nothing spent left out', () => {
+describe('topBudgets', () => {
+  it('keeps the server order (largest budget first) and leaves out $0 and unset budgets', () => {
     const b = {
-      categories: [row(1, 'Travel', 500), row(2, 'Food', 9000), row(3, 'Bars', 500), row(4, 'Rent', 0), row(5, 'Gas', 700), row(6, 'Refunds', -200)],
+      categories: [row(1, 'Rent', 150000), row(2, 'Food', 60000), row(3, 'Gas', 20000), row(4, 'Travel', 10000), row(5, 'Gifts', 0), row(6, 'Bars', null)],
     } as MonthBudget
-    expect(topSpends(b).map((c) => c.category.name)).toEqual(['Food', 'Gas', 'Bars'])
-    expect(topSpends({ categories: [row(4, 'Rent', 0)] } as MonthBudget)).toEqual([])
+    expect(topBudgets(b).map((c) => c.category.name)).toEqual(['Rent', 'Food', 'Gas'])
+    expect(topBudgets({ categories: [row(5, 'Gifts', 0), row(6, 'Bars', null)] } as MonthBudget)).toEqual([])
   })
 })
 

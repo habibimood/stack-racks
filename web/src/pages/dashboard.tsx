@@ -9,7 +9,7 @@ import { ErrorState, LoadingState } from '@/components/states'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { CategoryIcon } from '@/components/category-icon'
 import { barPercent } from '@/lib/budgets'
-import { greeting, stripAccounts, topSpends, upcomingBills } from '@/lib/dashboard'
+import { greeting, stripAccounts, topBudgets, upcomingBills } from '@/lib/dashboard'
 import { goalPercent } from '@/lib/goals'
 import { formatCents } from '@/lib/money'
 import { currentMonth, formatDay, formatMonth } from '@/lib/month'
@@ -151,7 +151,7 @@ function BudgetCell({ month }: { month: string }) {
         {(b) => {
           const t = b.totals
           const budgeted = b.categories.some((c) => c.budgeted_cents !== null)
-          const top = topSpends(b)
+          const top = topBudgets(b)
           const over = t.remaining_cents < 0
           const pct = t.budgeted_cents > 0 ? Math.min(100, (t.spent_in_budgeted_cents / t.budgeted_cents) * 100) : 0
           return (
@@ -186,12 +186,10 @@ function BudgetCell({ month }: { month: string }) {
                   No budgets yet. {formatCents(t.spent_cents)} spent this month.
                 </p>
               )}
-              <div className="space-y-3">
-                <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Top spending</h3>
-                {top.length === 0 ? (
-                  <p className="text-muted-foreground text-sm">Nothing spent yet this month.</p>
-                ) : (
-                  <ol aria-label="Top spending" className="space-y-3">
+              {top.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Top budgets</h3>
+                  <ol aria-label="Top budgets" className="space-y-3">
                     {top.map((c) => (
                       <li key={c.category.id} aria-label={c.category.name} className="space-y-1.5">
                         <div className="flex items-center justify-between gap-3 text-sm">
@@ -201,27 +199,23 @@ function BudgetCell({ month }: { month: string }) {
                           </span>
                           <span className="shrink-0 tabular-nums">
                             <span className="font-medium">{formatCents(c.spent_cents)}</span>
-                            {c.budgeted_cents !== null && (
-                              <span className="text-muted-foreground"> of {formatCents(c.budgeted_cents)}</span>
-                            )}
+                            <span className="text-muted-foreground"> of {formatCents(c.budgeted_cents ?? 0)}</span>
                           </span>
                         </div>
-                        {c.budgeted_cents !== null && (
-                          <div className="bg-muted h-1.5 rounded-full" aria-hidden>
-                            <div
-                              className={cn(
-                                'h-full rounded-full',
-                                c.remaining_cents !== null && c.remaining_cents < 0 ? 'bg-negative' : 'bg-positive',
-                              )}
-                              style={{ width: `${barPercent(c)}%` }}
-                            />
-                          </div>
-                        )}
+                        <div className="bg-muted h-1.5 rounded-full" aria-hidden>
+                          <div
+                            className={cn(
+                              'h-full rounded-full',
+                              c.remaining_cents !== null && c.remaining_cents < 0 ? 'bg-negative' : 'bg-positive',
+                            )}
+                            style={{ width: `${barPercent(c)}%` }}
+                          />
+                        </div>
                       </li>
                     ))}
                   </ol>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )
         }}

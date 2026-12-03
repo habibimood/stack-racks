@@ -39,9 +39,10 @@ const budget = {
   month,
   period: { status: 'current', days_in_month: 30, days_elapsed: 15 },
   categories: [
+    // Server order: largest budget first, then $0, then none.
     row(food, { default_cents: 30000, budgeted_cents: 30000, spent_cents: 42000, remaining_cents: -12000 }),
-    row(rent, { spent_cents: 0 }),
     row(shopping, { default_cents: 10000, budgeted_cents: 10000, spent_cents: 5000, remaining_cents: 5000 }),
+    row(rent, { default_cents: 0, budgeted_cents: 0, spent_cents: 0, remaining_cents: 0 }),
     row(travel, { spent_cents: 7700 }),
   ],
   totals: {
@@ -145,20 +146,20 @@ describe('dashboard', () => {
     expect(within(cards[1]).getByText('-$500.00')).toHaveClass('text-negative')
   })
 
-  it("tracks this month's budget with the top 3 spends and opens Budgets", async () => {
+  it("tracks this month's budget with the top 3 budgets and opens Budgets", async () => {
     const user = userEvent.setup()
     api()
     const router = renderAt('/')
-    const top = await screen.findByRole('list', { name: 'Top spending' })
+    const top = await screen.findByRole('list', { name: 'Top budgets' })
     const rows = within(top).getAllByRole('listitem')
-    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Food & Drink', 'Travel', 'General Merchandise'])
+    // Largest budget first; the $0 budget (Rent) and unbudgeted Travel are left out.
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Food & Drink', 'General Merchandise'])
     expect(rows[0]).toHaveTextContent('$420.00 of $300.00')
-    // Each category shows its icon in its color (unknown names fall back to the generic one).
+    // Each category shows its icon in its color.
     const icon = rows[0].querySelector('.material-symbols-rounded') as HTMLElement
     expect(icon).toHaveTextContent('restaurant')
     expect(icon).toHaveStyle({ color: '#f59e0b' })
-    expect(rows[1].querySelector('.material-symbols-rounded')).toHaveTextContent('category')
-    expect(rows[1]).toHaveTextContent('$77.00')
+    expect(rows[1]).toHaveTextContent('$50.00 of $100.00')
     expect(screen.getByText('$70.00 over budget')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Budget used' })).toHaveAttribute('aria-valuenow', '100')
 

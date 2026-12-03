@@ -42,10 +42,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -192,7 +194,9 @@ private fun SummaryBanner(b: MonthBudget) {
 
 @Composable
 private fun BudgetsCard(b: MonthBudget, vm: BudgetViewModel?) {
-    val rows = budgeted(b.categories)
+    val rows = shownBudgets(b.categories)
+    val blank = blankBudgets(b.categories)
+    var blankOpen by rememberSaveable { mutableStateOf(false) }
     val showPace = b.period.status == MonthBudgetPeriod.Status.current
     val pace = if (b.period.daysInMonth > 0) b.period.daysElapsed * 100f / b.period.daysInMonth else 0f
     TitledCard(
@@ -203,6 +207,36 @@ private fun BudgetsCard(b: MonthBudget, vm: BudgetViewModel?) {
         rows.forEachIndexed { i, c ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             BudgetRow(c, if (showPace) pace else null, onShow = { vm?.openCategory(sliceOf(c)) }, onEdit = { vm?.startEdit(c) })
+        }
+        if (blank.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .clickable(onClickLabel = if (blankOpen) "Hide blank budgets" else "Show blank budgets") { blankOpen = !blankOpen }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Blank/Not Set Budgets", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${blank.size} ${if (blank.size == 1) "category" else "categories"} with a $0 budget or none",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                SymbolIcon("expand_more", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.rotate(if (blankOpen) 180f else 0f), size = 18.sp)
+            }
+            if (blankOpen) {
+                blank.forEach { c ->
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (c.budgetedCents == null) {
+                        UnsetRow(c, onShow = { vm?.openCategory(sliceOf(c)) }, onEdit = { vm?.startEdit(c) })
+                    } else {
+                        BudgetRow(c, if (showPace) pace else null, onShow = { vm?.openCategory(sliceOf(c)) }, onEdit = { vm?.startEdit(c) })
+                    }
+                }
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
@@ -269,6 +303,24 @@ private fun BudgetRow(c: CategoryBudget, pace: Float?, onShow: () -> Unit, onEdi
             }
         }
         IconButton(onClick = onEdit) { UiIcon(UiIcons.Edit, "Edit budget for ${c.category.name}", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** A category without a budget, under "Blank/Not Set Budgets". */
+@Composable
+private fun UnsetRow(c: CategoryBudget, onShow: () -> Unit, onEdit: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show transactions", onClick = onShow).padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CategoryBadge(c.category.icon, c.category.color, size = 26.dp)
+            Text(c.category.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formatCents(c.spentCents), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            Text(" · not set", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onEdit) { UiIcon(UiIcons.Edit, "Set budget for ${c.category.name}", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
