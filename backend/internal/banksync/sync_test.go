@@ -86,7 +86,7 @@ func TestSyncImportsTransactionsAcrossPages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	if res != (SyncResult{Added: 3, Modified: 1, Removed: 0, Skipped: 2}) {
+	if res != (SyncResult{Added: 3, Modified: 1, Removed: 0, Skipped: 2, Posted: 3}) {
 		t.Fatalf("result = %+v", res)
 	}
 
@@ -154,8 +154,8 @@ func TestSyncPendingToPostedKeepsEditsAndFlagsRemoved(t *testing.T) {
 	txSvc := transactions.NewService(h.conn)
 
 	h.queue(plaidtest.SyncPage(arr(ptxn("p1", "acc-chk", "40.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", `,"pending":true`)), "", "", "", "c1", false))
-	if _, err := h.svc.SyncItem(h.ctx, id); err != nil {
-		t.Fatal(err)
+	if res, err := h.svc.SyncItem(h.ctx, id); err != nil || res.Posted != 0 {
+		t.Fatalf("pending sync = %+v, %v (pending is not posted yet)", res, err)
 	}
 	pending := h.txns(t, transactions.ListFilter{})["p1"]
 	if !pending.Pending {
@@ -188,7 +188,7 @@ func TestSyncPendingToPostedKeepsEditsAndFlagsRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Added != 1 || res.Removed != 1 {
+	if res.Added != 1 || res.Removed != 1 || res.Posted != 1 {
 		t.Fatalf("result = %+v", res)
 	}
 
@@ -310,19 +310,78 @@ func TestSyncDueRespectsInterval(t *testing.T) {
 	h.link(t)
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	h.svc.SetNow(func() time.Time { return now })
+	runs := func() int {
+		t.Helper()
+		r, err := h.svc.SyncRunsSince(h.ctx, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(r)
+	}
 
 	h.svc.SyncDue(h.ctx, 24*time.Hour) // never synced: due
 	if n := h.fake.Called("/transactions/sync"); n != 1 {
 		t.Fatalf("first SyncDue calls = %d, want 1", n)
+	}
+	if n := runs(); n != 1 {
+		t.Fatalf("runs after first SyncDue = %d, want 1", n)
 	}
 	now = now.Add(23 * time.Hour)
 	h.svc.SyncDue(h.ctx, 24*time.Hour)
 	if n := h.fake.Called("/transactions/sync"); n != 1 {
 		t.Fatalf("synced again after 23h: calls = %d", n)
 	}
+	if n := runs(); n != 1 {
+		t.Fatalf("a check with nothing due recorded a run: %d", n)
+	}
 	now = now.Add(2 * time.Hour)
 	h.svc.SyncDue(h.ctx, 24*time.Hour)
 	if n := h.fake.Called("/transactions/sync"); n != 2 {
 		t.Fatalf("not synced after 25h: calls = %d", n)
+	}
+	if n := runs(); n != 2 {
+		t.Fatalf("runs after 25h = %d, want 2", n)
+	}
+}
+
+func TestSyncRunsRecordPostedCounts(t *testing.T) {
+	h := newHarness(t, plaid.EnvSandbox)
+	id := h.link(t)
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	h.svc.SetNow(func() time.Time { return now })
+	if r, _ := h.svc.SyncRunsSince(h.ctx, time.Time{}); len(r) != 0 {
+		t.Fatalf("linking recorded a run: %+v", r)
+	}
+
+	// Scheduled: two posted, one pending.
+	h.queue(plaidtest.SyncPage(arr(
+		ptxn("t1", "acc-chk", "12.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", ""),
+		ptxn("t2", "acc-chk", "8.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", ""),
+		ptxn("p3", "acc-chk", "30.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", `,"pending":true`),
+	), "", "", "", "c1", false))
+	h.svc.SyncDue(h.ctx, 24*time.Hour)
+
+	// Sync now, an hour later: the pending one posts in place (same id).
+	now = now.Add(time.Hour)
+	h.queue(plaidtest.SyncPage("[]",
+		arr(ptxn("p3", "acc-chk", "31.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT", "")), "", "", "c2", false))
+	res, err := h.svc.SyncNow(h.ctx, id)
+	if err != nil || res.Posted != 1 || res.Modified != 1 {
+		t.Fatalf("sync now = %+v, %v", res, err)
+	}
+
+	got, err := h.svc.SyncRunsSince(h.ctx, time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(got) != 2 {
+		t.Fatalf("runs = %+v, %v", got, err)
+	}
+	want := []SyncRun{
+		{ID: got[0].ID, SyncedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC), Manual: false, BankCount: 1, PostedCount: 2},
+		{ID: got[1].ID, SyncedAt: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC), Manual: true, BankCount: 1, PostedCount: 1},
+	}
+	if got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("runs = %+v, want %+v", got, want)
+	}
+	if later, _ := h.svc.SyncRunsSince(h.ctx, now.Add(time.Minute)); len(later) != 0 {
+		t.Errorf("since filter: %+v", later)
 	}
 }

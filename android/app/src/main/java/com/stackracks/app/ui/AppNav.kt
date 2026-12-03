@@ -283,6 +283,7 @@ private fun SignedIn(name: String?, reportLink: ReportLink, canAskNotifications:
             OpenTarget.Budget -> nav.switchTab(Routes.BUDGET)
             OpenTarget.Recurring -> nav.navigate(Routes.RECURRING) { launchSingleTop = true }
             OpenTarget.Accounts -> nav.navigate(Routes.ACCOUNTS) { launchSingleTop = true }
+            OpenTarget.Transactions -> nav.switchTab(Routes.TRANSACTIONS)
         }
     })
     val entry by nav.currentBackStackEntryAsState()

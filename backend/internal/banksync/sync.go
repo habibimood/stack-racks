@@ -31,6 +31,8 @@ type SyncResult struct {
 	Modified int
 	Removed  int
 	Skipped  int
+	// Posted counts newly posted transactions (see ingest.Result.Posted).
+	Posted int
 }
 
 // SyncItem pulls all transaction changes for one Item since its saved cursor
@@ -170,6 +172,7 @@ func (s *Service) applyPages(ctx context.Context, row db.PlaidItem, pages []plai
 		res.Added += r.Added
 		res.Modified += r.Modified
 		res.Removed += r.Removed
+		res.Posted += r.Posted
 		if page.NextCursor != "" {
 			cursor = page.NextCursor
 		}
@@ -258,6 +261,8 @@ func (s *Service) SyncDue(ctx context.Context, interval time.Duration) {
 		s.logger.ErrorContext(ctx, "list items due for sync", "err", err)
 		return
 	}
+	banks, posted := 0, 0
+	defer func() { s.recordSyncRun(ctx, false, banks, posted) }()
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
@@ -268,9 +273,69 @@ func (s *Service) SyncDue(ctx context.Context, interval time.Duration) {
 			s.logger.WarnContext(ctx, "plaid sync failed", "item_id", id, "err", err)
 			continue
 		}
+		banks++
+		posted += res.Posted
 		s.logger.InfoContext(ctx, "plaid sync complete", "item_id", id,
 			"added", res.Added, "modified", res.Modified, "removed", res.Removed, "skipped", res.Skipped)
 	}
+}
+
+// SyncNow syncs one Item because the owner asked (Sync now) and records the
+// run, so the phone can notify about it like a scheduled one.
+func (s *Service) SyncNow(ctx context.Context, id int64) (SyncResult, error) {
+	res, err := s.SyncItem(ctx, id)
+	if err != nil {
+		return res, err
+	}
+	s.recordSyncRun(ctx, true, 1, res.Posted)
+	return res, nil
+}
+
+// recordSyncRun stores a finished run that synced at least one bank. The
+// first sync right after linking is not recorded (it pulls up to two years of
+// history). A failure here never fails the sync.
+func (s *Service) recordSyncRun(ctx context.Context, manual bool, banks, posted int) {
+	if banks == 0 {
+		return
+	}
+	m := int64(0)
+	if manual {
+		m = 1
+	}
+	if err := s.q.InsertSyncRun(context.WithoutCancel(ctx), db.InsertSyncRunParams{
+		SyncedAt:    database.FormatTimestamp(s.now()),
+		Manual:      m,
+		BankCount:   int64(banks),
+		PostedCount: int64(posted),
+	}); err != nil {
+		s.logger.ErrorContext(ctx, "failed to record sync run", "err", err)
+	}
+}
+
+// SyncRun is one finished sync, for notifications.
+type SyncRun struct {
+	ID          int64
+	SyncedAt    time.Time
+	Manual      bool
+	BankCount   int
+	PostedCount int
+}
+
+// SyncRunsSince lists runs at or after since, oldest first.
+func (s *Service) SyncRunsSince(ctx context.Context, since time.Time) ([]SyncRun, error) {
+	rows, err := s.q.ListSyncRunsSince(ctx, database.FormatTimestamp(since))
+	if err != nil {
+		return nil, fmt.Errorf("list sync runs: %w", err)
+	}
+	out := make([]SyncRun, 0, len(rows))
+	for _, r := range rows {
+		at, err := database.ParseTimestamp(r.SyncedAt)
+		if err != nil {
+			return nil, fmt.Errorf("sync run time: %w", err)
+		}
+		out = append(out, SyncRun{ID: r.ID, SyncedAt: at, Manual: r.Manual == 1, BankCount: int(r.BankCount), PostedCount: int(r.PostedCount)})
+	}
+	return out, nil
 }
 
 // RunScheduler syncs due Items at startup and then periodically until ctx is

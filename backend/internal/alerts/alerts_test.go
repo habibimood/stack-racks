@@ -35,7 +35,7 @@ func TestBudgetAlerts(t *testing.T) {
 		line(4, "Gifts", nil, 9_000, budgets.AlertNone),
 		line(5, "Fun", ptr[int64](0), 500, budgets.AlertReached),
 	}}
-	got := Build(today, mb, nil, nil)
+	got := Build(today, mb, nil, nil, nil)
 	want := []Alert{
 		{Key: "budget_near:2026-11:1", Kind: KindBudgetNear, Name: "Dining", AmountCents: 8_250, BudgetedCents: 10_000, Percent: 82, Month: "2026-11"},
 		{Key: "budget_reached:2026-11:2", Kind: KindBudgetReached, Name: "Gas", AmountCents: 6_400, BudgetedCents: 5_000, Percent: 128, Month: "2026-11"},
@@ -62,7 +62,7 @@ func TestBillAlerts(t *testing.T) {
 		{Date: "2026-12-01", Kind: bills.KindBill, SeriesID: "netflix", Name: "Netflix", AmountCents: 1_549, Status: bills.StatusDue}, // both months' calendars
 		{Date: "2026-12-02", Kind: bills.KindBill, SeriesID: "water", Name: "Water", AmountCents: 4_000, Status: bills.StatusDue},
 	}
-	got := Build(today, budgets.MonthBudget{Month: month(t, "2026-11")}, cal, nil)
+	got := Build(today, budgets.MonthBudget{Month: month(t, "2026-11")}, cal, nil, nil)
 	var keys []string
 	for _, a := range got {
 		keys = append(keys, a.Key)
@@ -89,10 +89,26 @@ func TestBankAlerts(t *testing.T) {
 		{ID: 3, Status: "login_required"},
 		{ID: 4, InstitutionName: ptr("BofA"), Status: "error"},
 	}
-	got := Build(time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), budgets.MonthBudget{Month: month(t, "2026-11")}, nil, items)
+	got := Build(time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), budgets.MonthBudget{Month: month(t, "2026-11")}, nil, items, nil)
 	if len(got) != 2 ||
 		got[0] != (Alert{Key: "bank_login:1:2026-11-18T06:00:00Z", Kind: KindBankLogin, Name: "Chase"}) ||
 		got[1] != (Alert{Key: "bank_login:3:never", Kind: KindBankLogin, Name: "Your bank"}) {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestBuildSyncRuns(t *testing.T) {
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	runs := []banksync.SyncRun{
+		{ID: 7, SyncedAt: at, BankCount: 3, PostedCount: 12},
+		{ID: 8, SyncedAt: at.Add(2 * time.Hour), Manual: true, BankCount: 1, PostedCount: 0},
+	}
+	got := Build(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), budgets.MonthBudget{Month: month(t, "2026-12")}, nil, nil, runs)
+	want := []Alert{
+		{Key: "sync_complete:7", Kind: KindSyncComplete, TransactionCount: 12},
+		{Key: "sync_complete:8", Kind: KindSyncComplete, TransactionCount: 0}, // a sync with nothing new still notifies
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

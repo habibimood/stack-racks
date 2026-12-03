@@ -109,7 +109,7 @@ func (s *server) syncPlaidItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, codeNotFound, "linked institution not found")
 		return
 	}
-	res, err := s.BankSync.SyncItem(r.Context(), id)
+	res, err := s.BankSync.SyncNow(r.Context(), id)
 	if err != nil {
 		s.plaidError(w, r, err)
 		return

@@ -46,6 +46,10 @@ type Result struct {
 	Added    int
 	Modified int
 	Removed  int
+	// Posted counts transactions that newly posted: inserted as posted, or a
+	// pending one updated in place to posted. A posted transaction replacing a
+	// pending one under a new id counts once, when it posts.
+	Posted int
 }
 
 // Apply writes a batch from one source inside the caller's transaction (q must
@@ -105,6 +109,9 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 				return res, fmt.Errorf("ingest: insert transaction: %w", err)
 			}
 			res.Added++
+			if !t.Pending {
+				res.Posted++
+			}
 		case err != nil:
 			return res, fmt.Errorf("ingest: load transaction: %w", err)
 		default:
@@ -128,6 +135,9 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 				return res, fmt.Errorf("ingest: update transaction: %w", err)
 			}
 			res.Modified++
+			if existing.Pending != 0 && !t.Pending {
+				res.Posted++
+			}
 		}
 	}
 

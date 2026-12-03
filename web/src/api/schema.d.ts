@@ -616,7 +616,7 @@ export interface paths {
         };
         /**
          * What deserves a phone notification right now
-         * @description The Android app polls this in the background and notifies once per `key`. Budget alerts: a category of this month at the budget alert percent (`budget_near`) or at 100% and over (`budget_reached`), only the higher one. Bills: a detected bill expected within 2 days, today included (`bill_due`), or expected and not paid (`bill_late`). Banks: a linked institution whose Plaid connection needs the owner to log in again (`bank_login`). The client writes the text.
+         * @description The Android app polls this in the background and notifies once per `key`. Budget alerts: a category of this month at the budget alert percent (`budget_near`) or at 100% and over (`budget_reached`), only the higher one. Bills: a detected bill expected within 2 days, today included (`bill_due`), or expected and not paid (`bill_late`). Banks: a linked institution whose Plaid connection needs the owner to log in again (`bank_login`). Syncs: each bank sync that finished in the last 48 hours, scheduled or Sync now (`sync_complete`, with `transaction_count` = transactions newly posted; pending ones count once they post; the first sync after linking is not reported). The client writes the text.
          */
         get: operations["listAlerts"];
         put?: never;
@@ -1883,12 +1883,12 @@ export interface components {
             /** @description Stable for the same event; notify once per key. */
             key: string;
             /** @enum {string} */
-            kind: "budget_near" | "budget_reached" | "bill_due" | "bill_late" | "bank_login";
-            /** @description The category, bill, or bank. */
+            kind: "budget_near" | "budget_reached" | "bill_due" | "bill_late" | "bank_login" | "sync_complete";
+            /** @description The category, bill, or bank; empty for syncs. */
             name: string;
             /**
              * Format: int64
-             * @description Spent this month (budget alerts) or the bill's typical amount; 0 for banks.
+             * @description Spent this month (budget alerts) or the bill's typical amount; 0 for banks and syncs.
              */
             amount_cents: number;
             /**
@@ -1908,6 +1908,11 @@ export interface components {
             date: string | null;
             /** @description Budget alerts only. */
             month: string | null;
+            /**
+             * Format: int64
+             * @description Sync alerts only; transactions newly posted in that sync (0 when nothing new).
+             */
+            transaction_count: number | null;
         };
         Recurring: {
             month: string;
@@ -3158,7 +3163,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current alerts (budgets, then bills by date, then banks) */
+            /** @description Current alerts (budgets, then bills by date, then banks, then syncs oldest first) */
             200: {
                 headers: {
                     [name: string]: unknown;
