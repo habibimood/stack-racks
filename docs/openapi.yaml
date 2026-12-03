@@ -2509,7 +2509,9 @@ components:
                 description: spent - budgeted (positive).
         categories:
           type: array
-          description: Every expense category (built-in and custom), by name.
+          description: >-
+            Every expense category (built-in and custom), largest budget first; a $0 budget comes
+            after every positive one, categories without a budget come last; ties by name.
           items:
             type: object
             required: [category, default_cents, override_cents, budgeted_cents, spent_cents, remaining_cents, projected_cents, alert, transaction_count]

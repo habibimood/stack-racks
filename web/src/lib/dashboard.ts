@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/client'
-import type { CategoryBudget, MonthBudget } from '@/lib/budgets'
+import { splitBlank, type CategoryBudget, type MonthBudget } from '@/lib/budgets'
 import type { Bill } from '@/lib/recurring'
 
 /** greeting("Sam") === "Hello, Sam!", greeting("") === "Hello!" */
@@ -8,12 +8,12 @@ export function greeting(name: string | undefined): string {
   return n ? `Hello, ${n}!` : 'Hello!'
 }
 
-/** The month's biggest spending categories, largest first (nothing spent left out). */
-export function topSpends(b: MonthBudget, count = 3): CategoryBudget[] {
-  return b.categories
-    .filter((c) => c.spent_cents > 0)
-    .toSorted((x, y) => y.spent_cents - x.spent_cents || x.category.name.localeCompare(y.category.name))
-    .slice(0, count)
+/**
+ * The month's biggest budgets: categories with a budget above $0, in the
+ * server's order (largest budget first). Blank budgets ($0 or none) are left out.
+ */
+export function topBudgets(b: MonthBudget, count = 3): CategoryBudget[] {
+  return splitBlank(b.categories)[0].slice(0, count)
 }
 
 export type UpcomingBill = Bill & { late: boolean }

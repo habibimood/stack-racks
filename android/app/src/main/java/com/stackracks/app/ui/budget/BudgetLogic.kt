@@ -21,8 +21,13 @@ typealias CategoryBudget = MonthBudgetCategoriesInner
 fun joinNames(names: List<String>): String =
     if (names.size <= 1) names.joinToString("") else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
-fun budgeted(categories: List<CategoryBudget>) = categories.filter { it.budgetedCents != null }
 fun unbudgeted(categories: List<CategoryBudget>) = categories.filter { it.budgetedCents == null }
+
+/** Categories with a budget above $0, in the server's order (largest budget first). */
+fun shownBudgets(categories: List<CategoryBudget>) = categories.filter { (it.budgetedCents ?: 0) > 0 }
+
+/** Blank budgets ($0 or not set): still part of the budget, only tucked away in the UI. */
+fun blankBudgets(categories: List<CategoryBudget>) = categories.filter { (it.budgetedCents ?: 0) <= 0 }
 
 data class BudgetSummary(val over: Boolean, val headline: String, val detail: String? = null)
 

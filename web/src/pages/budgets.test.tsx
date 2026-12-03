@@ -14,6 +14,7 @@ const dining = cat(8, 'Food & Drink', '#f59e0b')
 const groceries = cat(23, 'Groceries', '#059669')
 const shopping = cat(9, 'General Merchandise', '#3b82f6')
 const travel = cat(16, 'Travel', '#14b8a6')
+const gifts = cat(30, 'Gifts', '#ec4899')
 
 type Status = 'past' | 'current' | 'future'
 
@@ -30,9 +31,11 @@ function overBudget(month: string, status: Status = 'past') {
     month,
     period: { status, days_in_month: 30, days_elapsed: status === 'current' ? 15 : status === 'past' ? 30 : 0 },
     categories: [
+      // Server order: largest budget first, then $0, then none.
+      row(groceries, { default_cents: 50000, override_cents: 60000, budgeted_cents: 60000, spent_cents: 50000, remaining_cents: 10000, projected_cents: 50000, alert: 'near' }),
       row(dining, { default_cents: 30000, budgeted_cents: 30000, spent_cents: 42000, remaining_cents: -12000, projected_cents: status === 'current' ? 84000 : 42000, alert: 'reached', transaction_count: 9 }),
       row(shopping, { default_cents: 10000, budgeted_cents: 10000, spent_cents: 15000, remaining_cents: -5000, projected_cents: 15000, alert: 'reached' }),
-      row(groceries, { default_cents: 50000, override_cents: 60000, budgeted_cents: 60000, spent_cents: 50000, remaining_cents: 10000, projected_cents: 50000, alert: 'near' }),
+      row(gifts, { default_cents: 0, budgeted_cents: 0, remaining_cents: 0 }),
       row(travel, { spent_cents: 7700 }),
     ],
     totals: {
@@ -190,18 +193,42 @@ describe('budgets page', () => {
     const rows = within(list)
       .getAllByRole('listitem')
       .filter((r) => r.hasAttribute('aria-label'))
-    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Food & Drink', 'General Merchandise', 'Groceries'])
-    expect(within(rows[0]).getByText('Over budget · 140%')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('$120.00 over')).toBeInTheDocument()
-    expect(within(rows[0]).queryByText(/Projected/)).not.toBeInTheDocument()
-    expect(within(rows[2]).getByText('83% used')).toBeInTheDocument()
-    expect(within(rows[2]).getByText('This month only')).toBeInTheDocument()
-    expect(within(rows[2]).getByText('$100.00 left')).toBeInTheDocument()
+    // Largest budget first; the $0 and unset budgets are tucked away.
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Groceries', 'Food & Drink', 'General Merchandise'])
+    expect(within(rows[1]).getByText('Over budget · 140%')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('$120.00 over')).toBeInTheDocument()
+    expect(within(rows[1]).queryByText(/Projected/)).not.toBeInTheDocument()
+    expect(within(rows[0]).getByText('83% used')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('This month only')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('$100.00 left')).toBeInTheDocument()
     expect(screen.getByText(/Flagged at 80% used/)).toBeInTheDocument()
 
     // Categories without a budget are one "Other" line.
     const other = within(list).getByRole('button', { name: /Other/ })
     expect(other).toHaveTextContent('$77.00')
+  })
+
+  it('keeps $0 and unset budgets in a closed "Blank/Not Set Budgets" section', async () => {
+    const user = userEvent.setup()
+    api((m) => overBudget(m))
+    renderAt('/budgets?month=2026-10')
+
+    const toggle = await screen.findByRole('button', { name: /Blank\/Not Set Budgets/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('2 categories with a $0 budget or none')
+    expect(screen.queryByRole('list', { name: 'Blank or not set budgets' })).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    const blank = await screen.findByRole('list', { name: 'Blank or not set budgets' })
+    const rows = within(blank).getAllByRole('listitem')
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Gifts', 'Travel'])
+    expect(rows[0]).toHaveTextContent('$0.00 of $0.00')
+    expect(rows[1]).toHaveTextContent('$77.00 · not set')
+    expect(within(rows[0]).getByRole('button', { name: 'Edit budget for Gifts' })).toBeInTheDocument()
+
+    // An unset one can be given a budget from here.
+    await user.click(within(rows[1]).getByRole('button', { name: 'Set budget for Travel' }))
+    expect(await screen.findByRole('dialog', { name: /Travel/ })).toBeInTheDocument()
   })
 
   it('lists unbudgeted spending under Other and opens a category', async () => {

@@ -286,9 +286,7 @@ func build(m reports.Month, period Period, alertPercent int64, cats []transactio
 		}
 		out.Categories = append(out.Categories, cb)
 	}
-	sort.SliceStable(out.Categories, func(i, j int) bool {
-		return strings.ToLower(out.Categories[i].Category.Name) < strings.ToLower(out.Categories[j].Category.Name)
-	})
+	sortByBudget(out.Categories)
 	sort.SliceStable(out.TopOver, func(i, j int) bool { return out.TopOver[i].OverCents > out.TopOver[j].OverCents })
 	if len(out.TopOver) > 3 {
 		out.TopOver = out.TopOver[:3]
@@ -447,4 +445,21 @@ func (s *Service) category(ctx context.Context, id int64) (db.Category, error) {
 		return db.Category{}, fmt.Errorf("get category: %w", err)
 	}
 	return c, nil
+}
+
+// sortByBudget orders categories by budget, largest first; categories without
+// a budget come last. Ties go by name.
+func sortByBudget(cs []CategoryBudget) {
+	budget := func(c CategoryBudget) int64 {
+		if c.BudgetedCents == nil {
+			return -1
+		}
+		return *c.BudgetedCents
+	}
+	sort.SliceStable(cs, func(i, j int) bool {
+		if bi, bj := budget(cs[i]), budget(cs[j]); bi != bj {
+			return bi > bj
+		}
+		return strings.ToLower(cs[i].Category.Name) < strings.ToLower(cs[j].Category.Name)
+	})
 }

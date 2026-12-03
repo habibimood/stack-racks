@@ -1467,7 +1467,7 @@ export interface components {
                  */
                 over_cents: number;
             }[];
-            /** @description Every expense category (built-in and custom), by name. */
+            /** @description Every expense category (built-in and custom), largest budget first; a $0 budget comes after every positive one, categories without a budget come last; ties by name. */
             categories: {
                 category: components["schemas"]["Category"];
                 /**

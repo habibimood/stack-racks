@@ -215,12 +215,9 @@ private fun BudgetCard(month: String, load: Load<MonthBudget>, onOpen: () -> Uni
                 } else {
                     Text("No budgets yet. ${formatCents(t.spentCents)} spent this month.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SmallLabel("Top spending")
-                    val top = topSpends(b)
-                    if (top.isEmpty()) {
-                        Text("Nothing spent yet this month.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
+                val top = topBudgets(b)
+                if (top.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SmallLabel("Top budgets")
                     top.forEach { c ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
