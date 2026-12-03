@@ -25,14 +25,41 @@ services:
         max-size: 10m
         max-file: "3"
 
+  tailscale:
+    image: tailscale/tailscale:latest
+    # The machine name on the tailnet: https://stack-racks.<tailnet>.ts.net
+    hostname: stack-racks
+    environment:
+      # Read from .env by compose. Only needed for the first login; the state volume keeps it after.
+      TS_AUTHKEY: ${TS_AUTHKEY}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      # HTTPS on the tailnet, proxied to web (nginx) on port 80. See tailscale/serve.json.
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: [no-new-privileges:true]
+    ports:
+      # web shares this container's network, so its port is published here.
+      # This machine only; the tailnet gets HTTPS through serve.json.
+      - "127.0.0.1:8081:80"
+    restart: unless-stopped
+    logging: *logging
+
   web:
     build: ./web
+    # Runs inside the tailscale container's network: reachable on the tailnet,
+    # and still reaches backend by name through the compose network.
+    network_mode: service:tailscale
     depends_on:
       backend:
         condition: service_healthy
-    ports:
-      # This machine only. `tailscale serve` adds HTTPS for the tailnet.
-      - "127.0.0.1:8081:80"
+      tailscale:
+        condition: service_started
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
     logging: *logging
@@ -40,3 +67,5 @@ services:
 volumes:
   # The SQLite database. Back this up (step 7c), with PF_TOKEN_ENCRYPTION_KEY.
   data:
+  # Tailscale's machine identity. Losing it means a new auth key and a new machine.
+  tailscale-state:
