@@ -14,6 +14,7 @@ import (
 	"personalfinance/backend/internal/accounts"
 	"personalfinance/backend/internal/auth"
 	"personalfinance/backend/internal/banksync"
+	"personalfinance/backend/internal/bills"
 	"personalfinance/backend/internal/budgets"
 	"personalfinance/backend/internal/dbtest"
 	"personalfinance/backend/internal/httpapi"
@@ -60,6 +61,7 @@ func newPlaidEnv(t *testing.T, plaidEnvName string) plaidEnv {
 		Transactions: txnSvc,
 		Reports:      reportSvc,
 		Budgets:      budgetSvc,
+		Bills:        bills.NewService(conn, txnSvc),
 		BankSync:     bs,
 		Logger:       logger,
 	})

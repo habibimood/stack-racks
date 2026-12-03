@@ -139,6 +139,14 @@ type Setting struct {
 	DisplayName        string
 }
 
+type SyncRun struct {
+	ID          int64
+	SyncedAt    string
+	Manual      int64
+	BankCount   int64
+	PostedCount int64
+}
+
 type Tag struct {
 	ID        int64
 	Name      string

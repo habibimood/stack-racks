@@ -15,6 +15,8 @@ type alertJSON struct {
 	Percent       *int64  `json:"percent"`
 	Date          *string `json:"date"`
 	Month         *string `json:"month"`
+	// TransactionCount: sync alerts only.
+	TransactionCount *int64 `json:"transaction_count"`
 }
 
 func toAlertJSON(a alerts.Alert) alertJSON {
@@ -24,6 +26,8 @@ func toAlertJSON(a alerts.Alert) alertJSON {
 		out.BudgetedCents, out.Percent, out.Month = &a.BudgetedCents, &a.Percent, &a.Month
 	case alerts.KindBillDue, alerts.KindBillLate:
 		out.Date = &a.Date
+	case alerts.KindSyncComplete:
+		out.TransactionCount = &a.TransactionCount
 	}
 	return out
 }

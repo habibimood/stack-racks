@@ -453,6 +453,25 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
   via `POST /api/v1/plaid/items/{id}/sync`. Items in `login_required` are skipped by the schedule.
 - Never calls `/transactions/refresh` (billed separately).
 
+### Sync runs (migration 20)
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `sync_runs` | `id` | INTEGER | Primary key; the alert key is `sync_complete:{id}` |
+| | `synced_at` | TEXT | RFC 3339 UTC, when the run finished |
+| | `manual` | INTEGER | 1 = Sync now, 0 = the schedule |
+| | `bank_count` | INTEGER | Banks synced successfully in the run (at least 1) |
+| | `posted_count` | INTEGER | Transactions newly posted in the run |
+
+- One row per scheduled run that synced at least one bank (all due banks together) and per
+  Sync now. A scheduled check with nothing due, or where every bank failed, records nothing.
+  The first sync right after linking (up to two years of history) is not recorded.
+- Posted = inserted as posted, or a pending row updated in place to posted. A pending
+  transaction counts once, when it posts (Plaid usually adds the posted one under a new id and
+  removes the pending one).
+- `GET /alerts` reports runs from the last 48 hours as `sync_complete` with `transaction_count`;
+  the Android app notifies once per run (issue #45). Only counts are stored.
+
 ## Plaid conventions
 
 - Amounts and balances are decoded from Plaid's JSON as exact decimal text and converted with

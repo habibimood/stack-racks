@@ -14,16 +14,17 @@ import java.util.Locale
 // What each notification says and opens. The server decides what deserves an alert
 // (GET /alerts, CLAUDE.md rule 6); this only picks the words and the page.
 
-/** The four kinds of notification, each with its own switch on Profile and Android channel. */
+/** The kinds of notification, each with its own switch on Profile and Android channel. */
 enum class NotifyType(val channelId: String, val label: String, val detail: String) {
     MonthlyReport("monthly_report", "Monthly report", "On the 1st, when last month's report is ready"),
     Budget("budget", "Budget alerts", "When a category reaches your alert percent, and when it goes over"),
     Bills("bills", "Bills", "Two days before a bill is due, and when one looks late"),
     Banks("banks", "Bank connections", "When a bank needs you to log in again"),
+    Synced("synced", "New transactions", "When your banks sync, with how many new transactions posted"),
 }
 
 /** The page a notification opens. */
-enum class OpenTarget { Reports, Budget, Recurring, Accounts }
+enum class OpenTarget { Reports, Budget, Recurring, Accounts, Transactions }
 
 data class Message(val title: String, val body: String)
 
@@ -31,6 +32,7 @@ fun typeOf(kind: Alert.Kind): NotifyType? = when (kind) {
     Alert.Kind.budget_near, Alert.Kind.budget_reached -> NotifyType.Budget
     Alert.Kind.bill_due, Alert.Kind.bill_late -> NotifyType.Bills
     Alert.Kind.bank_login -> NotifyType.Banks
+    Alert.Kind.sync_complete -> NotifyType.Synced
     Alert.Kind.unknown_default_open_api -> null
 }
 
@@ -39,6 +41,7 @@ fun targetOf(type: NotifyType): OpenTarget = when (type) {
     NotifyType.Budget -> OpenTarget.Budget
     NotifyType.Bills -> OpenTarget.Recurring
     NotifyType.Banks -> OpenTarget.Accounts
+    NotifyType.Synced -> OpenTarget.Transactions
 }
 
 private val SHORT_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
@@ -74,7 +77,15 @@ fun alertMessage(a: Alert, today: LocalDate): Message? = when (a.kind) {
         Message("${a.name} looks late", "Expected ${date?.format(SHORT_DAY) ?: "earlier"} (${formatCents(a.amountCents)}); no payment has shown up yet.")
     }
     Alert.Kind.bank_login -> Message("${a.name} needs you to log in again", "Syncing has stopped until you do. Tap to open Accounts.")
+    Alert.Kind.sync_complete -> Message("Your accounts synced", syncBody(a.transactionCount ?: 0))
     Alert.Kind.unknown_default_open_api -> null
+}
+
+/** "No new transactions.", "1 new transaction posted.", "12 new transactions posted." */
+fun syncBody(count: Long): String = when (count) {
+    0L -> "No new transactions."
+    1L -> "1 new transaction posted. Tap to see it."
+    else -> "$count new transactions posted. Tap to see them."
 }
 
 /** The monthly report notification for [month] (the month that just ended). */

@@ -378,8 +378,8 @@ class TagReportLogicTest {
 }
 
 class NotifyLogicTest {
-    private fun alert(kind: com.stackracks.api.models.Alert.Kind, name: String, amount: Long, budget: Long? = null, percent: Long? = null, date: String? = null, key: String = "k") =
-        com.stackracks.api.models.Alert(key, kind, name, amount, budget, percent, date, if (budget != null) "2026-11" else null)
+    private fun alert(kind: com.stackracks.api.models.Alert.Kind, name: String, amount: Long, budget: Long? = null, percent: Long? = null, date: String? = null, key: String = "k", count: Long? = null) =
+        com.stackracks.api.models.Alert(key, kind, name, amount, budget, percent, date, if (budget != null) "2026-11" else null, count)
 
     private val today = java.time.LocalDate.of(2026, 11, 24) // a Tuesday
 
@@ -402,6 +402,17 @@ class NotifyLogicTest {
         assertEquals("Expected Nov 2 ($1,200.00); no payment has shown up yet.", late.body)
         assertEquals("Chase needs you to log in again", com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.bank_login, "Chase", 0), today)!!.title)
         assertEquals(null, com.stackracks.app.notify.alertMessage(alert(com.stackracks.api.models.Alert.Kind.unknown_default_open_api, "?", 0), today))
+    }
+
+    @Test fun syncMessagesOpenTransactions() {
+        val k = com.stackracks.api.models.Alert.Kind.sync_complete
+        val many = com.stackracks.app.notify.alertMessage(alert(k, "", 0, count = 12), today)!!
+        assertEquals("Your accounts synced", many.title)
+        assertEquals("12 new transactions posted. Tap to see them.", many.body)
+        assertEquals("1 new transaction posted. Tap to see it.", com.stackracks.app.notify.alertMessage(alert(k, "", 0, count = 1), today)!!.body)
+        assertEquals("No new transactions.", com.stackracks.app.notify.alertMessage(alert(k, "", 0, count = 0), today)!!.body)
+        assertEquals(com.stackracks.app.notify.NotifyType.Synced, com.stackracks.app.notify.typeOf(k))
+        assertEquals(com.stackracks.app.notify.OpenTarget.Transactions, com.stackracks.app.notify.targetOf(com.stackracks.app.notify.NotifyType.Synced))
     }
 
     @Test fun monthlyReportTiming() {

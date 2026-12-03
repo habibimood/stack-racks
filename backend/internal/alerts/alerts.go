@@ -1,6 +1,6 @@
 // Package alerts decides what deserves a phone notification right now: a
-// budget at its alert percent or past it, a bill due soon or late, and a bank
-// that needs the owner to log in again. The Android app polls it and shows
+// budget at its alert percent or past it, a bill due soon or late, a bank
+// that needs the owner to log in again, and a bank sync that finished. The Android app polls it and shows
 // each key once; it writes the words itself (money is formatted on the client).
 package alerts
 
@@ -21,7 +21,13 @@ const (
 	KindBillDue       = "bill_due"       // a bill is expected within DueSoonDays
 	KindBillLate      = "bill_late"      // a bill was expected and no payment showed up
 	KindBankLogin     = "bank_login"     // Plaid needs the owner to log in to a bank again
+	KindSyncComplete  = "sync_complete"  // a bank sync finished (scheduled or Sync now)
 )
+
+// SyncWindow is how far back finished syncs are reported. The phone polls
+// every 6 hours, so this covers a phone that was offline for a while without
+// piling up old news.
+const SyncWindow = 48 * time.Hour
 
 // DueSoonDays is how far ahead a bill counts as due soon (today included).
 const DueSoonDays = 2
@@ -42,6 +48,8 @@ type Alert struct {
 	Date string
 	// Month is the budget month (YYYY-MM); empty otherwise.
 	Month string
+	// TransactionCount is set for sync alerts: transactions newly posted.
+	TransactionCount int64
 }
 
 type Service struct {
@@ -59,7 +67,8 @@ func NewService(b *budgets.Service, bl *bills.Service, banks *banksync.Service) 
 // their own clocks.
 func (s *Service) SetNow(now func() time.Time) { s.now = now }
 
-// List returns the current alerts: budgets, then bills by date, then banks.
+// List returns the current alerts: budgets, then bills by date, then banks,
+// then finished syncs (oldest first).
 func (s *Service) List(ctx context.Context) ([]Alert, error) {
 	n := s.now()
 	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
@@ -82,16 +91,20 @@ func (s *Service) List(ctx context.Context) ([]Alert, error) {
 		entries = append(entries, next.Calendar...)
 	}
 	var items []banksync.Item
+	var runs []banksync.SyncRun
 	if s.banks != nil {
 		if items, err = s.banks.ListItems(ctx); err != nil {
 			return nil, fmt.Errorf("list items: %w", err)
 		}
+		if runs, err = s.banks.SyncRunsSince(ctx, n.Add(-SyncWindow)); err != nil {
+			return nil, fmt.Errorf("sync runs: %w", err)
+		}
 	}
-	return Build(today, mb, entries, items), nil
+	return Build(today, mb, entries, items, runs), nil
 }
 
-// Build is the pure part of List.
-func Build(today time.Time, mb budgets.MonthBudget, calendar []bills.Entry, items []banksync.Item) []Alert {
+// Build is the pure part of List. runs are the recent finished syncs, oldest first.
+func Build(today time.Time, mb budgets.MonthBudget, calendar []bills.Entry, items []banksync.Item, runs []banksync.SyncRun) []Alert {
 	out := []Alert{}
 	month := mb.Month.String()
 	for _, c := range mb.Categories {
@@ -153,6 +166,14 @@ func Build(today time.Time, mb budgets.MonthBudget, calendar []bills.Entry, item
 			since = it.LastSyncedAt.UTC().Format(time.RFC3339)
 		}
 		out = append(out, Alert{Key: fmt.Sprintf("%s:%d:%s", KindBankLogin, it.ID, since), Kind: KindBankLogin, Name: name})
+	}
+
+	for _, r := range runs {
+		out = append(out, Alert{
+			Key:              fmt.Sprintf("%s:%d", KindSyncComplete, r.ID),
+			Kind:             KindSyncComplete,
+			TransactionCount: int64(r.PostedCount),
+		})
 	}
 	return out
 }
