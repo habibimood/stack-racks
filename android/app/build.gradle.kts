@@ -30,7 +30,7 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            // Release builds need the server's HTTPS name (tailscale serve, step 5b).
+            // Release builds need the server's HTTPS name (https://<machine>.<tailnet>.ts.net).
             buildConfigField("String", "DEFAULT_SERVER_URL", "\"\"")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -63,7 +63,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.biometric) // BiometricPrompt for fingerprint sign-in (owner approved, step 7a)
+    implementation(libs.androidx.biometric) // BiometricPrompt for fingerprint sign-in
     implementation(libs.androidx.work.runtime) // WorkManager: background alert checks and the monthly report reminder (owner approved, 2026-11-27)
 
     implementation(platform(libs.compose.bom))

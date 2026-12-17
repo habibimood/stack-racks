@@ -72,7 +72,7 @@ describe('profile page', () => {
     api(calls, {
       'POST /api/v1/plaid/link': () => json(201, session()),
       'POST /api/v1/plaid/link/9/complete': () =>
-        json(200, done ? session({ status: 'completed', item: item(3, 'UIF', { account_count: 2 }) }) : session()),
+        json(200, done ? session({ status: 'completed', item: item(3, 'Test Credit Union', { account_count: 2 }) }) : session()),
     })
     renderAt('/profile')
     await banks()
@@ -90,7 +90,7 @@ describe('profile page', () => {
 
     done = true
     await userEvent.click(within(dialog).getByRole('button', { name: "I'm done" }))
-    expect(await within(dialog).findByText('Linked UIF')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Linked Test Credit Union')).toBeInTheDocument()
     expect(within(dialog).getByText(/2 accounts added/)).toBeInTheDocument()
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/plaid/items')).toHaveLength(2)) // list refreshed
   })
