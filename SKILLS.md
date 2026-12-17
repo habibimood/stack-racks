@@ -1,6 +1,6 @@
 # SKILLS.md
 
-The development playbook: how I want things built in this project. `CLAUDE.md` has the rules and context; this file has the recipes. Edit it freely. When I give a new preference, add it here.
+The development playbook: how things are built in this project, for human contributors and AI agents alike. `CLAUDE.md` has the rules and context; this file has the recipes. When the maintainer gives a new preference, add it here.
 
 ## How to use this file
 
@@ -37,7 +37,7 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 
 ## Recipe: Plaid work
 
-1. Develop and test against Sandbox. Production is approved for real accounts; Sandbox and Production use separate database files (enforced at startup). Never call billed endpoints such as `/transactions/refresh` without asking.
+1. Develop and test against Sandbox. Production is for real accounts; Sandbox and Production use separate database files (enforced at startup). Never call billed endpoints such as `/transactions/refresh` without asking.
 2. Use the transactions sync flow with a stored cursor; poll on a schedule (no webhooks; linking uses Hosted Link).
 3. Map Plaid transactions into the same shared shape as CSV and send them through the same pipeline.
 4. Handle added, modified, and removed transactions.
@@ -91,11 +91,6 @@ The development playbook: how I want things built in this project. `CLAUDE.md` h
 - `CLAUDE.md` status and `docs/` updated if anything changed.
 - A short summary of what changed, what was verified, and what was not.
 
-## My preferences
+## Preferences
 
-Add rules here as I give them. Examples to replace:
-
-- Code style: (e.g. error handling pattern, naming, comment style)
-- Folder conventions: (e.g. package layout inside `backend/`)
-- UI preferences (2026-11-20): grey surfaces, never flat white (soft grey light theme, charcoal dark theme); green and red are the accent pair (`text-positive` / `text-negative`: income or under budget vs. spending or over budget). Category charts use each category's own `color`. Monthly reports toggle between a donut (total in the center, category list beside or below) and a treemap heatmap (size = amount, color = vs. budget); the default view is the server `report_view` setting. Inspiration: a donut expense-tracker layout and a market treemap heatmap.
-- Anything I do not want Claude to do:
+- UI: grey surfaces, never flat white (soft grey light theme, charcoal dark theme); green and red are the accent pair (`text-positive` / `text-negative`: income or under budget vs. spending or over budget). Category charts use each category's own `color`. Monthly reports toggle between a donut (total in the center, category list beside or below) and a treemap heatmap (size = amount, color = vs. budget); the default view is the server `report_view` setting. Inspiration: a donut expense-tracker layout and a market treemap heatmap.

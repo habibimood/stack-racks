@@ -65,7 +65,7 @@ services:
     logging: *logging
 
 volumes:
-  # The SQLite database. Back this up (step 7c), with PF_TOKEN_ENCRYPTION_KEY.
+  # The SQLite database. Back this up, with PF_TOKEN_ENCRYPTION_KEY (kept apart).
   data:
   # Tailscale's machine identity. Losing it means a new auth key and a new machine.
   tailscale-state:
