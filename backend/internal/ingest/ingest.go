@@ -118,6 +118,9 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 				if err := q.RepointPaybacks(ctx, db.RepointPaybacksParams{NewID: sql.NullInt64{Int64: newID, Valid: true}, Now: now, OldID: sql.NullInt64{Int64: pendingID, Valid: true}}); err != nil {
 					return res, fmt.Errorf("ingest: move paybacks: %w", err)
 				}
+				if err := q.RepointCashLines(ctx, db.RepointCashLinesParams{NewID: sql.NullInt64{Int64: newID, Valid: true}, Now: now, OldID: sql.NullInt64{Int64: pendingID, Valid: true}}); err != nil {
+					return res, fmt.Errorf("ingest: move cash lines: %w", err)
+				}
 			}
 			res.Added++
 			if !t.Pending {

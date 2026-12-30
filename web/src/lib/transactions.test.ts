@@ -21,7 +21,7 @@ function txn(id: number, date: string, amount: number, over: Partial<Transaction
     description: `POS ${id}`, merchant_name: null, merchant_logo_url: null, display_name: null,
     category: food, category_source: 'bank', category_overridden: false, rule_id: null,
     bank_category: null, plaid_category_detailed: null, notes: null, hidden: false, tag: null, pending: false,
-    flow: 'spending', counted_cents: amount, paid_back_cents: 0, payback: null, transfer_match_id: null,
+    flow: 'spending', counted_cents: amount, paid_back_cents: 0, payback: null, cash_withdrawal: false, cash_lines_cents: 0, cash_line: null, transfer_match_id: null,
     removed: false, removed_at: null, source: 'plaid', created_at: '', updated_at: '', ...over,
   }
 }

@@ -328,6 +328,13 @@ func (s *Service) DeleteCategory(ctx context.Context, id int64) error {
 	if msg := categoryInUseMessage(nTxns, nRules); msg != "" {
 		return &ConflictError{msg}
 	}
+	nCash, err := q.CountCategoryCashEntries(ctx, sql.NullInt64{Int64: id, Valid: true})
+	if err != nil {
+		return fmt.Errorf("count category cash entries: %w", err)
+	}
+	if nCash > 0 {
+		return &ConflictError{fmt.Sprintf("Category is used by %s. Change their category before deleting it.", plural(nCash, "cash entry"))}
+	}
 	if err := q.ClearRemovedTransactionsCategory(ctx, db.ClearRemovedTransactionsCategoryParams{
 		Now: database.FormatTimestamp(s.now()), CategoryID: sql.NullInt64{Int64: id, Valid: true},
 	}); err != nil {
@@ -355,6 +362,9 @@ func categoryInUseMessage(txns, rules int64) string {
 func plural(n int64, word string) string {
 	if n == 1 {
 		return "1 " + word
+	}
+	if strings.HasSuffix(word, "y") {
+		return fmt.Sprintf("%d %sies", n, strings.TrimSuffix(word, "y"))
 	}
 	return fmt.Sprintf("%d %ss", n, word)
 }

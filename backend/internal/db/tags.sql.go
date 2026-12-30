@@ -50,13 +50,13 @@ const deleteTagCashEntries = `-- name: DeleteTagCashEntries :exec
 DELETE FROM cash_entries WHERE tag_id = ?1
 `
 
-func (q *Queries) DeleteTagCashEntries(ctx context.Context, tagID int64) error {
+func (q *Queries) DeleteTagCashEntries(ctx context.Context, tagID sql.NullInt64) error {
 	_, err := q.db.ExecContext(ctx, deleteTagCashEntries, tagID)
 	return err
 }
 
 const getCashEntry = `-- name: GetCashEntry :one
-SELECT id, tag_id, date, amount_cents, description, notes, created_at, updated_at FROM cash_entries WHERE id = ?1
+SELECT id, tag_id, withdrawal_id, category_id, date, amount_cents, description, notes, created_at, updated_at FROM cash_entries WHERE id = ?1
 `
 
 func (q *Queries) GetCashEntry(ctx context.Context, id int64) (CashEntry, error) {
@@ -65,6 +65,8 @@ func (q *Queries) GetCashEntry(ctx context.Context, id int64) (CashEntry, error)
 	err := row.Scan(
 		&i.ID,
 		&i.TagID,
+		&i.WithdrawalID,
+		&i.CategoryID,
 		&i.Date,
 		&i.AmountCents,
 		&i.Description,
@@ -108,24 +110,29 @@ func (q *Queries) GetTagByName(ctx context.Context, name string) (Tag, error) {
 }
 
 const insertCashEntry = `-- name: InsertCashEntry :one
-INSERT INTO cash_entries (tag_id, date, amount_cents, description, notes, created_at, updated_at)
+INSERT INTO cash_entries (tag_id, withdrawal_id, category_id, date, amount_cents, description, notes, created_at, updated_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6, ?6)
+        ?6, ?7, ?8, ?8)
 RETURNING id
 `
 
 type InsertCashEntryParams struct {
-	TagID       int64
-	Date        string
-	AmountCents int64
-	Description string
-	Notes       sql.NullString
-	Now         string
+	TagID        sql.NullInt64
+	WithdrawalID sql.NullInt64
+	CategoryID   sql.NullInt64
+	Date         string
+	AmountCents  int64
+	Description  string
+	Notes        sql.NullString
+	Now          string
 }
 
+// A cash entry belongs to a tag or (a cash line) to a withdrawal, never both.
 func (q *Queries) InsertCashEntry(ctx context.Context, arg InsertCashEntryParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, insertCashEntry,
 		arg.TagID,
+		arg.WithdrawalID,
+		arg.CategoryID,
 		arg.Date,
 		arg.AmountCents,
 		arg.Description,
@@ -156,10 +163,10 @@ func (q *Queries) InsertTag(ctx context.Context, arg InsertTagParams) (int64, er
 }
 
 const listCashEntries = `-- name: ListCashEntries :many
-SELECT id, tag_id, date, amount_cents, description, notes, created_at, updated_at FROM cash_entries WHERE tag_id = ?1 ORDER BY date, id
+SELECT id, tag_id, withdrawal_id, category_id, date, amount_cents, description, notes, created_at, updated_at FROM cash_entries WHERE tag_id = ?1 ORDER BY date, id
 `
 
-func (q *Queries) ListCashEntries(ctx context.Context, tagID int64) ([]CashEntry, error) {
+func (q *Queries) ListCashEntries(ctx context.Context, tagID sql.NullInt64) ([]CashEntry, error) {
 	rows, err := q.db.QueryContext(ctx, listCashEntries, tagID)
 	if err != nil {
 		return nil, err
@@ -171,6 +178,47 @@ func (q *Queries) ListCashEntries(ctx context.Context, tagID int64) ([]CashEntry
 		if err := rows.Scan(
 			&i.ID,
 			&i.TagID,
+			&i.WithdrawalID,
+			&i.CategoryID,
+			&i.Date,
+			&i.AmountCents,
+			&i.Description,
+			&i.Notes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCashLines = `-- name: ListCashLines :many
+SELECT id, tag_id, withdrawal_id, category_id, date, amount_cents, description, notes, created_at, updated_at FROM cash_entries WHERE withdrawal_id IS NOT NULL ORDER BY withdrawal_id, date, id
+`
+
+// Every cash line, grouped by withdrawal, in the order they fill it.
+func (q *Queries) ListCashLines(ctx context.Context) ([]CashEntry, error) {
+	rows, err := q.db.QueryContext(ctx, listCashLines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CashEntry{}
+	for rows.Next() {
+		var i CashEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.TagID,
+			&i.WithdrawalID,
+			&i.CategoryID,
 			&i.Date,
 			&i.AmountCents,
 			&i.Description,
@@ -331,6 +379,45 @@ func (q *Queries) ListTags(ctx context.Context) ([]ListTagsRow, error) {
 	return items, nil
 }
 
+const listWithdrawalCashEntries = `-- name: ListWithdrawalCashEntries :many
+SELECT id, tag_id, withdrawal_id, category_id, date, amount_cents, description, notes, created_at, updated_at FROM cash_entries WHERE withdrawal_id = ?1 ORDER BY date, id
+`
+
+// A withdrawal's cash lines, in the order they fill it.
+func (q *Queries) ListWithdrawalCashEntries(ctx context.Context, withdrawalID sql.NullInt64) ([]CashEntry, error) {
+	rows, err := q.db.QueryContext(ctx, listWithdrawalCashEntries, withdrawalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CashEntry{}
+	for rows.Next() {
+		var i CashEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.TagID,
+			&i.WithdrawalID,
+			&i.CategoryID,
+			&i.Date,
+			&i.AmountCents,
+			&i.Description,
+			&i.Notes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renameTag = `-- name: RenameTag :exec
 UPDATE tags SET name = ?1, updated_at = ?2 WHERE id = ?3
 `
@@ -343,6 +430,23 @@ type RenameTagParams struct {
 
 func (q *Queries) RenameTag(ctx context.Context, arg RenameTagParams) error {
 	_, err := q.db.ExecContext(ctx, renameTag, arg.Name, arg.Now, arg.ID)
+	return err
+}
+
+const repointCashLines = `-- name: RepointCashLines :exec
+UPDATE cash_entries SET withdrawal_id = ?1, updated_at = ?2
+WHERE withdrawal_id = ?3
+`
+
+type RepointCashLinesParams struct {
+	NewID sql.NullInt64
+	Now   string
+	OldID sql.NullInt64
+}
+
+// A posted transaction replaces a pending one: its cash lines move with it.
+func (q *Queries) RepointCashLines(ctx context.Context, arg RepointCashLinesParams) error {
+	_, err := q.db.ExecContext(ctx, repointCashLines, arg.NewID, arg.Now, arg.OldID)
 	return err
 }
 
@@ -385,8 +489,9 @@ SET date         = ?1,
     amount_cents = ?2,
     description  = ?3,
     notes        = ?4,
-    updated_at   = ?5
-WHERE id = ?6
+    category_id  = ?5,
+    updated_at   = ?6
+WHERE id = ?7
 `
 
 type UpdateCashEntryParams struct {
@@ -394,6 +499,7 @@ type UpdateCashEntryParams struct {
 	AmountCents int64
 	Description string
 	Notes       sql.NullString
+	CategoryID  sql.NullInt64
 	Now         string
 	ID          int64
 }
@@ -404,6 +510,7 @@ func (q *Queries) UpdateCashEntry(ctx context.Context, arg UpdateCashEntryParams
 		arg.AmountCents,
 		arg.Description,
 		arg.Notes,
+		arg.CategoryID,
 		arg.Now,
 		arg.ID,
 	)

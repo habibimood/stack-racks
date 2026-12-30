@@ -448,9 +448,41 @@ export interface paths {
         put?: never;
         /**
          * Add cash spending to a tag
-         * @description Cash entries exist only in their tag's report. Budgets, monthly reports, insights and the dashboard never count them.
+         * @description A tag's cash entries exist only in its report (the Cash slice). Budgets, monthly reports, insights and the dashboard never count them. To count cash in reports, add it to the withdrawal it came from instead (POST /api/v1/transactions/{transactionId}/cash-entries).
          */
         post: operations["createCashEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transactions/{transactionId}/cash-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * A withdrawal's cash spending
+         * @description Its cash lines, in the order they fill the withdrawal (date, then id).
+         */
+        get: operations["listWithdrawalCash"];
+        put?: never;
+        /**
+         * Add cash spending to a withdrawal
+         * @description Only on a transaction with cash_withdrawal true: money out of checking
+         *     or savings that counts as spending and is a cash withdrawal (by the
+         *     bank) or in Transfer Out. A cash line needs an expense category. It
+         *     counts in reports in that category, in the withdrawal's month (its own
+         *     date is for display), and that much of the withdrawal stops counting in
+         *     the withdrawal's category. It follows the withdrawal's tag. 400 when the
+         *     lines would add up to more than the withdrawal less what was paid back.
+         */
+        post: operations["createCashLine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1250,7 +1282,7 @@ export interface components {
             flow: "spending" | "income" | "transfer_internal" | "transfer_external" | "payback" | "excluded";
             /**
              * Format: int64
-             * @description What this transaction adds up to in reports, with the sign of amount_cents: a purchase less what was paid back (paid_back_cents), or money received less what went to a payback. Equals amount_cents for most transactions. In a monthly report's category transactions, a tag payback appears once per category it lowers, with that category's share here.
+             * @description What this transaction adds up to in reports, with the sign of amount_cents: a purchase less what was paid back (paid_back_cents), a withdrawal less its cash lines (cash_lines_cents), or money received less what went to a payback. Equals amount_cents for most transactions. In a monthly report's category transactions, a tag payback appears once per category it lowers, with that category's share here, and a withdrawal appears once more per cash line (cash_line set), with the line's category, description as name, and amount here.
              */
             counted_cents: number;
             /**
@@ -1260,6 +1292,15 @@ export interface components {
             paid_back_cents: number;
             /** @description Set on money received from a person that is marked as a payback, for a purchase or for its own tag. Null otherwise. */
             payback: components["schemas"]["Payback"] | null;
+            /** @description Cash spending can be added to this transaction (POST /api/v1/transactions/{transactionId}/cash-entries): money out of checking or savings that counts as spending and is a cash withdrawal or in Transfer Out. */
+            cash_withdrawal: boolean;
+            /**
+             * Format: int64
+             * @description On a withdrawal: how much of it its cash lines account for (positive; 0 when none count). What is left of the withdrawal is -counted_cents.
+             */
+            cash_lines_cents: number;
+            /** @description Set only on a report's copy of a withdrawal that stands for one of its cash lines. */
+            cash_line: components["schemas"]["CashLineRef"] | null;
             /**
              * Format: int64
              * @description The other side of an internal transfer (same amount, opposite sign, another account, within 5 days). Set by the server; changing a side's category to a non-transfer category unpairs it.
@@ -1396,11 +1437,26 @@ export interface components {
         TagInput: {
             name: string;
         };
+        CashLineRef: {
+            /** Format: int64 */
+            entry_id: number;
+            description: string;
+            /** Format: date */
+            date: string;
+        };
+        CashEntryList: {
+            cash_entries: components["schemas"]["CashEntry"][];
+        };
+        /** @description Cash spending typed in by hand. It belongs to a tag (tag_id; it counts only in that tag's report) or to a withdrawal (withdrawal_id, a cash line; it counts in reports in its category), never both. */
         CashEntry: {
             /** Format: int64 */
             id: number;
             /** Format: int64 */
-            tag_id: number;
+            tag_id: number | null;
+            /** Format: int64 */
+            withdrawal_id: number | null;
+            /** @description Required on a cash line, optional on a tag's entry. */
+            category: components["schemas"]["Category"] | null;
             /** Format: date */
             date: string;
             /**
@@ -1408,6 +1464,11 @@ export interface components {
              * @description The amount spent, positive.
              */
             amount_cents: number;
+            /**
+             * Format: int64
+             * @description On a cash line, how much of it counts (positive; less than amount_cents only when the bank lowered the withdrawal, 0 when the withdrawal doesn't count, e.g. hidden). 0 on a tag's entry.
+             */
+            applied_cents: number;
             description: string;
             notes: string | null;
             /** Format: date-time */
@@ -1422,6 +1483,11 @@ export interface components {
             amount_cents: number;
             description: string;
             notes?: string | null;
+            /**
+             * Format: int64
+             * @description An expense category. Required on a cash line, optional on a tag's entry.
+             */
+            category_id?: number | null;
         };
         CashEntryUpdate: {
             /** Format: date */
@@ -1431,13 +1497,18 @@ export interface components {
             description?: string;
             /** @description null clears it. */
             notes?: string | null;
+            /**
+             * Format: int64
+             * @description An expense category; null clears it (not allowed on a cash line).
+             */
+            category_id?: number | null;
         };
         TagReport: {
             tag: components["schemas"]["Tag"];
             include_cash: boolean;
             /**
              * Format: int64
-             * @description Positive cents spent from the chosen accounts, net of refunds.
+             * @description Positive cents spent from the chosen accounts, net of refunds and paybacks. Cash lines on the tag's withdrawals count here, in their categories.
              */
             spending_cents: number;
             /**
@@ -1450,10 +1521,10 @@ export interface components {
              * @description spending_cents + cash_cents.
              */
             total_cents: number;
-            /** @description Each category's spending in the chosen accounts, largest first, net of refunds (can be 0 or negative). transaction_count counts the spending transactions, refunds included. Cash entries have no category; they are cash_cents. */
+            /** @description Each category's spending in the chosen accounts, largest first, net of refunds (can be 0 or negative). transaction_count counts the spending transactions, refunds included. The tag's own cash entries are not in a category here; they are cash_cents. */
             categories: components["schemas"]["CategoryTotal"][];
             transactions: components["schemas"]["Transaction"][];
-            /** @description Oldest first; empty unless include_cash. */
+            /** @description The tag's own entries (not cash lines), oldest first; empty unless include_cash. */
             cash_entries: components["schemas"]["CashEntry"][];
         };
         /** @description Positive cents. Net savings = income - spending; net cash flow = net savings + received - sent. */
@@ -2951,6 +3022,61 @@ export interface operations {
             header?: never;
             path: {
                 tagId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashEntryCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listWithdrawalCash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cash lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashEntryList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createCashLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transactionId: number;
             };
             cookie?: never;
         };
