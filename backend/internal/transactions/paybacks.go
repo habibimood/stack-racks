@@ -57,8 +57,9 @@ type PaybackPart struct {
 }
 
 type paybackState struct {
-	paid    map[int64]int64    // purchase id -> paid back (positive)
-	byMoney map[int64]*Payback // id of the money received -> its payback
+	paid    map[int64]int64      // purchase id -> paid back (positive)
+	byMoney map[int64]*Payback   // id of the money received -> its payback
+	cash    map[int64][]CashLine // withdrawal id -> its cash lines that count (cash.go)
 }
 
 // canPayBack: only money received from people can be a payback.
@@ -72,13 +73,13 @@ func canBePaidBack(t Transaction) bool {
 }
 
 func loadPaybacks(ctx context.Context, q *db.Queries) (paybackState, error) {
-	st := paybackState{paid: map[int64]int64{}, byMoney: map[int64]*Payback{}}
+	st := paybackState{paid: map[int64]int64{}, byMoney: map[int64]*Payback{}, cash: map[int64][]CashLine{}}
 	rows, err := q.ListPaybacks(ctx)
 	if err != nil {
 		return st, fmt.Errorf("list paybacks: %w", err)
 	}
 	if len(rows) == 0 {
-		return st, nil
+		return st, st.loadCash(ctx, q)
 	}
 	money, err := baseRows(ctx, q, rows) // oldest first
 	if err != nil {
@@ -142,6 +143,11 @@ func loadPaybacks(ctx context.Context, q *db.Queries) (paybackState, error) {
 		}
 	}
 
+	// Cash lines fill what purchase paybacks leave of a withdrawal, and a
+	// tag's spending is split over the lines' categories.
+	if err := st.loadCash(ctx, q); err != nil {
+		return st, err
+	}
 	for _, tagID := range tagOrder {
 		tr, err := q.ListTagTransactions(ctx, sql.NullInt64{Int64: tagID, Valid: true})
 		if err != nil {
@@ -151,7 +157,7 @@ func loadPaybacks(ctx context.Context, q *db.Queries) (paybackState, error) {
 		if err != nil {
 			return st, err
 		}
-		weights, total := tagSpending(list, st.paid)
+		weights, total := tagSpending(list, st)
 		remaining := max(total, 0)
 		for i, pb := range byTag[tagID] {
 			a := min(byTagMoney[tagID][i].AmountCents, remaining)
@@ -166,30 +172,38 @@ func loadPaybacks(ctx context.Context, q *db.Queries) (paybackState, error) {
 	return st, nil
 }
 
-// tagSpending is a tag's net spending per category (after purchase paybacks),
-// in order of first appearance, keeping the categories with positive net
-// spending, plus the net total over every category.
-func tagSpending(list []Transaction, paid map[int64]int64) ([]PaybackPart, int64) {
+// tagSpending is a tag's net spending per category (after purchase paybacks,
+// with cash lines in their own categories), in order of first appearance,
+// keeping the categories with positive net spending, plus the net total over
+// every category.
+func tagSpending(list []Transaction, st paybackState) ([]PaybackPart, int64) {
 	idx := map[int64]int{}
 	var all []PaybackPart
 	var total int64
-	for _, t := range list {
-		if t.Flow != transfers.FlowSpending {
-			continue
-		}
+	add := func(c *Category, spent int64) {
 		var key int64
-		if t.Category != nil {
-			key = t.Category.ID
+		if c != nil {
+			key = c.ID
 		}
 		i, ok := idx[key]
 		if !ok {
 			i = len(all)
 			idx[key] = i
-			all = append(all, PaybackPart{Category: t.Category})
+			all = append(all, PaybackPart{Category: c})
 		}
-		spent := -(t.AmountCents + paid[t.ID])
 		all[i].Cents += spent
 		total += spent
+	}
+	for _, t := range list {
+		if t.Flow != transfers.FlowSpending {
+			continue
+		}
+		spent := -(t.AmountCents + st.paid[t.ID])
+		for _, l := range st.cash[t.ID] {
+			add(l.Category, l.Cents)
+			spent -= l.Cents
+		}
+		add(t.Category, spent)
 	}
 	weights := all[:0]
 	for _, w := range all {
@@ -243,6 +257,12 @@ func (st paybackState) apply(txns []Transaction) {
 		if paid := st.paid[t.ID]; paid > 0 && canBePaidBack(*t) {
 			t.PaidBackCents = paid
 		}
+		if lines := st.cash[t.ID]; len(lines) > 0 && t.CashWithdrawal {
+			t.CashLines = lines
+			for _, l := range lines {
+				t.CashLinesCents += l.Cents
+			}
+		}
 		pb, ok := st.byMoney[t.ID]
 		if !ok || (pb.For == nil && !(pb.Tag && t.Tag != nil)) {
 			continue
@@ -257,12 +277,24 @@ func (st paybackState) apply(txns []Transaction) {
 
 // ForReports returns txns with every tag payback followed by one copy per
 // category it lowers (PaybackPart, flow spending, the part's category and
-// share), so report code can add up spending by category without knowing
-// about paybacks. Use CountedCents, not AmountCents, when adding up.
+// share), and every withdrawal with cash lines followed by one copy per line
+// (CashLine, the line's category and amount), so report code can
+// add up spending by category without knowing about paybacks or cash. Use
+// CountedCents, not AmountCents, when adding up.
 func ForReports(txns []Transaction) []Transaction {
 	out := make([]Transaction, 0, len(txns))
 	for _, t := range txns {
 		out = append(out, t)
+		if t.Flow == transfers.FlowSpending {
+			for _, l := range t.CashLines {
+				c := t
+				c.Category = l.Category
+				c.CashLine = &l
+				c.PartCents = -l.Cents
+				c.CashLines, c.CashLinesCents, c.PaidBackCents = nil, 0, 0
+				out = append(out, c)
+			}
+		}
 		if t.Payback == nil || t.Flow != transfers.FlowPayback {
 			continue
 		}

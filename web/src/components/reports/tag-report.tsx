@@ -5,12 +5,14 @@ import { Link } from 'react-router'
 import { ApiError, type Schemas } from '@/api/client'
 import {
   useAccounts,
+  useCategories,
   useCreateCashEntry,
   useDeleteCashEntry,
   useTagReport,
   useTags,
   useUpdateCashEntry,
 } from '@/api/queries'
+import { CategoryItems } from '@/components/category-items'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CategoryList } from '@/components/reports/category-list'
 import { CategoryPie } from '@/components/reports/category-pie'
@@ -240,7 +242,9 @@ function CashCard({ tagId, tagName, entries }: { tagId: number; tagName: string;
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium [overflow-wrap:anywhere]">{e.description}</p>
-                  <p className="text-muted-foreground text-xs">{formatDay(e.date)} · Cash</p>
+                  <p className="text-muted-foreground text-xs">
+                    {formatDay(e.date)} · Cash{e.category ? ` · ${e.category.name}` : ''}
+                  </p>
                   {e.notes && <p className="mt-1 text-xs whitespace-pre-wrap">{e.notes}</p>}
                 </div>
                 <p className="text-sm font-medium tabular-nums">{formatCents(-e.amount_cents, { plusSign: true })}</p>
@@ -315,6 +319,9 @@ function CashEntryForm({ tagId, entry, onDone }: { tagId: number; entry?: CashEn
   const [amount, setAmount] = useState(entry ? centsToInput(entry.amount_cents) : '')
   const [description, setDescription] = useState(entry?.description ?? '')
   const [notes, setNotes] = useState(entry?.notes ?? '')
+  const [categoryId, setCategoryId] = useState<number | null>(entry?.category?.id ?? null)
+  const categories = useCategories()
+  const expenses = (categories.data ?? []).filter((c) => c.kind === 'expense')
 
   const cents = parseDollars(amount)
   const amountError = amount.trim() !== '' && (cents === null || cents <= 0)
@@ -325,7 +332,16 @@ function CashEntryForm({ tagId, entry, onDone }: { tagId: number; entry?: CashEn
     if (!valid) return
     if (!entry) {
       create.mutate(
-        { tagId, body: { date, amount_cents: cents, description: description.trim(), notes: newNotes } },
+        {
+          tagId,
+          body: {
+            date,
+            amount_cents: cents,
+            description: description.trim(),
+            notes: newNotes,
+            ...(categoryId !== null && { category_id: categoryId }),
+          },
+        },
         { onSuccess: onDone },
       )
       return
@@ -335,6 +351,7 @@ function CashEntryForm({ tagId, entry, onDone }: { tagId: number; entry?: CashEn
     if (cents !== entry.amount_cents) body.amount_cents = cents
     if (description.trim() !== entry.description) body.description = description.trim()
     if (newNotes !== (entry.notes ?? null)) body.notes = newNotes
+    if (categoryId !== (entry.category?.id ?? null)) body.category_id = categoryId
     if (Object.keys(body).length === 0) return onDone()
     update.mutate({ id: entry.id, body }, { onSuccess: onDone })
   }
@@ -350,7 +367,10 @@ function CashEntryForm({ tagId, entry, onDone }: { tagId: number; entry?: CashEn
     >
       <DialogHeader>
         <DialogTitle>{entry ? 'Edit cash' : 'Add cash'}</DialogTitle>
-        <DialogDescription>Cash spending counts only in this tag's report.</DialogDescription>
+        <DialogDescription>
+          Cash spending counts only in this tag's report. To count cash in budgets and reports, add it to the withdrawal
+          it came from.
+        </DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -388,6 +408,23 @@ function CashEntryForm({ tagId, entry, onDone }: { tagId: number; entry?: CashEn
           disabled={mutation.isPending}
           onChange={(e) => setDescription(e.target.value)}
         />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor={`${id}-category`}>Category (optional)</Label>
+        <Select
+          value={categoryId === null ? 'none' : String(categoryId)}
+          disabled={categories.isPending || mutation.isPending}
+          onValueChange={(v) => setCategoryId(v === 'none' ? null : Number(v))}
+        >
+          <SelectTrigger id={`${id}-category`} className="w-full">
+            <SelectValue placeholder="No category" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">No category</SelectItem>
+            <CategoryItems categories={expenses} />
+          </SelectContent>
+        </Select>
+        <p className="text-muted-foreground text-xs">For your records; it still counts in the Cash slice.</p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-notes`}>Notes</Label>

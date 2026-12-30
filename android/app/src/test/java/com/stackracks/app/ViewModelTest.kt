@@ -2,6 +2,8 @@ package com.stackracks.app
 
 import com.stackracks.api.models.Account
 import com.stackracks.api.models.AccountType
+import com.stackracks.api.models.CashEntry
+import com.stackracks.api.models.CashEntryCreate
 import com.stackracks.api.models.Category
 import com.stackracks.api.models.Goals
 import com.stackracks.api.models.MonthBudget
@@ -80,6 +82,25 @@ private open class FakeFinance : FinanceRepository {
     override suspend fun paybackTargets(id: Long): List<PaybackTargetListTargetsInner> {
         targetLoads++
         return targets.toList()
+    }
+    val cash = mutableMapOf<Long, MutableList<CashEntry>>()
+    val cashCalls = mutableListOf<String>()
+    var cashError: Exception? = null
+    override suspend fun withdrawalCash(id: Long): List<CashEntry> = cash[id].orEmpty().toList()
+    override suspend fun createCashLine(withdrawalId: Long, body: CashEntryCreate): CashEntry {
+        cashError?.let { throw it }
+        cashCalls += "create $withdrawalId ${body.amountCents} ${body.description} ${body.categoryId} ${body.date}"
+        val e = cashEntry(100 + cashCalls.size.toLong(), body.amountCents, body.description, date = body.date, withdrawalId = withdrawalId)
+        cash.getOrPut(withdrawalId) { mutableListOf() } += e
+        return e
+    }
+    override suspend fun updateCashEntry(id: Long, body: JsonObject): CashEntry {
+        cashCalls += "update $id $body"
+        return cash.values.flatten().first { it.id == id }
+    }
+    override suspend fun deleteCashEntry(id: Long) {
+        cashCalls += "delete $id"
+        cash.values.forEach { list -> list.removeAll { it.id == id } }
     }
     val bulks = mutableListOf<JsonObject>()
     override suspend fun bulkUpdate(body: JsonObject): Int {
@@ -240,6 +261,53 @@ class TransactionsViewModelTest {
         v.saveEdit()
         assertEquals(listOf(3L to buildJsonObject { put("payback_for_id", JsonPrimitive(5L)) }), r.updates)
         assertEquals(2, r.monthLoads) // other rows change: reloaded
+    }
+
+    @Test fun aWithdrawalLoadsAndAddsCashSpending() {
+        val r = repo()
+        val w = atm(7, 20_000, cashLines = 6_000)
+        r.month += w
+        r.cash[7] = mutableListOf(cashEntry(9, 6_000, "Taxi", withdrawalId = 7, category = food))
+        val v = TransactionsViewModel(r)
+
+        // Other transactions take no cash lines.
+        v.startEdit(r.month[0])
+        assertNull(v.state.value.editing?.cashLines)
+        v.cancelEdit()
+
+        v.startEdit(w)
+        assertEquals(listOf(9L), (v.state.value.editing?.cashLines as Load.Ready).value.map { it.id })
+        v.cash.startCashLine(null)
+        assertEquals("2026-11-10", v.state.value.editing?.cashEdit?.draft?.date) // the withdrawal's date
+        v.cash.updateCashLine { it.copy(amount = "140.01", description = " Street food ", categoryId = 8) }
+        v.cash.saveCashLine()
+        assertTrue(r.cashCalls.isEmpty()) // more than the $140 left
+        v.cash.updateCashLine { it.copy(amount = "80") }
+        v.cash.saveCashLine()
+        assertEquals(listOf("create 7 8000 Street food 8 2026-11-10"), r.cashCalls)
+        val e = v.state.value.editing!!
+        assertNull(e.cashEdit)
+        assertEquals(2, (e.cashLines as Load.Ready).value.size)
+        assertEquals(2, r.monthLoads) // reports and rows can change: reloaded
+
+        v.cash.deleteCashLine(e.cashLines.let { (it as Load.Ready).value.first() })
+        assertEquals("delete 9", r.cashCalls.last())
+        assertEquals(1, (v.state.value.editing?.cashLines as Load.Ready).value.size)
+    }
+
+    @Test fun aFailedCashLineKeepsItsFormOpen() {
+        val r = repo().apply {
+            month += atm(7, 20_000)
+            cashError = ApiException(400, "That's more than the withdrawal.")
+        }
+        val v = TransactionsViewModel(r)
+        v.startEdit(r.month.first { it.id == 7L })
+        v.cash.startCashLine(null)
+        v.cash.updateCashLine { it.copy(amount = "50", description = "Tip", categoryId = 8) }
+        v.cash.saveCashLine()
+        val c = v.state.value.editing?.cashEdit
+        assertEquals("That's more than the withdrawal.", c?.error)
+        assertFalse(c!!.saving)
     }
 
     @Test fun aTagPaybackNeedsATag() {

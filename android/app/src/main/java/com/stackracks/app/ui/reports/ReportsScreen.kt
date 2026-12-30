@@ -101,6 +101,7 @@ fun ReportsRoute(contentPadding: PaddingValues, viewModel: ReportsViewModel = hi
             onChange = viewModel::updateDraft,
             onSave = viewModel::saveEdit,
             onDismiss = viewModel::cancelEdit,
+            cash = viewModel.cash,
         )
     }
     state.cashEdit?.let { edit ->
@@ -312,7 +313,7 @@ internal fun CategoryTransactionsSheet(sheet: CategorySheet, accountNames: Map<L
                 EmptyState("Nothing in this category counts toward ${formatMonth(sheet.month)}.")
             } else {
                 LazyColumn(contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, 32.dp)) {
-                    items(d.value.transactions, key = { it.id }) { t ->
+                    items(d.value.transactions, key = { "${it.id}-${it.cashLine?.entryId ?: ""}" }) { t ->
                         TransactionRow(t, accountNames[t.accountId], onClick = { onOpen(t) })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -457,7 +458,7 @@ private fun CashRow(e: CashEntry, onEdit: () -> Unit, onDelete: () -> Unit) {
         CategoryBadge("payments", CASH_COLOR, size = 34.dp)
         Column(Modifier.weight(1f)) {
             Text(e.description, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            Text("${formatDay(e.date)} · Cash", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${formatDay(e.date)} · Cash" + (e.category?.let { " · ${it.name}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             e.notes?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         Text(formatCents(-e.amountCents, plusSign = true), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)

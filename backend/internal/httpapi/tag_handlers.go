@@ -40,19 +40,23 @@ func toTagJSON(t transactions.Tag) tagJSON {
 }
 
 type cashEntryJSON struct {
-	ID          int64     `json:"id"`
-	TagID       int64     `json:"tag_id"`
-	Date        string    `json:"date"`
-	AmountCents int64     `json:"amount_cents"`
-	Description string    `json:"description"`
-	Notes       *string   `json:"notes"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           int64         `json:"id"`
+	TagID        *int64        `json:"tag_id"`
+	WithdrawalID *int64        `json:"withdrawal_id"`
+	Category     *categoryJSON `json:"category"`
+	Date         string        `json:"date"`
+	AmountCents  int64         `json:"amount_cents"`
+	AppliedCents int64         `json:"applied_cents"`
+	Description  string        `json:"description"`
+	Notes        *string       `json:"notes"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
 }
 
 func toCashEntryJSON(e transactions.CashEntry) cashEntryJSON {
 	return cashEntryJSON{
-		ID: e.ID, TagID: e.TagID, Date: e.Date, AmountCents: e.AmountCents, Description: e.Description,
+		ID: e.ID, TagID: e.TagID, WithdrawalID: e.WithdrawalID, Category: toCategoryJSON(e.Category),
+		Date: e.Date, AmountCents: e.AmountCents, AppliedCents: e.AppliedCents, Description: e.Description,
 		Notes: e.Notes, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
 	}
 }
@@ -128,20 +132,32 @@ func (s *server) deleteTag(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// cashEntryInputJSON keeps raw notes so null (clear) differs from absent.
+// cashEntryInputJSON keeps raw notes and category so null (clear) differs
+// from absent.
 type cashEntryInputJSON struct {
 	Date        *string         `json:"date"`
 	AmountCents *int64          `json:"amount_cents"`
 	Description *string         `json:"description"`
 	Notes       json.RawMessage `json:"notes"`
+	CategoryID  json.RawMessage `json:"category_id"`
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
 func (in cashEntryInputJSON) input() (transactions.CashEntryInput, string) {
 	out := transactions.CashEntryInput{Date: in.Date, AmountCents: in.AmountCents, Description: in.Description}
 	if in.Notes != nil {
 		out.SetNotes = true
-		if !bytes.Equal(bytes.TrimSpace(in.Notes), []byte("null")) && json.Unmarshal(in.Notes, &out.Notes) != nil {
+		if !isJSONNull(in.Notes) && json.Unmarshal(in.Notes, &out.Notes) != nil {
 			return out, "notes must be a string or null"
+		}
+	}
+	if in.CategoryID != nil {
+		out.SetCategory = true
+		if !isJSONNull(in.CategoryID) && json.Unmarshal(in.CategoryID, &out.CategoryID) != nil {
+			return out, "category_id must be a category id or null"
 		}
 	}
 	return out, ""
@@ -181,8 +197,8 @@ func (s *server) updateCashEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, msg := raw.input()
-	if msg == "" && in.Date == nil && in.AmountCents == nil && in.Description == nil && !in.SetNotes {
-		msg = "request body must contain at least one of date, amount_cents, description, notes"
+	if msg == "" && in.Date == nil && in.AmountCents == nil && in.Description == nil && !in.SetNotes && !in.SetCategory {
+		msg = "request body must contain at least one of date, amount_cents, description, notes, category_id"
 	}
 	if msg != "" {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, msg)
@@ -194,6 +210,50 @@ func (s *server) updateCashEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toCashEntryJSON(e))
+}
+
+// listWithdrawalCash: GET /transactions/{transactionId}/cash-entries.
+func (s *server) listWithdrawalCash(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "transactionId", "transaction not found")
+	if !ok {
+		return
+	}
+	list, err := s.Transactions.WithdrawalCash(r.Context(), id)
+	if err != nil {
+		s.tagError(w, r, err)
+		return
+	}
+	out := struct {
+		CashEntries []cashEntryJSON `json:"cash_entries"`
+	}{CashEntries: make([]cashEntryJSON, 0, len(list))}
+	for _, e := range list {
+		out.CashEntries = append(out.CashEntries, toCashEntryJSON(e))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// createCashLine: POST /transactions/{transactionId}/cash-entries.
+func (s *server) createCashLine(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "transactionId", "transaction not found")
+	if !ok {
+		return
+	}
+	var raw cashEntryInputJSON
+	if err := decodeJSON(w, r, &raw); err != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, err.Error())
+		return
+	}
+	in, msg := raw.input()
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, msg)
+		return
+	}
+	e, err := s.Transactions.CreateCashLine(r.Context(), id, in)
+	if err != nil {
+		s.tagError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toCashEntryJSON(e))
 }
 
 func (s *server) deleteCashEntry(w http.ResponseWriter, r *http.Request) {
@@ -326,6 +386,8 @@ func (s *server) tagError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusNotFound, codeNotFound, "tag not found")
 	case errors.Is(err, transactions.ErrCashEntryNotFound):
 		writeError(w, http.StatusNotFound, codeNotFound, "cash entry not found")
+	case errors.Is(err, transactions.ErrNotFound):
+		writeError(w, http.StatusNotFound, codeNotFound, "transaction not found")
 	default:
 		s.internalError(w, r, err)
 	}

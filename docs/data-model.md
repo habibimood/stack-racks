@@ -436,8 +436,9 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
   its cash entries.
 - A posted transaction inherits the tag of the pending one it replaces, like other edits.
   Bank re-syncs never change `tag_id`.
-- **Cash entries live only in their tag's report.** Budgets, monthly reports, insights, recurring
-  and the dashboard never read `cash_entries`, so cash can't be counted twice. They are fully
+- **A tag's cash entries live only in its report.** Budgets, monthly reports, insights, recurring
+  and the dashboard never count them, so cash can't be counted twice. Cash entries on a
+  withdrawal (cash lines, migration 22) are different: see Cash lines. They are fully
   editable and deletable.
 - **Tag report** (`GET /reports/tags/{id}`): all dates; the tag's transactions in the chosen
   accounts (hidden and removed left out). Spending counts like the monthly report (only
@@ -447,6 +448,37 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
   included; clients draw it as its own "Cash" slice next to the categories.
 - **Bulk edit** (`POST /transactions/bulk`): one category, tag, or hidden change for up to 500
   transactions, all or nothing. It never creates merchant rules.
+
+## Cash lines (migration 22)
+
+Cash spent from a withdrawal, entered by hand (owner decisions, 2026-12-30, issue #62).
+Migration 22 rebuilds `cash_entries` (SQLite can't drop `NOT NULL`) and keeps every entry as a
+tag entry.
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `cash_entries` | `tag_id` | INTEGER NULL | Now optional: set on a tag's entry |
+| | `withdrawal_id` | INTEGER NULL | The withdrawal a cash line belongs to. Exactly one of `tag_id` and `withdrawal_id` is set |
+| | `category_id` | INTEGER NULL | An expense category. Required on a cash line, optional on a tag's entry (shown only; it still counts in the Cash slice) |
+
+- **Which withdrawals** (`cash_withdrawal` in the API): money out of a checking or savings account
+  that counts as spending (flow `spending`, so not a paired transfer) and is a cash withdrawal by
+  the bank (Plaid detailed `TRANSFER_OUT_WITHDRAWAL`) or in a Transfer Out category.
+- **How they count:** each line counts as spending in its category **in the withdrawal's month**
+  (the line's own date is for display), and the withdrawal counts only what its lines leave
+  (`counted_cents`; `cash_lines_cents` is what the lines account for). The month's total is
+  unchanged. Monthly report category lists show a withdrawal once more per line, with `cash_line`
+  set.
+- **Limits:** lines can't add up to more than the withdrawal less what purchase paybacks cover
+  (checked on create and when an amount grows). If the bank later lowers the withdrawal, lines
+  fill it oldest first (date, then id) and the rest doesn't count (`applied_cents`).
+- **Tags:** a line has no tag of its own; it follows the withdrawal's tag, so in a tag report the
+  withdrawal's dollars appear once, split over the lines' categories. A tag payback is split over
+  the same categories.
+- **Nothing about the result is stored** (`internal/transactions/cash.go`): lines on a withdrawal
+  that is hidden, removed or no longer counts as spending stop counting and are kept. A posted
+  transaction takes over the pending one's lines. A category used by a cash entry can't be
+  deleted.
 
 ## Paybacks (migration 21)
 

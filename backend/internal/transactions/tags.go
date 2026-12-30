@@ -18,18 +18,14 @@ import (
 // Tags label transactions across categories and months, like "New York Trip"
 // (owner decision, 2026-11-25). A transaction has at most one tag. A tag can
 // also hold cash entries: spending typed in by hand that exists only in the
-// tag's report, never in budgets or monthly reports.
+// tag's report, never in budgets or monthly reports (see cash.go).
 
 const (
 	maxTagNameLen       = 50
-	maxCashDescLen      = 100
 	maxBulkTransactions = 500
 )
 
-var (
-	ErrTagNotFound       = errors.New("tag not found")
-	ErrCashEntryNotFound = errors.New("cash entry not found")
-)
+var ErrTagNotFound = errors.New("tag not found")
 
 type Tag struct {
 	ID               int64
@@ -179,7 +175,7 @@ func (s *Service) DeleteTag(ctx context.Context, id int64) error {
 	if err := q.ClearTransactionsTag(ctx, db.ClearTransactionsTagParams{Now: now, TagID: tagID}); err != nil {
 		return fmt.Errorf("untag transactions: %w", err)
 	}
-	if err := q.DeleteTagCashEntries(ctx, id); err != nil {
+	if err := q.DeleteTagCashEntries(ctx, tagID); err != nil {
 		return fmt.Errorf("delete cash entries: %w", err)
 	}
 	if err := q.DeleteTag(ctx, id); err != nil {
@@ -326,149 +322,6 @@ func userFields(row db.Transaction, now string) db.UpdateTransactionUserFieldsPa
 	}
 }
 
-// CashEntry is cash spending typed in for a tag's report.
-type CashEntry struct {
-	ID          int64
-	TagID       int64
-	Date        string
-	AmountCents int64 // spent; always positive
-	Description string
-	Notes       *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-
-// CashEntryInput creates a cash entry (all but Notes required) or changes one
-// (nil fields stay; SetNotes with Notes nil clears the notes).
-type CashEntryInput struct {
-	Date        *string
-	AmountCents *int64
-	Description *string
-	SetNotes    bool
-	Notes       *string
-}
-
-func cashEntryFromRow(r db.CashEntry) (CashEntry, error) {
-	e := CashEntry{
-		ID: r.ID, TagID: r.TagID, Date: r.Date, AmountCents: r.AmountCents,
-		Description: r.Description, Notes: strPtr(r.Notes),
-	}
-	var err error
-	if e.CreatedAt, err = database.ParseTimestamp(r.CreatedAt); err != nil {
-		return CashEntry{}, err
-	}
-	if e.UpdatedAt, err = database.ParseTimestamp(r.UpdatedAt); err != nil {
-		return CashEntry{}, err
-	}
-	return e, nil
-}
-
-// applyCashInput validates in and applies it on top of cur.
-func applyCashInput(cur db.CashEntry, in CashEntryInput) (db.CashEntry, error) {
-	if in.Date != nil {
-		if !validDate(*in.Date) {
-			return cur, &ValidationError{"date", "must be a date in YYYY-MM-DD format"}
-		}
-		cur.Date = *in.Date
-	}
-	if in.AmountCents != nil {
-		if *in.AmountCents <= 0 {
-			return cur, &ValidationError{"amount_cents", "must be a positive amount in cents (the amount spent)"}
-		}
-		cur.AmountCents = *in.AmountCents
-	}
-	if in.Description != nil {
-		d := strings.Join(strings.Fields(*in.Description), " ")
-		if d == "" {
-			return cur, &ValidationError{"description", "is required"}
-		}
-		if utf8.RuneCountInString(d) > maxCashDescLen {
-			return cur, &ValidationError{"description", fmt.Sprintf("must be at most %d characters", maxCashDescLen)}
-		}
-		cur.Description = d
-	}
-	if in.SetNotes {
-		cur.Notes = sql.NullString{}
-		if in.Notes != nil {
-			if utf8.RuneCountInString(*in.Notes) > maxNotesLen {
-				return cur, &ValidationError{"notes", fmt.Sprintf("must be at most %d characters", maxNotesLen)}
-			}
-			cur.Notes = sql.NullString{String: *in.Notes, Valid: strings.TrimSpace(*in.Notes) != ""}
-		}
-	}
-	return cur, nil
-}
-
-func (s *Service) CreateCashEntry(ctx context.Context, tagID int64, in CashEntryInput) (CashEntry, error) {
-	if _, err := s.q.GetTag(ctx, tagID); errors.Is(err, sql.ErrNoRows) {
-		return CashEntry{}, ErrTagNotFound
-	} else if err != nil {
-		return CashEntry{}, fmt.Errorf("get tag: %w", err)
-	}
-	for field, missing := range map[string]bool{
-		"date": in.Date == nil, "amount_cents": in.AmountCents == nil, "description": in.Description == nil,
-	} {
-		if missing {
-			return CashEntry{}, &ValidationError{field, "is required"}
-		}
-	}
-	e, err := applyCashInput(db.CashEntry{}, in)
-	if err != nil {
-		return CashEntry{}, err
-	}
-	id, err := s.q.InsertCashEntry(ctx, db.InsertCashEntryParams{
-		TagID: tagID, Date: e.Date, AmountCents: e.AmountCents, Description: e.Description, Notes: e.Notes,
-		Now: database.FormatTimestamp(s.now()),
-	})
-	if err != nil {
-		return CashEntry{}, fmt.Errorf("insert cash entry: %w", err)
-	}
-	return s.cashEntry(ctx, id)
-}
-
-func (s *Service) UpdateCashEntry(ctx context.Context, id int64, in CashEntryInput) (CashEntry, error) {
-	cur, err := s.q.GetCashEntry(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CashEntry{}, ErrCashEntryNotFound
-	}
-	if err != nil {
-		return CashEntry{}, fmt.Errorf("get cash entry: %w", err)
-	}
-	e, err := applyCashInput(cur, in)
-	if err != nil {
-		return CashEntry{}, err
-	}
-	if err := s.q.UpdateCashEntry(ctx, db.UpdateCashEntryParams{
-		Date: e.Date, AmountCents: e.AmountCents, Description: e.Description, Notes: e.Notes,
-		Now: database.FormatTimestamp(s.now()), ID: id,
-	}); err != nil {
-		return CashEntry{}, fmt.Errorf("update cash entry: %w", err)
-	}
-	return s.cashEntry(ctx, id)
-}
-
-func (s *Service) DeleteCashEntry(ctx context.Context, id int64) error {
-	n, err := s.q.DeleteCashEntry(ctx, id)
-	if err != nil {
-		return fmt.Errorf("delete cash entry: %w", err)
-	}
-	if n == 0 {
-		return ErrCashEntryNotFound
-	}
-	return nil
-}
-
-func (s *Service) cashEntry(ctx context.Context, id int64) (CashEntry, error) {
-	r, err := s.q.GetCashEntry(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CashEntry{}, ErrCashEntryNotFound
-	}
-	if err != nil {
-		return CashEntry{}, fmt.Errorf("get cash entry: %w", err)
-	}
-	return cashEntryFromRow(r)
-}
-
 // TagReport is everything with one tag: its bank transactions in the chosen
 // accounts and, if asked for, its cash entries.
 type TagReport struct {
@@ -546,12 +399,16 @@ func (s *Service) TagReport(ctx context.Context, tagID int64, accountIDs []int64
 	sortCategoryTotals(rep.Categories)
 
 	if includeCash {
-		cash, err := s.q.ListCashEntries(ctx, tagID)
+		cash, err := s.q.ListCashEntries(ctx, sql.NullInt64{Int64: tagID, Valid: true})
 		if err != nil {
 			return TagReport{}, fmt.Errorf("list cash entries: %w", err)
 		}
+		cats, err := categoryMap(ctx, s.q)
+		if err != nil {
+			return TagReport{}, err
+		}
 		for _, r := range cash {
-			e, err := cashEntryFromRow(r)
+			e, err := cashEntryFromRow(r, cats)
 			if err != nil {
 				return TagReport{}, err
 			}

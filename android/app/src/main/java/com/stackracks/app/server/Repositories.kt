@@ -9,6 +9,8 @@ import com.stackracks.api.apis.ReportsApi
 import com.stackracks.api.apis.SettingsApi
 import com.stackracks.api.apis.TransactionsApi
 import com.stackracks.api.models.Account
+import com.stackracks.api.models.CashEntry
+import com.stackracks.api.models.CashEntryCreate
 import com.stackracks.api.models.Category
 import com.stackracks.api.models.Goals
 import com.stackracks.api.models.LoginRequest
@@ -80,6 +82,12 @@ interface FinanceRepository {
 
     /** POST /transactions/bulk; returns how many changed. */
     suspend fun bulkUpdate(body: JsonObject): Int
+
+    /** A withdrawal's cash lines, in the order they fill it. */
+    suspend fun withdrawalCash(id: Long): List<CashEntry>
+    suspend fun createCashLine(withdrawalId: Long, body: CashEntryCreate): CashEntry
+    suspend fun updateCashEntry(id: Long, body: JsonObject): CashEntry
+    suspend fun deleteCashEntry(id: Long)
 }
 
 @Singleton
@@ -92,6 +100,7 @@ class ApiFinanceRepository @Inject constructor(
     private val settingsApi: SettingsApi,
     private val transactionsApi: TransactionsApi,
     private val editApi: TransactionEditApi,
+    private val manualApi: ManualApi,
 ) : FinanceRepository {
     override suspend fun settings() = apiCall { settingsApi.getSettings() }
     override suspend fun accounts() = apiCall { accountsApi.listAccounts() }.accounts
@@ -123,4 +132,12 @@ class ApiFinanceRepository @Inject constructor(
     override suspend fun paybackTargets(id: Long) = apiCall { transactionsApi.listPaybackTargets(id) }.targets
 
     override suspend fun bulkUpdate(body: JsonObject): Int = apiCall { editApi.bulkUpdate(body) }.updated
+
+    override suspend fun withdrawalCash(id: Long) = apiCall { transactionsApi.listWithdrawalCash(id) }.cashEntries
+    override suspend fun createCashLine(withdrawalId: Long, body: CashEntryCreate) =
+        apiCall { transactionsApi.createCashLine(withdrawalId, body) }
+    override suspend fun updateCashEntry(id: Long, body: JsonObject) = apiCall { manualApi.updateCashEntry(id, body) }
+    override suspend fun deleteCashEntry(id: Long) {
+        apiCall { transactionsApi.deleteCashEntry(id) }
+    }
 }

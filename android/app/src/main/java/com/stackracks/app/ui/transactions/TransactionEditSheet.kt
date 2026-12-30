@@ -22,6 +22,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -45,8 +47,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.stackracks.api.models.Category
+import com.stackracks.api.models.CategoryKind
 import com.stackracks.api.models.PaybackTargetListTargetsInner
 import com.stackracks.api.models.Tag
 import com.stackracks.app.money.formatCents
@@ -54,12 +58,14 @@ import com.stackracks.app.money.formatDay
 import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.components.CategoryBadge
 import com.stackracks.app.ui.components.SymbolIcon
+import com.stackracks.app.ui.components.UiIcon
+import com.stackracks.app.ui.components.UiIcons
 import com.stackracks.app.ui.theme.money
 
 /**
  * Edits what the owner may change on a transaction (CLAUDE.md): display name, category
  * (optionally as a merchant rule), tag, notes, and (on money received from a person) what it
- * pays back. Sends only what changed.
+ * pays back. Sends only what changed. On a withdrawal, [cash] adds its cash spending.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +77,7 @@ fun TransactionEditSheet(
     onChange: ((TransactionDraft) -> TransactionDraft) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
+    cash: CashLineHandlers? = null,
 ) {
     val t = edit.transaction
     val d = edit.draft
@@ -171,6 +178,130 @@ fun TransactionEditSheet(
                 Button(onClick = onSave, enabled = !edit.saving && !d.paybackBlocked) {
                     if (edit.saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save")
                 }
+            }
+
+            if (t.cashWithdrawal && cash != null) CashLinesSection(edit, categories.filter { it.kind == CategoryKind.expense }, cash)
+        }
+    }
+}
+
+/**
+ * The cash spending on a withdrawal: what the cash went on, each line in its own category.
+ * Changes save right away, apart from the Save button above.
+ */
+@Composable
+private fun CashLinesSection(edit: EditState, expenses: List<Category>, cash: CashLineHandlers) {
+    val t = edit.transaction
+    val lines = (edit.cashLines as? Load.Ready)?.value.orEmpty()
+    val room = cashRoom(t, lines)
+    val c = edit.cashEdit
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider()
+        Text("Cash spending", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "What you spent this cash on. Each line counts in its category in this withdrawal's month; the rest stays in ${t.category?.name ?: "its category"}. Saved right away.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when (val l = edit.cashLines) {
+            null, Load.Loading -> Text("Loading cash spending\u2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is Load.Failed -> Text("Couldn't load the cash spending. ${l.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            is Load.Ready -> Unit
+        }
+        lines.forEach { e ->
+            if (c?.entry?.id == e.id) {
+                CashLineForm(c, room + e.amountCents, expenses, cash)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CategoryBadge(e.category?.icon, e.category?.color, size = 26.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(e.description, style = MaterialTheme.typography.bodyMedium)
+                        val counted = when {
+                            e.appliedCents >= e.amountCents -> ""
+                            e.appliedCents == 0L -> " · not counted right now"
+                            else -> " · ${formatCents(e.appliedCents)} counted"
+                        }
+                        Text(
+                            "${e.category?.name ?: "Uncategorized"} · ${formatDay(e.date)}$counted",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(formatCents(-e.amountCents, plusSign = true), style = MaterialTheme.typography.bodyMedium)
+                    IconButton(onClick = { cash.startCashLine(e) }, enabled = c == null) {
+                        UiIcon(UiIcons.Edit, "Edit ${e.description}", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { cash.deleteCashLine(e) }, enabled = c == null) {
+                        UiIcon(UiIcons.Delete, "Delete ${e.description}", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        edit.cashError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (c != null && c.entry == null) {
+            CashLineForm(c, room, expenses, cash)
+        } else if (c == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (room > 0) "${formatCents(room)} not accounted for" else "All of it is accounted for.",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = { cash.startCashLine(null) }, enabled = room > 0 && edit.cashLines is Load.Ready) { Text("Add cash spending") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashLineForm(c: CashLineEdit, room: Long, expenses: List<Category>, cash: CashLineHandlers) {
+    val d = c.draft
+    val amountError = d.amountError(room)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = d.amount,
+                onValueChange = { v -> cash.updateCashLine { it.copy(amount = v) } },
+                label = { Text("Amount spent") },
+                placeholder = { Text("0.00") },
+                isError = amountError != null,
+                supportingText = amountError?.let { { Text(it) } },
+                singleLine = true,
+                enabled = !c.saving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = d.date,
+                onValueChange = { v -> cash.updateCashLine { it.copy(date = v.take(10)) } },
+                label = { Text("Date") },
+                placeholder = { Text("YYYY-MM-DD") },
+                singleLine = true,
+                enabled = !c.saving,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        OutlinedTextField(
+            value = d.description,
+            onValueChange = { v -> cash.updateCashLine { it.copy(description = v.take(100)) } },
+            label = { Text("What for") },
+            placeholder = { Text("e.g. Taxi") },
+            singleLine = true,
+            enabled = !c.saving,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CategoryPicker(d.categoryId, expenses, enabled = !c.saving, emptyLabel = "Pick a category") { id -> cash.updateCashLine { it.copy(categoryId = id) } }
+        c.error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            TextButton(onClick = cash::cancelCashLine, enabled = !c.saving) { Text("Cancel") }
+            Button(onClick = cash::saveCashLine, enabled = !c.saving && d.valid(room)) {
+                if (c.saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (c.entry == null) "Add" else "Save")
             }
         }
     }

@@ -24,6 +24,9 @@ import com.stackracks.app.server.userMessage
 import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.dashboard.Slice
 import com.stackracks.app.ui.transactions.EditState
+import com.stackracks.app.ui.transactions.CashLineActions
+import com.stackracks.app.ui.transactions.CashLineHandlers
+import com.stackracks.app.ui.transactions.isCashLinePart
 import com.stackracks.app.ui.transactions.startEditing
 import com.stackracks.app.ui.transactions.TransactionDraft
 import com.stackracks.app.ui.transactions.updateBody
@@ -195,8 +198,25 @@ class ReportsViewModel @Inject constructor(
 
     // Editing a transaction from a report (category and the rest, like the web)
 
+    /** Cash lines on the withdrawal being edited; a change reloads what's showing. */
+    private val cashActions = CashLineActions(
+        viewModelScope, finance,
+        current = { _state.value.editing },
+        update = { change -> _state.update { it.copy(editing = change(it.editing)) } },
+        onSaved = ::reloadShowing,
+    )
+    val cash: CashLineHandlers get() = cashActions
+
+    private fun reloadShowing() {
+        loadMonth()
+        _state.value.sheet?.let(::loadSheet)
+        if (_state.value.mode == ReportMode.Tags) loadTagReport()
+    }
+
     fun startEdit(t: Transaction) {
-        startEditing(t, viewModelScope, finance) { change -> _state.update { it.copy(editing = change(it.editing)) } }
+        // A report's copy for one cash line is edited on its withdrawal, from the month's list.
+        if (isCashLinePart(t)) return
+        startEditing(t, viewModelScope, finance, cashActions) { change -> _state.update { it.copy(editing = change(it.editing)) } }
         if (_state.value.tags !is Load.Ready) loadTags()
     }
 

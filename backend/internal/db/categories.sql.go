@@ -66,6 +66,17 @@ func (q *Queries) ClearRemovedTransactionsCategory(ctx context.Context, arg Clea
 	return err
 }
 
+const countCategoryCashEntries = `-- name: CountCategoryCashEntries :one
+SELECT count(*) FROM cash_entries WHERE category_id = ?1
+`
+
+func (q *Queries) CountCategoryCashEntries(ctx context.Context, categoryID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCategoryCashEntries, categoryID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countCategoryRules = `-- name: CountCategoryRules :one
 SELECT count(*) FROM category_rules WHERE category_id = ?1
 `

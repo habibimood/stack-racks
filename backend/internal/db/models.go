@@ -43,14 +43,16 @@ type BudgetOverride struct {
 }
 
 type CashEntry struct {
-	ID          int64
-	TagID       int64
-	Date        string
-	AmountCents int64
-	Description string
-	Notes       sql.NullString
-	CreatedAt   string
-	UpdatedAt   string
+	ID           int64
+	TagID        sql.NullInt64
+	WithdrawalID sql.NullInt64
+	CategoryID   sql.NullInt64
+	Date         string
+	AmountCents  int64
+	Description  string
+	Notes        sql.NullString
+	CreatedAt    string
+	UpdatedAt    string
 }
 
 type Category struct {

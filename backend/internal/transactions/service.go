@@ -1,6 +1,7 @@
 // Package transactions reads transactions and applies the user's edits.
 // Transactions are created only by package ingest; the user may change only
-// the category, display name, notes, hidden flag, tag, and payback.
+// the category, display name, notes, hidden flag, tag, and payback, and add
+// cash entries (cash.go).
 package transactions
 
 import (
@@ -109,18 +110,30 @@ type Transaction struct {
 	PaybackPart bool
 	PartCents   int64
 
+	// Cash lines (see cash.go). CashWithdrawal: cash spending can be added to
+	// this transaction. CashLines are its lines that count (CashLinesCents in
+	// all, positive). CashLine marks one of the copies ForReports makes, one
+	// per line, in the line's category; PartCents is then the line's amount
+	// (negative, it counts as spending).
+	CashWithdrawal bool
+	CashLines      []CashLine
+	CashLinesCents int64
+	CashLine       *CashLine
+
 	paybackForID *int64
 	paybackTag   bool
+	accountType  string
 }
 
 // CountedCents is what the transaction adds up to in reports, with the stored
-// sign (negative = money out): a purchase less what was paid back, money
-// received less what went to paybacks, or a tag payback part's share.
+// sign (negative = money out): a purchase less what was paid back, a
+// withdrawal less its cash lines, money received less what went to paybacks,
+// or a tag payback part's or cash line copy's share.
 func (t Transaction) CountedCents() int64 {
-	if t.PaybackPart {
+	if t.PaybackPart || t.CashLine != nil {
 		return t.PartCents
 	}
-	amount := t.AmountCents + t.PaidBackCents
+	amount := t.AmountCents + t.PaidBackCents + t.CashLinesCents
 	if t.Payback != nil {
 		amount -= t.Payback.AppliedCents
 	}
@@ -408,7 +421,7 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 	return s.Get(ctx, id)
 }
 
-// convertRows converts rows with their flows and paybacks applied.
+// convertRows converts rows with their flows, paybacks and cash lines applied.
 func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]Transaction, error) {
 	out, err := baseRows(ctx, q, rows)
 	if err != nil {
@@ -424,7 +437,7 @@ func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]T
 
 // baseRows loads what fromRow needs (categories, account types, the
 // accounts of transfer partners) once for the whole batch. Flows are the
-// bank's view, before paybacks.
+// bank's view, before paybacks and cash lines.
 func baseRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]Transaction, error) {
 	cats, err := categoryMap(ctx, q)
 	if err != nil {
@@ -500,6 +513,8 @@ func baseRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]Tran
 			in.MatchAccountType = accountTypes[partnerAccount[r.TransferMatchID.Int64]]
 		}
 		t.Flow = transfers.Flow(in)
+		t.accountType = accountTypes[r.AccountID]
+		t.CashWithdrawal = canHoldCash(t)
 		out = append(out, t)
 	}
 	return out, nil

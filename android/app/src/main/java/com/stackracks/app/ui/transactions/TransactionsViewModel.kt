@@ -3,6 +3,7 @@ package com.stackracks.app.ui.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stackracks.api.models.Category
+import com.stackracks.api.models.CashEntry
 import com.stackracks.api.models.CategoryKind
 import com.stackracks.api.models.PaybackTargetListTargetsInner
 import com.stackracks.api.models.Tag
@@ -30,17 +31,32 @@ data class EditState(
     val error: String? = null,
     /** The purchases a payback can be for; loaded only for money received from people. */
     val paybackTargets: Load<List<PaybackTargetListTargetsInner>>? = null,
+    /** A withdrawal's cash lines (CashLines.kt); loaded only when it can take them. */
+    val cashLines: Load<List<CashEntry>>? = null,
+    val cashEdit: CashLineEdit? = null,
+    val cashError: String? = null,
 )
 
-/** Starts editing [t]; for money received from a person, loads what it can pay back into the edit. */
+/**
+ * Starts editing [t]; for money received from a person, loads what it can pay back into the
+ * edit, and for a withdrawal, its cash lines.
+ */
 internal fun startEditing(
     t: Transaction,
     scope: CoroutineScope,
     repo: FinanceRepository,
+    cash: CashLineActions,
     update: ((EditState?) -> EditState?) -> Unit,
 ) {
     val payback = canBePayback(t)
-    update { EditState(t, TransactionDraft.of(t), paybackTargets = if (payback) Load.Loading else null) }
+    update {
+        EditState(
+            t, TransactionDraft.of(t),
+            paybackTargets = if (payback) Load.Loading else null,
+            cashLines = if (t.cashWithdrawal) Load.Loading else null,
+        )
+    }
+    if (t.cashWithdrawal) cash.load(t)
     if (!payback) return
     scope.launch {
         val loaded = try {
@@ -215,7 +231,17 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
-    fun startEdit(t: Transaction) = startEditing(t, viewModelScope, repo) { change -> _state.update { it.copy(editing = change(it.editing)) } }
+    /** Cash lines on the withdrawal being edited; a change reloads the month quietly. */
+    private val cashActions = CashLineActions(
+        viewModelScope, repo,
+        current = { _state.value.editing },
+        update = { change -> _state.update { it.copy(editing = change(it.editing)) } },
+        onSaved = ::refresh,
+    )
+    val cash: CashLineHandlers get() = cashActions
+
+    fun startEdit(t: Transaction) =
+        startEditing(t, viewModelScope, repo, cashActions) { change -> _state.update { it.copy(editing = change(it.editing)) } }
 
     fun updateDraft(change: (TransactionDraft) -> TransactionDraft) = _state.update { s ->
         s.copy(editing = s.editing?.let { e -> e.copy(draft = change(e.draft), error = null) })

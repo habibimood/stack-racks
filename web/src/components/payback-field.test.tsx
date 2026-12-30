@@ -17,7 +17,7 @@ function txn(over: Partial<Transaction>): Transaction {
     description: 'ZELLE FROM SAM', merchant_name: null, merchant_logo_url: null, display_name: null,
     category: transferIn, category_source: 'bank', category_overridden: false, rule_id: null, bank_category: null,
     plaid_category_detailed: null, notes: null, hidden: false, tag: null, pending: false, flow: 'transfer_external',
-    counted_cents: 30000, paid_back_cents: 0, payback: null, transfer_match_id: null, removed: false,
+    counted_cents: 30000, paid_back_cents: 0, payback: null, cash_withdrawal: false, cash_lines_cents: 0, cash_line: null, transfer_match_id: null, removed: false,
     removed_at: null, source: 'plaid', created_at: '', updated_at: '', ...over,
   }
 }

@@ -84,6 +84,8 @@ func NewRouter(d Deps) http.Handler {
 			r.Patch("/tags/{tagId}", s.updateTag)
 			r.Delete("/tags/{tagId}", s.deleteTag)
 			r.Post("/tags/{tagId}/cash-entries", s.createCashEntry)
+			r.Get("/transactions/{transactionId}/cash-entries", s.listWithdrawalCash)
+			r.Post("/transactions/{transactionId}/cash-entries", s.createCashLine)
 			r.Patch("/cash-entries/{cashEntryId}", s.updateCashEntry)
 			r.Delete("/cash-entries/{cashEntryId}", s.deleteCashEntry)
 

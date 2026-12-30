@@ -84,7 +84,12 @@ function Body({ month, flow, slice }: { month: string; flow: Flow; slice: Slice 
         ) : (
           <ul className="divide-border divide-y" aria-label="Transactions">
             {detail.data.transactions.map((t) => (
-              <TransactionRow key={t.id} t={t} account={accountNames.get(t.account_id)} details />
+              <TransactionRow
+                key={`${t.id}-${t.cash_line?.entry_id ?? ''}`}
+                t={t}
+                account={accountNames.get(t.account_id)}
+                details
+              />
             ))}
           </ul>
         )}

@@ -61,12 +61,23 @@ type transactionJSON struct {
 	CountedCents          int64         `json:"counted_cents"`
 	PaidBackCents         int64         `json:"paid_back_cents"`
 	Payback               *paybackJSON  `json:"payback"`
+	CashWithdrawal        bool          `json:"cash_withdrawal"`
+	CashLinesCents        int64         `json:"cash_lines_cents"`
+	CashLine              *cashLineJSON `json:"cash_line"`
 	TransferMatchID       *int64        `json:"transfer_match_id"`
 	Removed               bool          `json:"removed"`
 	RemovedAt             *time.Time    `json:"removed_at"`
 	Source                string        `json:"source"`
 	CreatedAt             time.Time     `json:"created_at"`
 	UpdatedAt             time.Time     `json:"updated_at"`
+}
+
+// cashLineJSON marks a report's copy of a withdrawal standing for one of its
+// cash lines.
+type cashLineJSON struct {
+	EntryID     int64  `json:"entry_id"`
+	Description string `json:"description"`
+	Date        string `json:"date"`
 }
 
 type paybackTargetJSON struct {
@@ -102,6 +113,13 @@ func toPaybackJSON(p *transactions.Payback) *paybackJSON {
 	return out
 }
 
+func toCashLineJSON(l *transactions.CashLine) *cashLineJSON {
+	if l == nil {
+		return nil
+	}
+	return &cashLineJSON{EntryID: l.EntryID, Description: l.Description, Date: l.Date}
+}
+
 func toTransactionJSON(t transactions.Transaction) transactionJSON {
 	var source *string
 	if t.CategorySource != "" {
@@ -132,6 +150,9 @@ func toTransactionJSON(t transactions.Transaction) transactionJSON {
 		CountedCents:          t.CountedCents(),
 		PaidBackCents:         t.PaidBackCents,
 		Payback:               toPaybackJSON(t.Payback),
+		CashWithdrawal:        t.CashWithdrawal,
+		CashLinesCents:        t.CashLinesCents,
+		CashLine:              toCashLineJSON(t.CashLine),
 		TransferMatchID:       t.TransferMatchID,
 		Removed:               t.RemovedAt != nil,
 		RemovedAt:             t.RemovedAt,

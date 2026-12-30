@@ -120,6 +120,7 @@ fun TransactionsRoute(contentPadding: PaddingValues, viewModel: TransactionsView
             onChange = viewModel::updateDraft,
             onSave = viewModel::saveEdit,
             onDismiss = viewModel::cancelEdit,
+            cash = viewModel.cash,
         )
     }
 }
@@ -365,8 +366,11 @@ fun TransactionRow(
     picked: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val title = titleOf(t)
-    val credit = t.amountCents > 0
+    // A report's copy for one cash line shows the line; it is edited on its withdrawal.
+    val line = t.cashLine
+    val title = line?.description ?: titleOf(t)
+    val shownCents = if (line != null) t.countedCents else t.amountCents
+    val credit = shownCents > 0
     Row(
         Modifier
             .fillMaxWidth()
@@ -386,7 +390,7 @@ fun TransactionRow(
             Row(verticalAlignment = Alignment.Top) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    formatCents(t.amountCents, plusSign = true),
+                    formatCents(shownCents, plusSign = true),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (credit) MaterialTheme.money.positive else MaterialTheme.colorScheme.onSurface,
@@ -394,7 +398,7 @@ fun TransactionRow(
                 )
             }
             Text(
-                listOfNotNull(formatDay(t.date), account).joinToString(" · "),
+                listOfNotNull(formatDay(line?.date ?: t.date), account).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -408,13 +412,16 @@ fun TransactionRow(
                 t.tag?.let { Pill("Tag: ${it.name}", MaterialTheme.colorScheme.onSurface, icon = "sell") }
                 if (t.pending) Pill("Pending", MaterialTheme.colorScheme.onSurfaceVariant)
                 val part = isPaybackPart(t)
-                if (t.flow == Transaction.Flow.spending && credit && !part) Pill("Refund", MaterialTheme.money.positive)
+                if (t.flow == Transaction.Flow.spending && credit && !part && line == null) Pill("Refund", MaterialTheme.money.positive)
+                if (line != null) Pill("Cash", MaterialTheme.colorScheme.onSurfaceVariant)
                 if (t.flow == Transaction.Flow.payback || part) Pill("Payback", MaterialTheme.money.positive)
                 if (t.flow == Transaction.Flow.transfer_internal) Pill("Transfer · not counted", MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // What a payback covers, what a purchase had paid back, and (in a report) a tag
             // payback's share of this category.
             listOfNotNull(
+                line?.let { "Cash from: ${titleOf(t)} · ${formatCents(-t.amountCents)} on ${formatDay(t.date)}" },
+                cashSummary(t)?.takeIf { line == null }?.let { "Cash spending: $it" },
                 paidBackSummary(t)?.let { "Paid back: $it" },
                 paybackSummary(t)?.let { "Pays back: $it" },
                 if (isPaybackPart(t)) "Counts here: ${formatCents(t.countedCents, plusSign = true)}" else null,

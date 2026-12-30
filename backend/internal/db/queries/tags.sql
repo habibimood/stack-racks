@@ -51,10 +51,11 @@ SELECT * FROM cash_entries WHERE tag_id = sqlc.arg(tag_id) ORDER BY date, id;
 -- name: GetCashEntry :one
 SELECT * FROM cash_entries WHERE id = sqlc.arg(id);
 
+-- A cash entry belongs to a tag or (a cash line) to a withdrawal, never both.
 -- name: InsertCashEntry :one
-INSERT INTO cash_entries (tag_id, date, amount_cents, description, notes, created_at, updated_at)
-VALUES (sqlc.arg(tag_id), sqlc.arg(date), sqlc.arg(amount_cents), sqlc.arg(description), sqlc.narg(notes),
-        sqlc.arg(now), sqlc.arg(now))
+INSERT INTO cash_entries (tag_id, withdrawal_id, category_id, date, amount_cents, description, notes, created_at, updated_at)
+VALUES (sqlc.narg(tag_id), sqlc.narg(withdrawal_id), sqlc.narg(category_id), sqlc.arg(date), sqlc.arg(amount_cents),
+        sqlc.arg(description), sqlc.narg(notes), sqlc.arg(now), sqlc.arg(now))
 RETURNING id;
 
 -- name: UpdateCashEntry :exec
@@ -63,8 +64,22 @@ SET date         = sqlc.arg(date),
     amount_cents = sqlc.arg(amount_cents),
     description  = sqlc.arg(description),
     notes        = sqlc.narg(notes),
+    category_id  = sqlc.narg(category_id),
     updated_at   = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
+
+-- A withdrawal's cash lines, in the order they fill it.
+-- name: ListWithdrawalCashEntries :many
+SELECT * FROM cash_entries WHERE withdrawal_id = sqlc.arg(withdrawal_id) ORDER BY date, id;
+
+-- Every cash line, grouped by withdrawal, in the order they fill it.
+-- name: ListCashLines :many
+SELECT * FROM cash_entries WHERE withdrawal_id IS NOT NULL ORDER BY withdrawal_id, date, id;
+
+-- A posted transaction replaces a pending one: its cash lines move with it.
+-- name: RepointCashLines :exec
+UPDATE cash_entries SET withdrawal_id = sqlc.arg(new_id), updated_at = sqlc.arg(now)
+WHERE withdrawal_id = sqlc.arg(old_id);
 
 -- name: DeleteCashEntry :execrows
 DELETE FROM cash_entries WHERE id = sqlc.arg(id);

@@ -27,6 +27,9 @@ DELETE FROM categories WHERE id = sqlc.arg(id) AND custom = 1;
 -- name: CountManualCategoryTransactions :one
 SELECT count(*) FROM transactions WHERE category_id = sqlc.arg(category_id) AND removed_at IS NULL;
 
+-- name: CountCategoryCashEntries :one
+SELECT count(*) FROM cash_entries WHERE category_id = sqlc.arg(category_id);
+
 -- name: CountCategoryRules :one
 SELECT count(*) FROM category_rules WHERE category_id = sqlc.arg(category_id);
 
