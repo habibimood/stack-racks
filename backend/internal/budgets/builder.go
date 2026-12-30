@@ -138,7 +138,7 @@ func (s *Service) Builder(ctx context.Context, template string, incomeCents *int
 		return Builder{}, err
 	}
 	first := month.Add(-BuilderHistoryMonths)
-	all, err := s.txns.Range(ctx, first.FirstDay(), month.LastDay())
+	all, err := s.txns.Counted(ctx, first.FirstDay(), month.LastDay())
 	if err != nil {
 		return Builder{}, err
 	}

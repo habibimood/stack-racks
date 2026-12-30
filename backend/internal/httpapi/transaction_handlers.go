@@ -58,12 +58,48 @@ type transactionJSON struct {
 	Tag                   *tagRefJSON   `json:"tag"`
 	Pending               bool          `json:"pending"`
 	Flow                  string        `json:"flow"`
+	CountedCents          int64         `json:"counted_cents"`
+	PaidBackCents         int64         `json:"paid_back_cents"`
+	Payback               *paybackJSON  `json:"payback"`
 	TransferMatchID       *int64        `json:"transfer_match_id"`
 	Removed               bool          `json:"removed"`
 	RemovedAt             *time.Time    `json:"removed_at"`
 	Source                string        `json:"source"`
 	CreatedAt             time.Time     `json:"created_at"`
 	UpdatedAt             time.Time     `json:"updated_at"`
+}
+
+type paybackTargetJSON struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Date        string `json:"date"`
+	AmountCents int64  `json:"amount_cents"`
+}
+
+type paybackPartJSON struct {
+	Category *categoryJSON `json:"category"`
+	Cents    int64         `json:"cents"`
+}
+
+type paybackJSON struct {
+	For          *paybackTargetJSON `json:"for_transaction"`
+	Tag          bool               `json:"tag"`
+	AppliedCents int64              `json:"applied_cents"`
+	Parts        []paybackPartJSON  `json:"parts"`
+}
+
+func toPaybackJSON(p *transactions.Payback) *paybackJSON {
+	if p == nil {
+		return nil
+	}
+	out := &paybackJSON{Tag: p.Tag, AppliedCents: p.AppliedCents, Parts: make([]paybackPartJSON, 0, len(p.Parts))}
+	if p.For != nil {
+		out.For = &paybackTargetJSON{ID: p.For.ID, Name: p.For.Name, Date: p.For.Date, AmountCents: p.For.AmountCents}
+	}
+	for _, part := range p.Parts {
+		out.Parts = append(out.Parts, paybackPartJSON{Category: toCategoryJSON(part.Category), Cents: part.Cents})
+	}
+	return out
 }
 
 func toTransactionJSON(t transactions.Transaction) transactionJSON {
@@ -93,6 +129,9 @@ func toTransactionJSON(t transactions.Transaction) transactionJSON {
 		Tag:                   toTagRefJSON(t.Tag),
 		Pending:               t.Pending,
 		Flow:                  t.Flow,
+		CountedCents:          t.CountedCents(),
+		PaidBackCents:         t.PaidBackCents,
+		Payback:               toPaybackJSON(t.Payback),
 		TransferMatchID:       t.TransferMatchID,
 		Removed:               t.RemovedAt != nil,
 		RemovedAt:             t.RemovedAt,
@@ -230,7 +269,7 @@ func (s *server) updateTransaction(w http.ResponseWriter, r *http.Request) {
 func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.UpdateInput, string) {
 	var in transactions.UpdateInput
 	if len(raw) == 0 {
-		return in, "request body must contain at least one of category_id, display_name, notes, hidden, tag_id, tag_name"
+		return in, "request body must contain at least one of category_id, display_name, notes, hidden, tag_id, tag_name, payback_for_id, payback_tag"
 	}
 	if _, ok := raw["create_rule"]; ok && len(raw) == 1 {
 		return in, "create_rule requires a category_id"
@@ -290,11 +329,51 @@ func parseTransactionUpdate(raw map[string]json.RawMessage) (transactions.Update
 			if isNull || json.Unmarshal(v, &in.CreateRule) != nil {
 				return in, "create_rule must be a boolean"
 			}
+		case "payback_for_id":
+			in.Payback.SetFor = true
+			if !isNull {
+				var id int64
+				if json.Unmarshal(v, &id) != nil || id < 1 {
+					return in, "payback_for_id must be a transaction id or null (null ends the payback)"
+				}
+				in.Payback.For = &id
+			}
+		case "payback_tag":
+			var b bool
+			if isNull || json.Unmarshal(v, &b) != nil {
+				return in, "payback_tag must be a boolean"
+			}
+			in.Payback.Tag = &b
 		default:
-			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, hidden, and the tag (tag_id or tag_name) are editable (plus create_rule)"
+			return in, "field \"" + k + "\" cannot be changed; only category_id, display_name, notes, hidden, the tag (tag_id or tag_name), and the payback (payback_for_id or payback_tag) are editable (plus create_rule)"
 		}
 	}
 	return in, ""
+}
+
+// listPaybackTargets: GET /transactions/{id}/payback-targets. The purchases
+// the money received in this transaction can pay back, newest first.
+func (s *server) listPaybackTargets(w http.ResponseWriter, r *http.Request) {
+	id, ok := transactionID(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.Transactions.PaybackTargets(r.Context(), id)
+	if err != nil {
+		s.transactionError(w, r, err)
+		return
+	}
+	type target struct {
+		Transaction    transactionJSON `json:"transaction"`
+		RemainingCents int64           `json:"remaining_cents"`
+	}
+	out := struct {
+		Targets []target `json:"targets"`
+	}{Targets: make([]target, 0, len(list))}
+	for _, o := range list {
+		out.Targets = append(out.Targets, target{Transaction: toTransactionJSON(o.Transaction), RemainingCents: o.RemainingCents})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) transactionError(w http.ResponseWriter, r *http.Request, err error) {

@@ -6,6 +6,7 @@ import com.stackracks.api.models.Category
 import com.stackracks.api.models.Goals
 import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthlyReport
+import com.stackracks.api.models.PaybackTargetListTargetsInner
 import com.stackracks.api.models.Recurring
 import com.stackracks.api.models.Settings
 import com.stackracks.api.models.Tag
@@ -17,6 +18,7 @@ import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.dashboard.DashboardViewModel
 import com.stackracks.app.ui.login.LoginViewModel
 import com.stackracks.app.ui.transactions.CategoryFilter
+import com.stackracks.app.ui.transactions.PaybackMode
 import com.stackracks.app.ui.transactions.TransactionsViewModel
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -72,6 +74,12 @@ private open class FakeFinance : FinanceRepository {
         updates += id to body
         val t = month.first { it.id == id }
         return t.copy(notes = (body["notes"] as? JsonPrimitive)?.content)
+    }
+    val targets = mutableListOf<PaybackTargetListTargetsInner>()
+    var targetLoads = 0
+    override suspend fun paybackTargets(id: Long): List<PaybackTargetListTargetsInner> {
+        targetLoads++
+        return targets.toList()
     }
     val bulks = mutableListOf<JsonObject>()
     override suspend fun bulkUpdate(body: JsonObject): Int {
@@ -208,6 +216,46 @@ class TransactionsViewModelTest {
         assertNull(v.state.value.editing)
         assertEquals("lunch", (v.state.value.transactions as Load.Ready).value.first { it.id == 1L }.notes)
         assertEquals(1, r.monthLoads) // no reload needed for a note
+    }
+
+    @Test fun aPaybackLoadsPurchasesAndSavesThePick() {
+        val r = repo()
+        val hotel = txn(5, amountCents = -90_000, merchantName = "Hilton")
+        r.targets += PaybackTargetListTargetsInner(transaction = hotel, remainingCents = 60_000)
+        r.month += zelleIn(3, 30_000)
+        val v = TransactionsViewModel(r)
+
+        // Spending offers no payback, so nothing is loaded for it.
+        v.startEdit(r.month[0])
+        assertNull(v.state.value.editing?.paybackTargets)
+        assertEquals(0, r.targetLoads)
+        v.cancelEdit()
+
+        v.startEdit(r.month.first { it.id == 3L })
+        assertEquals(listOf(5L), (v.state.value.editing?.paybackTargets as Load.Ready).value.map { it.transaction.id })
+        v.updateDraft { it.copy(payback = PaybackMode.Purchase) }
+        v.saveEdit()
+        assertTrue(r.updates.isEmpty()) // no purchase picked yet: the form stays open
+        v.updateDraft { it.copy(paybackFor = 5) }
+        v.saveEdit()
+        assertEquals(listOf(3L to buildJsonObject { put("payback_for_id", JsonPrimitive(5L)) }), r.updates)
+        assertEquals(2, r.monthLoads) // other rows change: reloaded
+    }
+
+    @Test fun aTagPaybackNeedsATag() {
+        val r = repo().apply { month += zelleIn(3, 30_000) }
+        val v = TransactionsViewModel(r)
+        v.startEdit(r.month.first { it.id == 3L })
+        v.updateDraft { it.copy(payback = PaybackMode.Tag) }
+        v.saveEdit()
+        assertTrue(r.updates.isEmpty())
+        assertTrue(v.state.value.editing!!.draft.paybackBlocked)
+        v.updateDraft { it.copy(tag = "Trip") }
+        v.saveEdit()
+        assertEquals(listOf(3L to buildJsonObject {
+            put("tag_name", JsonPrimitive("Trip"))
+            put("payback_tag", JsonPrimitive(true))
+        }), r.updates)
     }
 
     @Test fun unchangedFormJustCloses() {

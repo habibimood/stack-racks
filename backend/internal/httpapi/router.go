@@ -114,6 +114,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Post("/transactions/bulk", s.bulkUpdateTransactions)
 			r.Get("/transactions/{transactionId}", s.getTransaction)
 			r.Patch("/transactions/{transactionId}", s.updateTransaction)
+			r.Get("/transactions/{transactionId}/payback-targets", s.listPaybackTargets)
 
 			r.Route("/plaid", func(r chi.Router) {
 				r.Use(s.requirePlaid)

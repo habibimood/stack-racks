@@ -2,6 +2,8 @@ package com.stackracks.app.ui.transactions
 
 import com.stackracks.api.models.TagRef
 import com.stackracks.api.models.Transaction
+import com.stackracks.app.money.formatCents
+import com.stackracks.app.money.formatDay
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,7 +54,13 @@ data class TransactionDraft(
     val createRule: Boolean,
     val tag: String,
     val notes: String,
+    /** What money received from a person pays back (see [canBePayback]). */
+    val payback: PaybackMode = PaybackMode.None,
+    val paybackFor: Long? = null,
 ) {
+    /** A tag payback needs the tag that is being saved. */
+    val paybackBlocked: Boolean get() = payback == PaybackMode.Tag && cleanTagName(tag).isEmpty()
+
     companion object {
         fun of(t: Transaction) = TransactionDraft(
             name = t.displayName.orEmpty(),
@@ -60,8 +68,43 @@ data class TransactionDraft(
             createRule = false,
             tag = t.tag?.name.orEmpty(),
             notes = t.notes.orEmpty(),
+            payback = paybackMode(t),
+            paybackFor = t.payback?.forTransaction?.id,
         )
     }
+}
+
+enum class PaybackMode { None, Purchase, Tag }
+
+/**
+ * Money received from a person, which can be marked as paying back a purchase or its tag (the
+ * server checks again). A payback that doesn't apply right now stays editable so it can be ended.
+ */
+fun canBePayback(t: Transaction): Boolean =
+    t.amountCents > 0 && (t.flow == Transaction.Flow.transfer_external || t.flow == Transaction.Flow.payback || t.payback != null)
+
+/** One of the copies a monthly report's category list gets of a tag payback. */
+fun isPaybackPart(t: Transaction): Boolean = t.payback != null && t.flow == Transaction.Flow.spending
+
+fun paybackMode(t: Transaction): PaybackMode = when {
+    t.payback?.forTransaction != null -> PaybackMode.Purchase
+    t.payback?.tag == true -> PaybackMode.Tag
+    else -> PaybackMode.None
+}
+
+/** "$900.00 · $600.00 paid back · your share $300.00" for a purchase others paid back. */
+fun paidBackSummary(t: Transaction): String? {
+    if (t.paidBackCents == 0L) return null
+    return "${formatCents(-t.amountCents)} · ${formatCents(t.paidBackCents)} paid back · your share ${formatCents(-t.countedCents)}"
+}
+
+/** What a payback pays back, e.g. "$250.00 of Hilton (Tue, Nov 10) · $150.00 kept as received". */
+fun paybackSummary(t: Transaction): String? {
+    val p = t.payback ?: return null
+    val what = p.forTransaction?.let { "${it.name} (${formatDay(it.date)})" } ?: "the tag ${t.tag?.name.orEmpty()}".trim()
+    if (p.appliedCents == 0L) return "For $what · not counted right now"
+    val kept = if (t.countedCents > 0) " · ${formatCents(t.countedCents)} kept as received" else ""
+    return "${formatCents(p.appliedCents)} of $what$kept"
 }
 
 /**
@@ -82,6 +125,21 @@ fun updateBody(t: Transaction, d: TransactionDraft): JsonObject? {
             TagChange.None -> Unit
             TagChange.Remove -> put("tag_id", JsonNull)
             is TagChange.Set -> put("tag_name", JsonPrimitive(change.name))
+        }
+        if (canBePayback(t)) {
+            val current = paybackMode(t)
+            when (d.payback) {
+                PaybackMode.None -> when (current) {
+                    PaybackMode.Purchase -> put("payback_for_id", JsonNull)
+                    PaybackMode.Tag -> put("payback_tag", JsonPrimitive(false))
+                    PaybackMode.None -> Unit
+                }
+                // Nothing is sent until a purchase is picked.
+                PaybackMode.Purchase -> if (d.paybackFor != null && d.paybackFor != t.payback?.forTransaction?.id) {
+                    put("payback_for_id", JsonPrimitive(d.paybackFor))
+                }
+                PaybackMode.Tag -> if (current != PaybackMode.Tag) put("payback_tag", JsonPrimitive(true))
+            }
         }
     }
     return body.takeIf { it.isNotEmpty() }

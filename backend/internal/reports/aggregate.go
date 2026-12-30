@@ -11,10 +11,16 @@
 //   - income:            counts as income
 //   - transfer_external: money received from people (always money in now, so
 //     SentToPeopleCents stays 0)
+//   - payback:           money received that pays back a purchase or a tag;
+//     only what doesn't fit (its counted amount) is received from people
 //   - transfer_internal, excluded: not counted
 //
 // Net savings = income - spending. Net cash flow = net savings + received from
 // people - sent to people. Pending transactions count.
+//
+// Amounts are added up with Transaction.CountedCents: a purchase counts less
+// what was paid back, and tag paybacks come as their own parts (see
+// transactions.ForReports).
 package reports
 
 import (
@@ -44,14 +50,14 @@ func Summarize(txns []transactions.Transaction) Totals {
 	for _, x := range txns {
 		switch x.Flow {
 		case transfers.FlowSpending:
-			t.SpendingCents -= x.AmountCents
+			t.SpendingCents -= x.CountedCents()
 		case transfers.FlowIncome:
-			t.IncomeCents += x.AmountCents
-		case transfers.FlowTransferExternal:
-			if x.AmountCents < 0 {
-				t.SentToPeopleCents -= x.AmountCents
+			t.IncomeCents += x.CountedCents()
+		case transfers.FlowTransferExternal, transfers.FlowPayback:
+			if c := x.CountedCents(); c < 0 {
+				t.SentToPeopleCents -= c
 			} else {
-				t.ReceivedFromPeopleCents += x.AmountCents
+				t.ReceivedFromPeopleCents += c
 			}
 		}
 	}
@@ -93,7 +99,7 @@ func byCategory(txns []transactions.Transaction, flow string, sign int64) []Cate
 			idx[id] = i
 			out = append(out, CategoryTotal{Category: x.Category})
 		}
-		out[i].AmountCents += sign * x.AmountCents
+		out[i].AmountCents += sign * x.CountedCents()
 		out[i].TransactionCount++
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -136,9 +142,9 @@ func ByAccount(txns []transactions.Transaction) []AccountTotal {
 			out = append(out, AccountTotal{AccountID: x.AccountID})
 		}
 		if x.Flow == transfers.FlowSpending {
-			out[i].SpendingCents -= x.AmountCents
+			out[i].SpendingCents -= x.CountedCents()
 		} else {
-			out[i].IncomeCents += x.AmountCents
+			out[i].IncomeCents += x.CountedCents()
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -187,7 +193,7 @@ func TopMerchants(txns []transactions.Transaction, n int) []MerchantTotal {
 			all = append(all, acc{})
 		}
 		a := &all[i]
-		a.SpendingCents -= x.AmountCents
+		a.SpendingCents -= x.CountedCents()
 		a.TransactionCount++
 		if x.Date >= a.latest {
 			a.Name, a.latest = x.Name, x.Date

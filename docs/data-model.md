@@ -168,8 +168,8 @@ One table for every source. All writes go through `internal/ingest` (one pipelin
 
 Rules:
 
-- **Read-only from the bank.** Only the four user-edit columns can be changed through the API, and
-  bank re-syncs never overwrite them. No split transactions.
+- **Read-only from the bank.** Only the user-edit columns can be changed through the API, and
+  bank re-syncs never overwrite them. No split transactions, except paybacks (migration 21).
 - **Effective category** = `category_id` (manual) if set, else `rule_category_id` (merchant
   rule, migration 7), else `bank_category_id`.
 - **Pending → posted.** When a posted transaction arrives with `pending_external_id`, it inherits
@@ -213,6 +213,7 @@ a side to a non-transfer category unpairs it.
 | `income` | Income category on an asset account |
 | `transfer_internal` | Both sides of a paired transfer or card payment; the loan-account side of a loan payment; an unpaired transfer on a card or loan account; an unpaired Credit Card Payment coming *in* to an asset account; income or a credit landing on a liability account |
 | `transfer_external` | Unpaired transfer *into* an asset account, e.g. Zelle received from a person. Not income, but counted in net cash flow |
+| `payback` | A `transfer_external` marked as a payback that applies (see Paybacks). Only what doesn't fit counts as received from people |
 
 Credit-card spending is counted at purchase time, by category. A card payment paired with its
 linked card is never spending (it would count the same dollars twice). While the card is not
@@ -267,7 +268,10 @@ Computed on the server (`internal/reports`) from each transaction's flow; nothin
 - **Spending** = `spending` flow, net of refunds. A category can be negative in a month whose
   refunds exceed its purchases. **Income** = `income` flow. **Received from people** =
   `transfer_external` (always money in; money sent to people is spending, so
-  `sent_to_people_cents` is always 0). `transfer_internal` and `excluded` count nowhere.
+  `sent_to_people_cents` is always 0), plus the part of a `payback` that doesn't fit.
+  `transfer_internal` and `excluded` count nowhere.
+- Everything is added up with each transaction's **counted amount** (`counted_cents`): the amount,
+  less what was paid back on a purchase, or less what went to a payback (see Paybacks).
 - **Net savings** = income − spending. **Net cash flow** = net savings + received from people.
 - Breakdowns: spending and income by category, spending and income by account (card purchases
   count on the card), top 10 merchants (grouped by the rules' merchant key, net spending, only
@@ -443,6 +447,41 @@ Bills and subscriptions are **detected, not stored** (`internal/recurring`, `int
   included; clients draw it as its own "Cash" slice next to the categories.
 - **Bulk edit** (`POST /transactions/bulk`): one category, tag, or hidden change for up to 500
   transactions, all or nothing. It never creates merchant rules.
+
+## Paybacks (migration 21)
+
+Money received from a person (flow `transfer_external`, e.g. a Zelle) can be marked as paying
+back a purchase or a tag (owner decisions, 2026-12-30, issue #62).
+
+| Table | Column | Type | Notes |
+| --- | --- | --- | --- |
+| `transactions` | `payback_for_id` | INTEGER NULL | **User edit.** The purchase this money pays back |
+| | `payback_tag` | INTEGER | **User edit.** 0/1; this money pays back its own tag. Never set together with `payback_for_id` |
+
+- **For a purchase** (`payback_for_id`): the target must count as spending (money out). The
+  payback lowers the purchase's spending **in the purchase's own month and category**, so a
+  month already reviewed can change when the money arrives. Several paybacks can go to one
+  purchase; they fill it oldest first (by date, then id). Whatever doesn't fit stays received
+  money (`counted_cents` on the payback).
+- **For its tag** (`payback_tag`): an explicit choice; tagging money alone changes nothing. The
+  payback lowers the tag's net spending (all accounts, all dates, after purchase paybacks),
+  split over the tag's categories with positive spending in proportion to each, **in the
+  payback's own month**. Shares are rounded down and the leftover cents go to the largest
+  remainders. It can't take the tag below zero; several tag paybacks fill it oldest first and
+  the rest stays received money. Removing the tag ends a tag payback. Monthly report category
+  lists show a tag payback once under each category it lowers, with that share as
+  `counted_cents`. Tag paybacks follow the money's account in a tag report's account filter.
+- **Nothing is stored about the result.** How much applies (`applied_cents`, `paid_back_cents`)
+  is worked out whenever transactions are read (`internal/transactions/paybacks.go`). A payback
+  stops applying, without being unlinked, when its money is hidden, removed or recategorized,
+  or when its purchase is hidden, removed or no longer spending.
+- **Pending → posted:** a posted transaction inherits `payback_for_id` and `payback_tag` from
+  the pending one, and paybacks pointing at a pending purchase move to the posted one.
+- Budgets, monthly reports, insights, the budget builder's averages and tag reports use counted
+  amounts. Recurring bills and savings goals use the bank amounts.
+- `GET /transactions/{id}/payback-targets` lists the purchases a payback can be for: spending
+  from a year before the money to 60 days after, newest first, at most 300, with what other
+  paybacks leave.
 
 ## Plaid sync
 

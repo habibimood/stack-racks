@@ -1,6 +1,6 @@
 // Package transactions reads transactions and applies the user's edits.
 // Transactions are created only by package ingest; the user may change only
-// the category, display name, notes, hidden flag, and tag.
+// the category, display name, notes, hidden flag, tag, and payback.
 package transactions
 
 import (
@@ -97,6 +97,34 @@ type Transaction struct {
 	RemovedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+
+	// Paybacks (see paybacks.go). PaidBackCents is, on a purchase, how much
+	// money received from people pays it back (positive). Payback is set on
+	// money received that the owner marked as a payback.
+	PaidBackCents int64
+	Payback       *Payback
+	// PaybackPart marks one of the copies ForReports makes of a tag payback,
+	// one per category of the tag's spending; PartCents is that category's
+	// share (positive, it offsets spending like a refund).
+	PaybackPart bool
+	PartCents   int64
+
+	paybackForID *int64
+	paybackTag   bool
+}
+
+// CountedCents is what the transaction adds up to in reports, with the stored
+// sign (negative = money out): a purchase less what was paid back, money
+// received less what went to paybacks, or a tag payback part's share.
+func (t Transaction) CountedCents() int64 {
+	if t.PaybackPart {
+		return t.PartCents
+	}
+	amount := t.AmountCents + t.PaidBackCents
+	if t.Payback != nil {
+		amount -= t.Payback.AppliedCents
+	}
+	return amount
 }
 
 type Service struct {
@@ -263,6 +291,9 @@ type UpdateInput struct {
 	Notes          *string
 	Hidden         *bool
 	Tag            TagChoice
+	// Payback marks money received from a person as paying back a purchase
+	// or the transaction's tag (see paybacks.go).
+	Payback PaybackChoice
 }
 
 func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transaction, error) {
@@ -334,6 +365,22 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 	if p.TagID, err = resolveTag(ctx, q, in.Tag, row.TagID, p.Now); err != nil {
 		return Transaction{}, err
 	}
+	if p.PaybackForID, p.PaybackTag, err = resolvePayback(row, in.Payback); err != nil {
+		return Transaction{}, err
+	}
+	if in.Payback.For != nil {
+		if _, err := q.GetTransaction(ctx, *in.Payback.For); errors.Is(err, sql.ErrNoRows) {
+			return Transaction{}, &ValidationError{"payback_for_id", "no such transaction"}
+		} else if err != nil {
+			return Transaction{}, fmt.Errorf("get payback purchase: %w", err)
+		}
+	}
+	if in.Payback.Tag != nil && *in.Payback.Tag && !p.TagID.Valid {
+		return Transaction{}, &ValidationError{"payback_tag", "requires a tag on the transaction"}
+	}
+	if !p.TagID.Valid {
+		p.PaybackTag = 0 // removing the tag ends a tag payback
+	}
 
 	if err := q.UpdateTransactionUserFields(ctx, p); err != nil {
 		return Transaction{}, fmt.Errorf("update transaction: %w", err)
@@ -350,15 +397,35 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Transac
 			return Transaction{}, err
 		}
 	}
+	if in.Payback.SetFor || in.Payback.Tag != nil {
+		if err := checkPayback(ctx, q, id); err != nil {
+			return Transaction{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return Transaction{}, fmt.Errorf("commit: %w", err)
 	}
 	return s.Get(ctx, id)
 }
 
-// convertRows loads what fromRow needs (categories, account types, the
-// accounts of transfer partners) once for the whole batch.
+// convertRows converts rows with their flows and paybacks applied.
 func convertRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]Transaction, error) {
+	out, err := baseRows(ctx, q, rows)
+	if err != nil {
+		return nil, err
+	}
+	st, err := loadPaybacks(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	st.apply(out)
+	return out, nil
+}
+
+// baseRows loads what fromRow needs (categories, account types, the
+// accounts of transfer partners) once for the whole batch. Flows are the
+// bank's view, before paybacks.
+func baseRows(ctx context.Context, q *db.Queries, rows []db.Transaction) ([]Transaction, error) {
 	cats, err := categoryMap(ctx, q)
 	if err != nil {
 		return nil, err
@@ -456,6 +523,11 @@ func fromRow(r db.Transaction, cats map[int64]Category) (Transaction, error) {
 		Hidden:                r.Hidden == 1,
 		Pending:               r.Pending == 1,
 		CategoryOverridden:    r.CategoryID.Valid,
+		paybackTag:            r.PaybackTag == 1,
+	}
+	if r.PaybackForID.Valid {
+		id := r.PaybackForID.Int64
+		t.paybackForID = &id
 	}
 	if r.TransferMatchID.Valid {
 		id := r.TransferMatchID.Int64

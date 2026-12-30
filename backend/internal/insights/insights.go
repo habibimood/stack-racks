@@ -122,7 +122,7 @@ func (s *Service) Get(ctx context.Context, month string) (Insights, error) {
 		return Insights{}, &ValidationError{"month", "must not be in the future"}
 	}
 
-	all, err := s.txns.Range(ctx, "0001-01-01", m.LastDay())
+	all, err := s.txns.Counted(ctx, "0001-01-01", m.LastDay())
 	if err != nil {
 		return Insights{}, err
 	}

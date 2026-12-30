@@ -9,17 +9,19 @@ INSERT INTO transactions (
     account_id, source, external_id, date, authorized_date, amount_cents, description,
     merchant_name, merchant_logo_url, pending, pending_external_id,
     plaid_category_primary, plaid_category_detailed, bank_category_id,
-    category_id, display_name, notes, hidden, tag_id, match_key, created_at, updated_at
+    category_id, display_name, notes, hidden, tag_id, payback_for_id, payback_tag, match_key, created_at, updated_at
 ) VALUES (
     sqlc.arg(account_id), sqlc.arg(source), sqlc.arg(external_id), sqlc.arg(date), sqlc.narg(authorized_date),
     sqlc.arg(amount_cents), sqlc.arg(description), sqlc.narg(merchant_name), sqlc.narg(merchant_logo_url),
     sqlc.arg(pending), sqlc.narg(pending_external_id), sqlc.narg(plaid_category_primary),
     sqlc.narg(plaid_category_detailed), sqlc.narg(bank_category_id), sqlc.narg(category_id),
-    sqlc.narg(display_name), sqlc.narg(notes), sqlc.arg(hidden), sqlc.narg(tag_id), sqlc.arg(match_key), sqlc.arg(now), sqlc.arg(now)
+    sqlc.narg(display_name), sqlc.narg(notes), sqlc.arg(hidden), sqlc.narg(tag_id),
+    sqlc.narg(payback_for_id), sqlc.arg(payback_tag), sqlc.arg(match_key), sqlc.arg(now), sqlc.arg(now)
 )
 RETURNING id;
 
--- Bank-side refresh. Never touches category_id, display_name, notes, hidden, tag_id.
+-- Bank-side refresh. Never touches category_id, display_name, notes, hidden, tag_id,
+-- payback_for_id, payback_tag.
 -- rule_category_id is refreshed afterwards by rules.Apply.
 -- name: UpdateTransactionFromBank :exec
 UPDATE transactions
@@ -72,8 +74,10 @@ SET category_id  = sqlc.narg(category_id),
     display_name = sqlc.narg(display_name),
     notes        = sqlc.narg(notes),
     hidden       = sqlc.arg(hidden),
-    tag_id       = sqlc.narg(tag_id),
-    updated_at   = sqlc.arg(now)
+    tag_id         = sqlc.narg(tag_id),
+    payback_for_id = sqlc.narg(payback_for_id),
+    payback_tag    = sqlc.arg(payback_tag),
+    updated_at     = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
 -- Transactions that may take part in transfer matching: every currently
@@ -125,3 +129,29 @@ SELECT id FROM plaid_items
 WHERE status <> 'login_required'
   AND (last_synced_at IS NULL OR last_synced_at <= sqlc.arg(synced_before))
 ORDER BY id;
+
+-- Every transaction marked as a payback (for a purchase or for its tag).
+-- name: ListPaybacks :many
+SELECT * FROM transactions
+WHERE payback_for_id IS NOT NULL OR payback_tag = 1
+ORDER BY date, id;
+
+-- name: ListTransactionsByIDs :many
+SELECT * FROM transactions WHERE id IN (sqlc.slice(ids));
+
+-- A posted transaction replacing a pending one takes over the paybacks
+-- pointing at the pending one.
+-- name: RepointPaybacks :exec
+UPDATE transactions
+SET payback_for_id = sqlc.arg(new_id),
+    updated_at     = sqlc.arg(now)
+WHERE payback_for_id = sqlc.arg(old_id);
+
+-- Money out between two dates, newest first: the purchases a payback can be
+-- for (filtered further by flow in Go).
+-- name: ListPaybackTargetCandidates :many
+SELECT * FROM transactions
+WHERE amount_cents < 0 AND removed_at IS NULL AND hidden = 0
+  AND date >= sqlc.arg(from_date) AND date <= sqlc.arg(to_date)
+ORDER BY date DESC, id DESC
+LIMIT sqlc.arg(row_limit);

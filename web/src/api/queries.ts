@@ -405,6 +405,20 @@ export function useUpdateTransaction() {
   })
 }
 
+/** The purchases the money received in a transaction can pay back, newest first. */
+export function usePaybackTargets(transactionId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.transactions, 'payback-targets', transactionId] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/transactions/{transactionId}/payback-targets', {
+          params: { path: { transactionId } },
+        }),
+      ).then((r) => r.targets),
+    enabled,
+  })
+}
+
 /** Sets the category, tag, or hidden flag of many transactions at once (all or nothing). */
 export function useBulkUpdateTransactions() {
   const qc = useQueryClient()

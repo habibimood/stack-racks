@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
@@ -25,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
@@ -45,16 +47,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.stackracks.api.models.Category
+import com.stackracks.api.models.PaybackTargetListTargetsInner
 import com.stackracks.api.models.Tag
 import com.stackracks.app.money.formatCents
 import com.stackracks.app.money.formatDay
+import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.components.CategoryBadge
 import com.stackracks.app.ui.components.SymbolIcon
 import com.stackracks.app.ui.theme.money
 
 /**
  * Edits what the owner may change on a transaction (CLAUDE.md): display name, category
- * (optionally as a merchant rule), tag, and notes. Sends only what changed.
+ * (optionally as a merchant rule), tag, notes, and (on money received from a person) what it
+ * pays back. Sends only what changed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +144,8 @@ fun TransactionEditSheet(
 
             TagField(d.tag, tags, enabled = !edit.saving) { v -> onChange { it.copy(tag = v) } }
 
+            if (canBePayback(t)) PaybackSection(edit, onChange)
+
             OutlinedTextField(
                 value = d.notes,
                 onValueChange = { v -> onChange { it.copy(notes = v.take(NOTES_MAX)) } },
@@ -161,7 +168,7 @@ fun TransactionEditSheet(
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = onDismiss, enabled = !edit.saving) { Text("Cancel") }
-                Button(onClick = onSave, enabled = !edit.saving) {
+                Button(onClick = onSave, enabled = !edit.saving && !d.paybackBlocked) {
                     if (edit.saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save")
                 }
             }
@@ -232,6 +239,126 @@ internal fun TagField(value: String, tags: List<Tag>, enabled: Boolean, onChange
         if (enabled && suggestions.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 suggestions.forEach { tag -> AssistChip(onClick = { onChange(tag.name) }, label = { Text(tag.name) }) }
+            }
+        }
+    }
+}
+
+/**
+ * "Payback for": nothing, a purchase picked from the server's list (searchable), or the tag.
+ * The server decides how much applies; this only picks.
+ */
+@Composable
+private fun PaybackSection(edit: EditState, onChange: ((TransactionDraft) -> TransactionDraft) -> Unit) {
+    val d = edit.draft
+    val tagName = cleanTagName(d.tag)
+    var open by remember { mutableStateOf(false) }
+    val label = when (d.payback) {
+        PaybackMode.None -> "Not a payback"
+        PaybackMode.Purchase -> "A purchase"
+        PaybackMode.Tag -> if (tagName.isEmpty()) "Its tag" else "The tag \u201c$tagName\u201d"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box {
+            OutlinedTextField(
+                value = label,
+                onValueChange = {},
+                readOnly = true,
+                enabled = !edit.saving,
+                label = { Text("Payback for") },
+                trailingIcon = { SymbolIcon("expand_more", MaterialTheme.colorScheme.onSurfaceVariant) },
+                supportingText = {
+                    Text(
+                        when (d.payback) {
+                            PaybackMode.Purchase -> "Lowers that purchase in its own month. Anything over what is left stays received money."
+                            PaybackMode.Tag -> "Lowers the tag's spending, split across its categories, in this month."
+                            PaybackMode.None -> "Money received from a person counts in cash flow, not as income."
+                        },
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clickable(enabled = !edit.saving, onClickLabel = "Choose what this pays back", role = Role.DropdownList) { open = true },
+            )
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text("Not a payback") }, onClick = { onChange { it.copy(payback = PaybackMode.None) }; open = false })
+                DropdownMenuItem(text = { Text("A purchase") }, onClick = { onChange { it.copy(payback = PaybackMode.Purchase) }; open = false })
+                DropdownMenuItem(
+                    text = { Text(if (tagName.isEmpty()) "Its tag (add a tag first)" else "The tag \u201c$tagName\u201d") },
+                    enabled = tagName.isNotEmpty(),
+                    onClick = { onChange { it.copy(payback = PaybackMode.Tag) }; open = false },
+                )
+            }
+        }
+        if (d.paybackBlocked) {
+            Text("A tag payback needs a tag.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (d.payback == PaybackMode.Purchase) {
+            PurchasePicker(edit.paybackTargets, d.paybackFor, enabled = !edit.saving) { id -> onChange { it.copy(paybackFor = id) } }
+        }
+    }
+}
+
+/** At most this many purchases are listed; searching narrows the rest. */
+private const val PURCHASES_SHOWN = 40
+
+@Composable
+private fun PurchasePicker(
+    targets: Load<List<PaybackTargetListTargetsInner>>?,
+    selected: Long?,
+    enabled: Boolean,
+    onSelect: (Long) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search purchases") },
+            leadingIcon = { SymbolIcon("search", MaterialTheme.colorScheme.onSurfaceVariant) },
+            singleLine = true,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        when (targets) {
+            null, Load.Loading -> Text("Loading purchases\u2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is Load.Failed -> Text("Couldn't load purchases. ${targets.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            is Load.Ready -> {
+                val shown = targets.value.filter { matchesSearch(it.transaction, query) }
+                if (shown.isEmpty()) {
+                    Text(
+                        if (query.isBlank()) "No purchases to pick from." else "No purchase matches.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                shown.take(PURCHASES_SHOWN).forEach { o ->
+                    val p = o.transaction
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = p.id == selected, enabled = enabled, role = Role.RadioButton) { onSelect(p.id) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(selected = p.id == selected, onClick = null, enabled = enabled)
+                        Column(Modifier.weight(1f)) {
+                            Text(titleOf(p), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(formatDay(p.date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(formatCents(p.amountCents), style = MaterialTheme.typography.bodyMedium)
+                            if (o.remainingCents != -p.amountCents) {
+                                Text("${formatCents(o.remainingCents)} left", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
