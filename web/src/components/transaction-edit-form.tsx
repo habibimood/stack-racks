@@ -8,9 +8,10 @@ import { Label } from '@/components/ui/label'
 import { CategoryItems } from '@/components/category-items'
 import { fieldClass } from '@/components/ui/field'
 import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { PaybackField } from '@/components/payback-field'
 import { TagField } from '@/components/tag-field'
 import { tagChange } from '@/lib/tags'
-import type { Transaction } from '@/lib/transactions'
+import { canBePayback, paybackChange, paybackMode, type PaybackMode, type Transaction } from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
 const NAME_MAX = 100
@@ -18,8 +19,8 @@ const NOTES_MAX = 2000
 
 /**
  * Edits what the user may change on a transaction (CLAUDE.md): its display
- * name, its category (optionally as a merchant rule), its tag, and its notes. Sends
- * only what changed.
+ * name, its category (optionally as a merchant rule), its tag, its notes, and
+ * (on money received from a person) what it pays back. Sends only what changed.
  */
 export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () => void }) {
   const id = useId()
@@ -32,6 +33,9 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
   const [notes, setNotes] = useState(t.notes ?? '')
   const [name, setName] = useState(t.display_name ?? '')
   const [tag, setTag] = useState(t.tag?.name ?? '')
+  const [payback, setPayback] = useState<PaybackMode>(paybackMode(t))
+  const [purchaseId, setPurchaseId] = useState<number | null>(t.payback?.for_transaction?.id ?? null)
+  const showPayback = canBePayback(t)
 
   const categoryChanged = categoryId !== null && categoryId !== currentCategory
   const newNotes = notes.trim() === '' ? null : notes.trim()
@@ -49,8 +53,12 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
   if (notesChanged) body.notes = newNotes
   if (nameChanged) body.display_name = newName
   Object.assign(body, tagChange(t.tag, tag))
+  if (showPayback) Object.assign(body, paybackChange(t, payback, purchaseId))
+  // A tag payback needs the tag; removing the tag ends it on the server.
+  const blocked = showPayback && payback === 'tag' && tag.trim() === ''
 
   const save = () => {
+    if (blocked) return
     if (Object.keys(body).length === 0) return onDone()
     update.mutate({ id: t.id, body }, { onSuccess: onDone })
   }
@@ -116,6 +124,18 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
         <TagField id={`${id}-tag`} value={tag} onChange={setTag} disabled={update.isPending} />
       </div>
 
+      {showPayback && (
+        <PaybackField
+          t={t}
+          tagName={tag}
+          mode={payback}
+          purchaseId={purchaseId}
+          disabled={update.isPending}
+          onModeChange={setPayback}
+          onPurchaseChange={setPurchaseId}
+        />
+      )}
+
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-notes`}>Notes</Label>
         <textarea
@@ -139,7 +159,7 @@ export function TransactionEditForm({ t, onDone }: { t: Transaction; onDone: () 
         <Button type="button" variant="ghost" size="sm" onClick={onDone} disabled={update.isPending}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={update.isPending || Object.keys(body).length === 0}>
+        <Button type="submit" size="sm" disabled={update.isPending || blocked || Object.keys(body).length === 0}>
           {update.isPending ? 'Saving…' : 'Save'}
         </Button>
       </div>

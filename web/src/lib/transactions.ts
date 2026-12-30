@@ -1,4 +1,6 @@
 import type { Schemas } from '@/api/client'
+import { formatCents } from '@/lib/money'
+import { formatDay } from '@/lib/month'
 
 export type Transaction = Schemas['Transaction']
 
@@ -76,4 +78,64 @@ export function sortTransactions(list: Transaction[], sort: TransactionSort): Tr
     case 'cost-asc':
       return out.sort((a, b) => b.amount_cents - a.amount_cents || byDate(a, b))
   }
+}
+
+/**
+ * Money received from a person, which can be marked as paying back a purchase
+ * or its tag (the server checks again). A payback that doesn't apply right
+ * now (hidden, recategorized) stays editable so it can be ended.
+ */
+export function canBePayback(t: Transaction): boolean {
+  return t.amount_cents > 0 && (t.flow === 'transfer_external' || t.flow === 'payback' || t.payback != null)
+}
+
+/** One of the copies a monthly report's category list gets of a tag payback. */
+export function isPaybackPart(t: Transaction): boolean {
+  return t.payback != null && t.flow === 'spending'
+}
+
+export type PaybackMode = 'none' | 'purchase' | 'tag'
+
+export function paybackMode(t: Transaction): PaybackMode {
+  if (t.payback?.for_transaction) return 'purchase'
+  if (t.payback?.tag) return 'tag'
+  return 'none'
+}
+
+/** The edit fields for a payback choice; empty when nothing changes or no purchase is picked yet. */
+export function paybackChange(
+  t: Transaction,
+  mode: PaybackMode,
+  purchaseId: number | null,
+): Pick<Schemas['TransactionUpdate'], 'payback_for_id' | 'payback_tag'> {
+  const current = paybackMode(t)
+  switch (mode) {
+    case 'none':
+      if (current === 'purchase') return { payback_for_id: null }
+      if (current === 'tag') return { payback_tag: false }
+      return {}
+    case 'purchase':
+      if (purchaseId === null || purchaseId === t.payback?.for_transaction?.id) return {}
+      return { payback_for_id: purchaseId }
+    case 'tag':
+      return current === 'tag' ? {} : { payback_tag: true }
+  }
+}
+
+/** "$900.00 · $600.00 paid back · your share $300.00" for a purchase others paid back. */
+export function paidBackSummary(t: Transaction): string | null {
+  if (!t.paid_back_cents) return null
+  return `${formatCents(-t.amount_cents)} · ${formatCents(t.paid_back_cents)} paid back · your share ${formatCents(-t.counted_cents)}`
+}
+
+/** What a payback pays back, e.g. "$250.00 of Hilton (Nov 10) · $150.00 kept as received". */
+export function paybackSummary(t: Transaction): string | null {
+  const p = t.payback
+  if (!p) return null
+  const what = p.for_transaction
+    ? `${p.for_transaction.name} (${formatDay(p.for_transaction.date)})`
+    : `the tag ${t.tag?.name ?? ''}`.trim()
+  if (p.applied_cents === 0) return `For ${what} · not counted right now`
+  const kept = t.counted_cents > 0 ? ` · ${formatCents(t.counted_cents)} kept as received` : ''
+  return `${formatCents(p.applied_cents)} of ${what}${kept}`
 }

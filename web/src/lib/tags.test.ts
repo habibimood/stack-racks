@@ -19,7 +19,7 @@ function txn(id: number, over: Partial<Transaction> = {}): Transaction {
     description: '', merchant_name: null, merchant_logo_url: null, display_name: null, category: null,
     category_source: null, category_overridden: false, rule_id: null, bank_category: null,
     plaid_category_detailed: null, notes: null, hidden: false, tag: null, pending: false, flow: 'spending',
-    transfer_match_id: null, removed: false, removed_at: null, source: 'plaid', created_at: '', updated_at: '',
+    counted_cents: -100, paid_back_cents: 0, payback: null, transfer_match_id: null, removed: false, removed_at: null, source: 'plaid', created_at: '', updated_at: '',
     ...over,
   }
 }

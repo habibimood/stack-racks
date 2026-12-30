@@ -9,7 +9,14 @@ import { CategoryIcon } from '@/components/category-icon'
 import { formatCents } from '@/lib/money'
 import { formatDay } from '@/lib/month'
 import { UNCATEGORIZED_COLOR } from '@/lib/report-chart'
-import { categorySourceLabel, detailedCategoryLabel, type Transaction } from '@/lib/transactions'
+import {
+  categorySourceLabel,
+  detailedCategoryLabel,
+  isPaybackPart,
+  paidBackSummary,
+  paybackSummary,
+  type Transaction,
+} from '@/lib/transactions'
 import { cn } from '@/lib/utils'
 
 /**
@@ -52,6 +59,13 @@ export function TransactionRow({
     if (source) fields.push(['Categorized by', source])
     if (t.authorized_date && t.authorized_date !== t.date) fields.push(['Authorized', formatDay(t.authorized_date)])
   }
+  const paidBack = paidBackSummary(t)
+  if (paidBack) fields.push(['Paid back', paidBack])
+  const payback = paybackSummary(t)
+  if (payback) fields.push(['Pays back', payback])
+  // A tag payback listed under one of the categories it lowers.
+  const part = isPaybackPart(t)
+  if (part) fields.push(['Counts here', formatCents(t.counted_cents, { plusSign: true })])
   if (t.notes) fields.push(['Notes', t.notes])
 
   return (
@@ -105,7 +119,8 @@ export function TransactionRow({
             </Badge>
           )}
           {t.pending && <SmallBadge>Pending</SmallBadge>}
-          {t.flow === 'spending' && credit && <SmallBadge className="text-positive">Refund</SmallBadge>}
+          {t.flow === 'spending' && credit && !part && <SmallBadge className="text-positive">Refund</SmallBadge>}
+          {(t.flow === 'payback' || part) && <SmallBadge className="text-positive">Payback</SmallBadge>}
           {t.flow === 'transfer_internal' && <SmallBadge>Transfer · not counted</SmallBadge>}
         </div>
         {fields.length > 0 && (
