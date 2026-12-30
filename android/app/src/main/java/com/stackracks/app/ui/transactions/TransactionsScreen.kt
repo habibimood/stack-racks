@@ -407,8 +407,19 @@ fun TransactionRow(
                 }
                 t.tag?.let { Pill("Tag: ${it.name}", MaterialTheme.colorScheme.onSurface, icon = "sell") }
                 if (t.pending) Pill("Pending", MaterialTheme.colorScheme.onSurfaceVariant)
-                if (t.flow == Transaction.Flow.spending && credit) Pill("Refund", MaterialTheme.money.positive)
+                val part = isPaybackPart(t)
+                if (t.flow == Transaction.Flow.spending && credit && !part) Pill("Refund", MaterialTheme.money.positive)
+                if (t.flow == Transaction.Flow.payback || part) Pill("Payback", MaterialTheme.money.positive)
                 if (t.flow == Transaction.Flow.transfer_internal) Pill("Transfer · not counted", MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // What a payback covers, what a purchase had paid back, and (in a report) a tag
+            // payback's share of this category.
+            listOfNotNull(
+                paidBackSummary(t)?.let { "Paid back: $it" },
+                paybackSummary(t)?.let { "Pays back: $it" },
+                if (isPaybackPart(t)) "Counts here: ${formatCents(t.countedCents, plusSign = true)}" else null,
+            ).forEach {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             t.notes?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)

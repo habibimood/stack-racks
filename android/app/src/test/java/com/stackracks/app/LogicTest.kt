@@ -6,6 +6,7 @@ import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthBudgetPeriod
 import com.stackracks.api.models.MonthBudgetTotals
 import com.stackracks.api.models.TagRef
+import com.stackracks.api.models.Transaction
 import com.stackracks.app.server.ServerUrlCheck
 import com.stackracks.app.server.checkServerUrl
 import com.stackracks.app.money.formatCents
@@ -32,17 +33,23 @@ import com.stackracks.app.ui.reports.budgetHeat
 import com.stackracks.app.ui.reports.heatLabel
 import com.stackracks.app.ui.reports.mixHex
 import com.stackracks.app.ui.transactions.CategoryFilter
+import com.stackracks.app.ui.transactions.PaybackMode
 import com.stackracks.app.ui.transactions.TagChange
 import com.stackracks.app.ui.transactions.TransactionDraft
+import com.stackracks.app.ui.transactions.canBePayback
 import com.stackracks.app.ui.transactions.cleanTagName
+import com.stackracks.app.ui.transactions.isPaybackPart
 import com.stackracks.app.ui.transactions.matchesCategory
 import com.stackracks.app.ui.transactions.matchesSearch
+import com.stackracks.app.ui.transactions.paidBackSummary
+import com.stackracks.app.ui.transactions.paybackSummary
 import com.stackracks.app.ui.transactions.tagChange
 import com.stackracks.app.ui.transactions.updateBody
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -208,6 +215,49 @@ class TransactionLogicTest {
             put("notes", JsonPrimitive("dinner"))
             put("tag_name", JsonPrimitive("Trip"))
         }, body)
+    }
+
+    @Test fun paybacksAreOfferedOnMoneyReceivedFromPeopleOnly() {
+        assertTrue(canBePayback(zelleIn(3, 30_000)))
+        assertFalse(canBePayback(txn(1, amountCents = -900)))
+        assertFalse(canBePayback(txn(2, amountCents = 500_000, flow = Transaction.Flow.income)))
+        val hotel = txn(5, amountCents = -90_000, merchantName = "Hilton")
+        // A payback that no longer applies can still be ended.
+        assertTrue(canBePayback(zelleIn(3, 30_000, payback = paybackFor(hotel, 0)).copy(flow = Transaction.Flow.excluded)))
+    }
+
+    @Test fun paybackSendsOnlyWhatChanges() {
+        val hotel = txn(5, amountCents = -90_000, merchantName = "Hilton")
+        val money = zelleIn(3, 30_000)
+        val draft = TransactionDraft.of(money)
+        assertEquals(PaybackMode.None, draft.payback)
+        assertNull(updateBody(money, draft.copy(payback = PaybackMode.Purchase))) // nothing picked yet
+        assertEquals(buildJsonObject { put("payback_for_id", JsonPrimitive(5L)) }, updateBody(money, draft.copy(payback = PaybackMode.Purchase, paybackFor = 5)))
+
+        val linked = zelleIn(3, 30_000, payback = paybackFor(hotel, 30_000), countedCents = 0)
+        val ld = TransactionDraft.of(linked)
+        assertEquals(PaybackMode.Purchase, ld.payback)
+        assertEquals(5L, ld.paybackFor)
+        assertNull(updateBody(linked, ld))
+        assertEquals(buildJsonObject { put("payback_for_id", JsonNull) }, updateBody(linked, ld.copy(payback = PaybackMode.None)))
+        assertEquals(buildJsonObject {
+            put("tag_name", JsonPrimitive("Trip"))
+            put("payback_tag", JsonPrimitive(true))
+        }, updateBody(linked, ld.copy(payback = PaybackMode.Tag, tag = "Trip")))
+
+        // Spending never sends payback fields.
+        assertNull(updateBody(hotel, TransactionDraft.of(hotel).copy(payback = PaybackMode.Tag)))
+    }
+
+    @Test fun paybackSummaries() {
+        val hotel = txn(5, amountCents = -90_000, merchantName = "Hilton", date = "2026-11-10")
+        assertEquals("\$250.00 of Hilton (Tue, Nov 10) · \$50.00 kept as received", paybackSummary(zelleIn(3, 30_000, payback = paybackFor(hotel, 25_000), countedCents = 5_000)))
+        assertEquals("For Hilton (Tue, Nov 10) · not counted right now", paybackSummary(zelleIn(3, 30_000, payback = paybackFor(hotel, 0))))
+        assertNull(paybackSummary(zelleIn(3, 30_000)))
+        assertEquals("\$900.00 · \$600.00 paid back · your share \$300.00", paidBackSummary(txn(5, amountCents = -90_000, paidBackCents = 60_000, countedCents = -30_000)))
+        assertNull(paidBackSummary(hotel))
+        assertTrue(isPaybackPart(zelleIn(3, 30_000, payback = paybackFor(hotel, 30_000)).copy(flow = Transaction.Flow.spending)))
+        assertFalse(isPaybackPart(txn(7, amountCents = 1_500)))
     }
 
     @Test fun ruleOnlyWithACategoryChange() {

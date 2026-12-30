@@ -8,6 +8,8 @@ import com.stackracks.api.models.BudgetGroup
 import com.stackracks.api.models.Category
 import com.stackracks.api.models.CategoryKind
 import com.stackracks.api.models.MonthBudgetCategoriesInner
+import com.stackracks.api.models.Payback
+import com.stackracks.api.models.PaybackTarget
 import com.stackracks.api.models.ReportView
 import com.stackracks.api.models.Settings
 import com.stackracks.api.models.Tag
@@ -31,12 +33,16 @@ fun txn(
     displayName: String? = null,
     merchantName: String? = null,
     notes: String? = null,
+    flow: Transaction.Flow = Transaction.Flow.spending,
+    payback: Payback? = null,
+    countedCents: Long = amountCents,
+    paidBackCents: Long = 0,
 ) = Transaction(
     id = id, accountId = 1, date = date, amountCents = amountCents, name = displayName ?: merchantName ?: name,
     description = "BANK TEXT $id", category = category,
     categorySource = if (category == null) null else Transaction.CategorySource.bank,
     categoryOverridden = false, ruleId = null, hidden = false, tag = tag, pending = false,
-    flow = Transaction.Flow.spending, transferMatchId = null, removed = false, source = Transaction.Source.plaid,
+    flow = flow, countedCents = countedCents, paidBackCents = paidBackCents, payback = payback, transferMatchId = null, removed = false, source = Transaction.Source.plaid,
     createdAt = "2026-11-10T00:00:00Z", updatedAt = "2026-11-10T00:00:00Z",
     merchantName = merchantName, displayName = displayName, notes = notes,
 )
@@ -61,4 +67,15 @@ fun bill(id: String, next: String, name: String = "Bill $id") = Bill(
     id = id, name = name, category = null, cadence = Bill.Cadence.monthly, occurrences = 3, typicalCents = 1_500,
     varies = false, monthlyCents = 1_500, yearlyCents = 18_000, firstDate = "2026-08-01", lastDate = "2026-11-01",
     lastCents = 1_500, nextDate = next,
+)
+
+/** Money received from a person (a Zelle in). */
+fun zelleIn(id: Long, cents: Long, tag: TagRef? = null, payback: Payback? = null, countedCents: Long = cents) = txn(
+    id, amountCents = cents, name = "Zelle $id", tag = tag, payback = payback, countedCents = countedCents,
+    flow = if (payback != null && payback.appliedCents > 0) Transaction.Flow.payback else Transaction.Flow.transfer_external,
+)
+
+fun paybackFor(target: Transaction, applied: Long) = Payback(
+    forTransaction = PaybackTarget(id = target.id, name = target.name, date = target.date, amountCents = target.amountCents),
+    tag = false, appliedCents = applied, parts = emptyList(),
 )

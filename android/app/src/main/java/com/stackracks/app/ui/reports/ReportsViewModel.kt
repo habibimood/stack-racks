@@ -24,6 +24,7 @@ import com.stackracks.app.server.userMessage
 import com.stackracks.app.ui.Load
 import com.stackracks.app.ui.dashboard.Slice
 import com.stackracks.app.ui.transactions.EditState
+import com.stackracks.app.ui.transactions.startEditing
 import com.stackracks.app.ui.transactions.TransactionDraft
 import com.stackracks.app.ui.transactions.updateBody
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -195,7 +196,7 @@ class ReportsViewModel @Inject constructor(
     // Editing a transaction from a report (category and the rest, like the web)
 
     fun startEdit(t: Transaction) {
-        _state.update { it.copy(editing = EditState(t, TransactionDraft.of(t))) }
+        startEditing(t, viewModelScope, finance) { change -> _state.update { it.copy(editing = change(it.editing)) } }
         if (_state.value.tags !is Load.Ready) loadTags()
     }
 
@@ -207,7 +208,7 @@ class ReportsViewModel @Inject constructor(
 
     fun saveEdit() {
         val edit = _state.value.editing ?: return
-        if (edit.saving) return
+        if (edit.saving || edit.draft.paybackBlocked) return
         val body = updateBody(edit.transaction, edit.draft) ?: return _state.update { it.copy(editing = null) }
         _state.update { it.copy(editing = edit.copy(saving = true)) }
         viewModelScope.launch {

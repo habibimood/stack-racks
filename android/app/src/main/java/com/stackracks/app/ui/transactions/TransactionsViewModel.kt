@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stackracks.api.models.Category
 import com.stackracks.api.models.CategoryKind
+import com.stackracks.api.models.PaybackTargetListTargetsInner
 import com.stackracks.api.models.Tag
 import com.stackracks.api.models.Transaction
 import com.stackracks.app.server.FinanceRepository
@@ -14,6 +15,7 @@ import com.stackracks.app.ui.Load
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +28,31 @@ data class EditState(
     val draft: TransactionDraft,
     val saving: Boolean = false,
     val error: String? = null,
+    /** The purchases a payback can be for; loaded only for money received from people. */
+    val paybackTargets: Load<List<PaybackTargetListTargetsInner>>? = null,
 )
+
+/** Starts editing [t]; for money received from a person, loads what it can pay back into the edit. */
+internal fun startEditing(
+    t: Transaction,
+    scope: CoroutineScope,
+    repo: FinanceRepository,
+    update: ((EditState?) -> EditState?) -> Unit,
+) {
+    val payback = canBePayback(t)
+    update { EditState(t, TransactionDraft.of(t), paybackTargets = if (payback) Load.Loading else null) }
+    if (!payback) return
+    scope.launch {
+        val loaded = try {
+            Load.Ready(repo.paybackTargets(t.id))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Load.Failed(e.userMessage())
+        }
+        update { e -> e?.takeIf { it.transaction.id == t.id }?.copy(paybackTargets = loaded) }
+    }
+}
 
 /** A bulk change waiting for the owner to confirm it. */
 data class BulkState(
@@ -189,7 +215,7 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
-    fun startEdit(t: Transaction) = _state.update { it.copy(editing = EditState(t, TransactionDraft.of(t))) }
+    fun startEdit(t: Transaction) = startEditing(t, viewModelScope, repo) { change -> _state.update { it.copy(editing = change(it.editing)) } }
 
     fun updateDraft(change: (TransactionDraft) -> TransactionDraft) = _state.update { s ->
         s.copy(editing = s.editing?.let { e -> e.copy(draft = change(e.draft), error = null) })
@@ -199,7 +225,7 @@ class TransactionsViewModel @Inject constructor(
 
     fun saveEdit() {
         val edit = _state.value.editing ?: return
-        if (edit.saving) return
+        if (edit.saving || edit.draft.paybackBlocked) return
         val body = updateBody(edit.transaction, edit.draft)
         if (body == null) return _state.update { it.copy(editing = null) }
         _state.update { it.copy(editing = edit.copy(saving = true, error = null)) }
@@ -210,8 +236,10 @@ class TransactionsViewModel @Inject constructor(
                     val list = (s.transactions as? Load.Ready)?.value?.map { if (it.id == updated.id) updated else it }
                     s.copy(editing = null, transactions = list?.let { Load.Ready(it) } ?: s.transactions)
                 }
-                // A rule or a new tag can change other rows and the tag list: reload quietly.
-                if (body.containsKey("create_rule") || body.containsKey("tag_name")) refresh()
+                // A rule, a new tag, or a payback can change other rows and the tag list: reload quietly.
+                if (body.containsKey("create_rule") || body.containsKey("tag_name") ||
+                    body.containsKey("payback_for_id") || body.containsKey("payback_tag")
+                ) refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -14,6 +14,7 @@ import com.stackracks.api.models.Goals
 import com.stackracks.api.models.LoginRequest
 import com.stackracks.api.models.MonthBudget
 import com.stackracks.api.models.MonthlyReport
+import com.stackracks.api.models.PaybackTargetListTargetsInner
 import com.stackracks.api.models.Recurring
 import com.stackracks.api.models.Settings
 import com.stackracks.api.models.Tag
@@ -74,6 +75,9 @@ interface FinanceRepository {
     suspend fun tags(): List<Tag>
     suspend fun updateTransaction(id: Long, body: JsonObject): Transaction
 
+    /** The purchases the money received in transaction [id] can pay back, newest first. */
+    suspend fun paybackTargets(id: Long): List<PaybackTargetListTargetsInner>
+
     /** POST /transactions/bulk; returns how many changed. */
     suspend fun bulkUpdate(body: JsonObject): Int
 }
@@ -115,6 +119,8 @@ class ApiFinanceRepository @Inject constructor(
 
     override suspend fun updateTransaction(id: Long, body: JsonObject) =
         apiCall { editApi.updateTransaction(id, body) }
+
+    override suspend fun paybackTargets(id: Long) = apiCall { transactionsApi.listPaybackTargets(id) }.targets
 
     override suspend fun bulkUpdate(body: JsonObject): Int = apiCall { editApi.bulkUpdate(body) }.updated
 }
