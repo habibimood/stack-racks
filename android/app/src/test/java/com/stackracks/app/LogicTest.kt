@@ -32,7 +32,12 @@ import com.stackracks.app.ui.reports.Heat
 import com.stackracks.app.ui.reports.budgetHeat
 import com.stackracks.app.ui.reports.heatLabel
 import com.stackracks.app.ui.reports.mixHex
+import com.stackracks.app.ui.transactions.CashLineDraft
 import com.stackracks.app.ui.transactions.CategoryFilter
+import com.stackracks.app.ui.transactions.cashLineUpdateBody
+import com.stackracks.app.ui.transactions.cashRoom
+import com.stackracks.app.ui.transactions.cashSummary
+import com.stackracks.app.ui.transactions.isCashLinePart
 import com.stackracks.app.ui.transactions.PaybackMode
 import com.stackracks.app.ui.transactions.TagChange
 import com.stackracks.app.ui.transactions.TransactionDraft
@@ -260,6 +265,37 @@ class TransactionLogicTest {
         assertFalse(isPaybackPart(txn(7, amountCents = 1_500)))
     }
 
+    @Test fun cashLinesSumUpAndFit() {
+        val w = atm(7, 20_000, cashLines = 14_000)
+        assertEquals("\$200.00 · \$140.00 accounted for · \$60.00 left", cashSummary(w))
+        assertNull(cashSummary(atm(8, 20_000)))
+        val lines = listOf(cashEntry(1, 6_000, "Taxi", withdrawalId = 7), cashEntry(2, 8_000, "Food", withdrawalId = 7))
+        assertEquals(6_000L, cashRoom(w, lines))
+        // Someone paid back $50 of it: only $150 can be cash spending.
+        assertEquals(1_000L, cashRoom(atm(7, 20_000, paidBack = 5_000), lines))
+        assertEquals("\$200.00 · \$50.00 paid back · your share \$150.00", paidBackSummary(atm(7, 20_000, cashLines = 14_000, paidBack = 5_000)))
+
+        val d = CashLineDraft.new(w)
+        assertEquals(w.date, d.date)
+        assertFalse(d.valid(6_000))
+        val ok = d.copy(amount = "60", description = "Tip", categoryId = 8)
+        assertTrue(ok.valid(6_000))
+        assertFalse(ok.valid(5_999))
+        assertEquals("At most \$59.99.", ok.amountError(5_999))
+        assertEquals("Enter an amount like 12.50.", ok.copy(amount = "6x").amountError(6_000))
+        assertNull(ok.copy(amount = "").amountError(6_000))
+        assertFalse(ok.copy(categoryId = null).valid(6_000))
+
+        val taxi = cashEntry(1, 6_000, "Taxi", date = "2026-11-29", withdrawalId = 7, category = food)
+        assertNull(cashLineUpdateBody(taxi, CashLineDraft.of(taxi)))
+        assertEquals(buildJsonObject {
+            put("amount_cents", JsonPrimitive(7_000L))
+            put("category_id", JsonPrimitive(9L))
+        }, cashLineUpdateBody(taxi, CashLineDraft.of(taxi).copy(amount = "70.00", categoryId = 9)))
+        assertTrue(isCashLinePart(w.copy(cashLine = com.stackracks.api.models.CashLineRef(1, "Taxi", "2026-11-29"))))
+        assertFalse(isCashLinePart(w))
+    }
+
     @Test fun ruleOnlyWithACategoryChange() {
         val t = txn(1, category = food)
         assertNull(updateBody(t, TransactionDraft.of(t).copy(createRule = true)))
@@ -322,7 +358,7 @@ class ReportLogicTest {
     }
 
     @Test fun cashEditSendsOnlyWhatChanged() {
-        val e = com.stackracks.api.models.CashEntry(1, 2, "2026-11-01", 1_250, "Taxi", "airport", "", "")
+        val e = cashEntry(1, 1_250, "Taxi", date = "2026-11-01", tagId = 2, notes = "airport")
         val d = com.stackracks.app.ui.reports.CashDraft.of(e)
         assertNull(com.stackracks.app.ui.reports.cashUpdateBody(e, d))
         assertEquals(
@@ -407,7 +443,7 @@ class RecurringLogicTest {
 class TagReportLogicTest {
     private fun report(includeCash: Boolean, cash: Long, categories: List<CategoryTotal>) = com.stackracks.api.models.TagReport(
         tag(2, "Vegas"), includeCash, categories.sumOf { it.amountCents }, cash, categories.sumOf { it.amountCents } + cash, categories, emptyList(),
-        if (cash > 0) listOf(com.stackracks.api.models.CashEntry(9, 2, "2026-11-04", cash, "Taxi", null, "", "")) else emptyList(),
+        if (cash > 0) listOf(cashEntry(9, cash, "Taxi", date = "2026-11-04", tagId = 2)) else emptyList(),
     )
 
     @Test fun categoriesAndCashShareTheTotal() {

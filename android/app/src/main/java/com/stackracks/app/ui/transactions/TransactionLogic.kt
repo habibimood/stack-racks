@@ -95,7 +95,7 @@ fun paybackMode(t: Transaction): PaybackMode = when {
 /** "$900.00 · $600.00 paid back · your share $300.00" for a purchase others paid back. */
 fun paidBackSummary(t: Transaction): String? {
     if (t.paidBackCents == 0L) return null
-    return "${formatCents(-t.amountCents)} · ${formatCents(t.paidBackCents)} paid back · your share ${formatCents(-t.countedCents)}"
+    return "${formatCents(-t.amountCents)} · ${formatCents(t.paidBackCents)} paid back · your share ${formatCents(-(t.amountCents + t.paidBackCents))}"
 }
 
 /** What a payback pays back, e.g. "$250.00 of Hilton (Tue, Nov 10) · $150.00 kept as received". */

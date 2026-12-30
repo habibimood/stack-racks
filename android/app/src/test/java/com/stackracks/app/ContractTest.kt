@@ -12,6 +12,7 @@ import com.stackracks.app.server.ApiAuthRepository
 import com.stackracks.app.server.ApiFinanceRepository
 import com.stackracks.app.server.ApiJson
 import com.stackracks.app.server.AuthInterceptor
+import com.stackracks.app.server.ManualApi
 import com.stackracks.app.server.ServerInterceptor
 import com.stackracks.app.server.TransactionEditApi
 import com.stackracks.app.money.currentMonth
@@ -57,7 +58,7 @@ class ContractTest {
         val repo = ApiFinanceRepository(
             r.create(AccountsApi::class.java), r.create(BudgetsApi::class.java), r.create(GoalsApi::class.java),
             r.create(RecurringApi::class.java), r.create(ReportsApi::class.java), r.create(SettingsApi::class.java),
-            r.create(TransactionsApi::class.java), r.create(TransactionEditApi::class.java),
+            r.create(TransactionsApi::class.java), r.create(TransactionEditApi::class.java), r.create(ManualApi::class.java),
         )
         val month = currentMonth()
         // Counts only: no names or amounts in test output.

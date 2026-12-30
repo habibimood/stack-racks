@@ -5,6 +5,8 @@ import com.stackracks.api.models.AccountType
 import com.stackracks.api.models.Balance
 import com.stackracks.api.models.Bill
 import com.stackracks.api.models.BudgetGroup
+import com.stackracks.api.models.CashEntry
+import com.stackracks.api.models.CashLineRef
 import com.stackracks.api.models.Category
 import com.stackracks.api.models.CategoryKind
 import com.stackracks.api.models.MonthBudgetCategoriesInner
@@ -37,12 +39,16 @@ fun txn(
     payback: Payback? = null,
     countedCents: Long = amountCents,
     paidBackCents: Long = 0,
+    cashWithdrawal: Boolean = false,
+    cashLinesCents: Long = 0,
+    cashLine: CashLineRef? = null,
 ) = Transaction(
     id = id, accountId = 1, date = date, amountCents = amountCents, name = displayName ?: merchantName ?: name,
     description = "BANK TEXT $id", category = category,
     categorySource = if (category == null) null else Transaction.CategorySource.bank,
     categoryOverridden = false, ruleId = null, hidden = false, tag = tag, pending = false,
-    flow = flow, countedCents = countedCents, paidBackCents = paidBackCents, payback = payback, transferMatchId = null, removed = false, source = Transaction.Source.plaid,
+    flow = flow, countedCents = countedCents, paidBackCents = paidBackCents, payback = payback,
+    cashWithdrawal = cashWithdrawal, cashLinesCents = cashLinesCents, cashLine = cashLine, transferMatchId = null, removed = false, source = Transaction.Source.plaid,
     createdAt = "2026-11-10T00:00:00Z", updatedAt = "2026-11-10T00:00:00Z",
     merchantName = merchantName, displayName = displayName, notes = notes,
 )
@@ -78,4 +84,25 @@ fun zelleIn(id: Long, cents: Long, tag: TagRef? = null, payback: Payback? = null
 fun paybackFor(target: Transaction, applied: Long) = Payback(
     forTransaction = PaybackTarget(id = target.id, name = target.name, date = target.date, amountCents = target.amountCents),
     tag = false, appliedCents = applied, parts = emptyList(),
+)
+
+fun cashEntry(
+    id: Long,
+    cents: Long,
+    description: String,
+    date: String = "2026-11-28",
+    tagId: Long? = null,
+    withdrawalId: Long? = null,
+    category: Category? = null,
+    applied: Long = if (withdrawalId != null) cents else 0,
+    notes: String? = null,
+) = CashEntry(
+    id = id, tagId = tagId, withdrawalId = withdrawalId, category = category, date = date, amountCents = cents,
+    appliedCents = applied, description = description, notes = notes, createdAt = "", updatedAt = "",
+)
+
+/** A cash withdrawal from checking, with cashLines already counted. */
+fun atm(id: Long, cents: Long, cashLines: Long = 0, paidBack: Long = 0) = txn(
+    id, amountCents = -cents, name = "ATM $id", cashWithdrawal = true, cashLinesCents = cashLines,
+    paidBackCents = paidBack, countedCents = -cents + paidBack + cashLines,
 )
