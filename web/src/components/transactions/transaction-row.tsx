@@ -1,6 +1,7 @@
 import { Pencil, Tag } from 'lucide-react'
 import { useState } from 'react'
 
+import { CashLinesField } from '@/components/cash-lines-field'
 import { TransactionEditForm } from '@/components/transaction-edit-form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,8 +11,10 @@ import { formatCents } from '@/lib/money'
 import { formatDay } from '@/lib/month'
 import { UNCATEGORIZED_COLOR } from '@/lib/report-chart'
 import {
+  cashSummary,
   categorySourceLabel,
   detailedCategoryLabel,
+  isCashLinePart,
   isPaybackPart,
   paidBackSummary,
   paybackSummary,
@@ -41,14 +44,20 @@ export function TransactionRow({
   onSelectChange?: (selected: boolean) => void
 }) {
   const [editing, setEditing] = useState(false)
-  const title = t.display_name ?? t.merchant_name ?? t.name
-  const credit = t.amount_cents > 0
+  const bankTitle = t.display_name ?? t.merchant_name ?? t.name
+  // A report's copy for one cash line shows the line; it is edited on its
+  // withdrawal.
+  const line = t.cash_line ?? null
+  const title = line ? line.description : bankTitle
+  const shownCents = line ? t.counted_cents : t.amount_cents
+  const credit = shownCents > 0
   const color = t.category?.color ?? UNCATEGORIZED_COLOR
 
   const fields: [string, string][] = []
   // With a name of the user's own, keep the bank's name in view.
-  if (t.display_name) fields.push(['Bank name', t.merchant_name ?? t.description])
-  if (details) {
+  if (line) fields.push(['Cash from', `${bankTitle} · ${formatCents(-t.amount_cents)} on ${formatDay(t.date)}`])
+  else if (t.display_name) fields.push(['Bank name', t.merchant_name ?? t.description])
+  if (details && !line) {
     if (t.merchant_name && t.merchant_name !== title && !t.display_name) fields.push(['Merchant', t.merchant_name])
     // Already shown as "Bank name" when the bank gave no merchant.
     const shownAsBankName = t.display_name && !t.merchant_name
@@ -66,6 +75,8 @@ export function TransactionRow({
   // A tag payback listed under one of the categories it lowers.
   const part = isPaybackPart(t)
   if (part) fields.push(['Counts here', formatCents(t.counted_cents, { plusSign: true })])
+  const cash = line ? null : cashSummary(t)
+  if (cash) fields.push(['Cash spending', cash])
   if (t.notes) fields.push(['Notes', t.notes])
 
   return (
@@ -85,22 +96,24 @@ export function TransactionRow({
           <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{title}</p>
           <div className="flex shrink-0 items-center gap-1">
             <p className={cn('text-sm font-medium tabular-nums', credit && 'text-positive')}>
-              {formatCents(t.amount_cents, { plusSign: true })}
+              {formatCents(shownCents, { plusSign: true })}
             </p>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground -my-1 size-7"
-              aria-label={`Edit ${title}`}
-              aria-haspopup="dialog"
-              onClick={() => setEditing(true)}
-            >
-              <Pencil className="size-3.5" />
-            </Button>
+            {!line && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground -my-1 size-7"
+                aria-label={`Edit ${title}`}
+                aria-haspopup="dialog"
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+            )}
           </div>
         </div>
         <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
-          <span>{formatDay(t.date)}</span>
+          <span>{formatDay(line ? line.date : t.date)}</span>
           {account && <span>· {account}</span>}
           {showCategory && (
             <>
@@ -119,7 +132,10 @@ export function TransactionRow({
             </Badge>
           )}
           {t.pending && <SmallBadge>Pending</SmallBadge>}
-          {t.flow === 'spending' && credit && !part && <SmallBadge className="text-positive">Refund</SmallBadge>}
+          {t.flow === 'spending' && credit && !part && !line && (
+            <SmallBadge className="text-positive">Refund</SmallBadge>
+          )}
+          {isCashLinePart(t) && <SmallBadge>Cash</SmallBadge>}
           {(t.flow === 'payback' || part) && <SmallBadge className="text-positive">Payback</SmallBadge>}
           {t.flow === 'transfer_internal' && <SmallBadge>Transfer · not counted</SmallBadge>}
         </div>
@@ -146,6 +162,7 @@ export function TransactionRow({
             </DialogDescription>
           </DialogHeader>
           <TransactionEditForm t={t} onDone={() => setEditing(false)} />
+          {t.cash_withdrawal && <CashLinesField t={t} />}
         </DialogContent>
       </Dialog>
     </li>

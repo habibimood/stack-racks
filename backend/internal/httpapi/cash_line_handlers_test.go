@@ -116,7 +116,7 @@ func TestCashLines(t *testing.T) {
 	}
 	mustJSON(t, e.api.do("GET", "/api/v1/reports/monthly/transactions?month=2026-11&flow=spending&category_id="+travel, e.tok, "").body, &detail)
 	if detail.Total != 6000 || len(detail.Transactions) != 1 || detail.Transactions[0].CashLine == nil ||
-		detail.Transactions[0].CashLine.EntryID != taxi.ID || detail.Transactions[0].Name != "Taxi" || detail.Transactions[0].ID != w.ID {
+		detail.Transactions[0].CashLine.EntryID != taxi.ID || detail.Transactions[0].CashLine.Description != "Taxi" || detail.Transactions[0].ID != w.ID {
 		t.Errorf("travel detail: %+v", detail)
 	}
 

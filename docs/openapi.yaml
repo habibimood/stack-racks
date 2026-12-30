@@ -2270,7 +2270,7 @@ components:
             amount_cents for most transactions. In a monthly report's category transactions, a
             tag payback appears once per category it lowers, with that category's share here,
             and a withdrawal appears once more per cash line (cash_line set), with the line's
-            category, description as name, and amount here.
+            category, and its amount here.
         paid_back_cents:
           type: integer
           format: int64

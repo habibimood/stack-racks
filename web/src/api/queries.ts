@@ -485,9 +485,38 @@ export function useTagReport(tagId: number | null, accountIds: number[] | null, 
 }
 
 /** Cash entries live only in tag reports, so only tags need refreshing. */
+// Cash entries can be cash lines on a withdrawal, which count in reports and
+// budgets too, so every cash change refreshes those as well as tag reports.
 function useInvalidateTagReports() {
   const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: queryKeys.tags })
+  return () =>
+    Promise.all(
+      [queryKeys.tags, queryKeys.reports, queryKeys.budgets, queryKeys.transactions].map((queryKey) =>
+        qc.invalidateQueries({ queryKey }),
+      ),
+    )
+}
+
+/** A withdrawal's cash lines (cash spending added to it). */
+export function useWithdrawalCash(transactionId: number) {
+  return useQuery({
+    queryKey: [...queryKeys.transactions, 'cash', transactionId] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/transactions/{transactionId}/cash-entries', { params: { path: { transactionId } } }),
+      ).then((r) => r.cash_entries),
+  })
+}
+
+export function useCreateCashLine() {
+  const invalidate = useInvalidateTagReports()
+  return useMutation({
+    mutationFn: ({ transactionId, body }: { transactionId: number; body: Schemas['CashEntryCreate'] }) =>
+      unwrap(
+        api.POST('/api/v1/transactions/{transactionId}/cash-entries', { params: { path: { transactionId } }, body }),
+      ),
+    onSuccess: invalidate,
+  })
 }
 
 export function useCreateCashEntry() {

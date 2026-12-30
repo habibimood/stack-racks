@@ -1,5 +1,8 @@
 import {
   canBePayback,
+  cashRoom,
+  cashSummary,
+  isCashLinePart,
   detailedCategoryLabel,
   isPaybackPart,
   paidBackSummary,
@@ -128,5 +131,22 @@ describe('paybacks', () => {
   it('tells tag payback parts apart from refunds', () => {
     expect(isPaybackPart({ ...forTag, flow: 'spending' })).toBe(true)
     expect(isPaybackPart(txn(7, '2026-11-10', 1500))).toBe(false)
+  })
+})
+
+describe('cash lines', () => {
+  it('sums up what a withdrawal accounts for and what room is left', () => {
+    const atm = txn(7, '2026-11-28', -20000, { cash_withdrawal: true, cash_lines_cents: 14000, counted_cents: -6000 })
+    expect(cashSummary(atm)).toBe('$200.00 · $140.00 accounted for · $60.00 left')
+    expect(cashSummary(txn(8, '2026-11-28', -20000))).toBeNull()
+    expect(cashRoom(atm, [6000, 8000])).toBe(6000)
+    // Someone paid back $50 of it: only $150 can be cash spending.
+    expect(cashRoom({ ...atm, paid_back_cents: 5000 }, [6000, 8000])).toBe(1000)
+    // A purchase paid back in part still shows its own share.
+    expect(paidBackSummary({ ...atm, paid_back_cents: 5000, counted_cents: -1000 })).toBe(
+      '$200.00 · $50.00 paid back · your share $150.00',
+    )
+    expect(isCashLinePart(atm)).toBe(false)
+    expect(isCashLinePart({ ...atm, cash_line: { entry_id: 1, description: 'Taxi', date: '2026-11-29' } })).toBe(true)
   })
 })

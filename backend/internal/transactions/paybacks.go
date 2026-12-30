@@ -278,7 +278,7 @@ func (st paybackState) apply(txns []Transaction) {
 // ForReports returns txns with every tag payback followed by one copy per
 // category it lowers (PaybackPart, flow spending, the part's category and
 // share), and every withdrawal with cash lines followed by one copy per line
-// (CashLine, the line's category, description and amount), so report code can
+// (CashLine, the line's category and amount), so report code can
 // add up spending by category without knowing about paybacks or cash. Use
 // CountedCents, not AmountCents, when adding up.
 func ForReports(txns []Transaction) []Transaction {
@@ -289,7 +289,6 @@ func ForReports(txns []Transaction) []Transaction {
 			for _, l := range t.CashLines {
 				c := t
 				c.Category = l.Category
-				c.Name = l.Description
 				c.CashLine = &l
 				c.PartCents = -l.Cents
 				c.CashLines, c.CashLinesCents, c.PaidBackCents = nil, 0, 0

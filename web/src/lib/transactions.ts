@@ -125,7 +125,23 @@ export function paybackChange(
 /** "$900.00 · $600.00 paid back · your share $300.00" for a purchase others paid back. */
 export function paidBackSummary(t: Transaction): string | null {
   if (!t.paid_back_cents) return null
-  return `${formatCents(-t.amount_cents)} · ${formatCents(t.paid_back_cents)} paid back · your share ${formatCents(-t.counted_cents)}`
+  return `${formatCents(-t.amount_cents)} · ${formatCents(t.paid_back_cents)} paid back · your share ${formatCents(-(t.amount_cents + t.paid_back_cents))}`
+}
+
+/** A report's copy of a withdrawal that stands for one of its cash lines. */
+export function isCashLinePart(t: Transaction): boolean {
+  return t.cash_line != null
+}
+
+/** "$200.00 · $140.00 accounted for · $60.00 left" for a withdrawal with cash lines. */
+export function cashSummary(t: Transaction): string | null {
+  if (!t.cash_lines_cents) return null
+  return `${formatCents(-t.amount_cents)} · ${formatCents(t.cash_lines_cents)} accounted for · ${formatCents(Math.max(-t.counted_cents, 0))} left`
+}
+
+/** How much more cash spending a withdrawal can take, given its lines' amounts. */
+export function cashRoom(t: Transaction, lineCents: number[]): number {
+  return -(t.amount_cents + t.paid_back_cents) - lineCents.reduce((a, b) => a + b, 0)
 }
 
 /** What a payback pays back, e.g. "$250.00 of Hilton (Nov 10) · $150.00 kept as received". */
