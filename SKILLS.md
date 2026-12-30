@@ -48,7 +48,7 @@ The development playbook: how things are built in this project, for human contri
 
 1. Define the report in the OpenAPI spec (inputs: month and optional account filter).
 2. Compute it in SQL or Go on the server. Exclude transfers and card payments between *linked* accounts from spending; unpaired money out (unlinked card, Zelle sent) is spending (see `internal/transfers`).
-3. Test with a small fixture that includes a transfer, a card payment, a refund, a hidden transaction, and a removed transaction. (Split transactions are not supported.)
+3. Test with a small fixture that includes a transfer, a card payment, a refund, a hidden transaction, and a removed transaction. Add up `CountedCents()`, not `AmountCents`, and read through `transactions.Service.Counted` so paybacks apply (the only splits; see `docs/data-model.md`).
 4. Clients render the response; no calculation in the UI.
 
 ## Recipe: add a web screen
