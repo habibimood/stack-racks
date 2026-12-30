@@ -730,11 +730,37 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Edit a transaction's category, display name, notes, hidden flag, or tag
+         * Edit a transaction's category, display name, notes, hidden flag, tag, or payback
          * @description Transactions come from the bank and are otherwise read-only. Sending any
-         *     other field returns 400. Bank re-syncs never overwrite these edits.
+         *     other field returns 400. Bank re-syncs never overwrite these edits; a
+         *     posted transaction keeps the edits of the pending one it replaces,
+         *     including paybacks pointing at it.
          */
         patch: operations["updateTransaction"];
+        trace?: never;
+    };
+    "/api/v1/transactions/{transactionId}/payback-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Purchases that money received from a person can pay back
+         * @description Spending (money out, not hidden or removed) from a year before the
+         *     transaction to 60 days after it, newest first, at most 300. 400 when
+         *     the transaction isn't money received from people.
+         */
+        get: operations["listPaybackTargets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/reports/monthly": {
@@ -1218,10 +1244,22 @@ export interface components {
             tag: components["schemas"]["TagRef"] | null;
             pending: boolean;
             /**
-             * @description How this transaction counts in reports, decided by the server. `spending`: counts toward spending (positive amounts are refunds and offset it). Includes money leaving for an account that is not linked: card payments to unlinked cards, Zelle sent to people, transfers to other banks. `income`: counts as income. `transfer_internal`: money between your own linked accounts, including card payments paired with a linked card (the card purchases are the spending); not counted. `transfer_external`: money received from other people (e.g. Zelle); not income, but counted in net cash flow. `excluded`: hidden or removed.
+             * @description How this transaction counts in reports, decided by the server. `spending`: counts toward spending (positive amounts are refunds and offset it). Includes money leaving for an account that is not linked: card payments to unlinked cards, Zelle sent to people, transfers to other banks. `income`: counts as income. `transfer_internal`: money between your own linked accounts, including card payments paired with a linked card (the card purchases are the spending); not counted. `transfer_external`: money received from other people (e.g. Zelle); not income, but counted in net cash flow. `payback`: money received from a person that pays back a purchase or a tag (see `payback`). The part that applies lowers that spending instead; the rest (`counted_cents`) still counts as received from people. `excluded`: hidden or removed.
              * @enum {string}
              */
-            flow: "spending" | "income" | "transfer_internal" | "transfer_external" | "excluded";
+            flow: "spending" | "income" | "transfer_internal" | "transfer_external" | "payback" | "excluded";
+            /**
+             * Format: int64
+             * @description What this transaction adds up to in reports, with the sign of amount_cents: a purchase less what was paid back (paid_back_cents), or money received less what went to a payback. Equals amount_cents for most transactions. In a monthly report's category transactions, a tag payback appears once per category it lowers, with that category's share here.
+             */
+            counted_cents: number;
+            /**
+             * Format: int64
+             * @description On a purchase: how much money received from people pays it back (positive; 0 when nothing does). It lowers the purchase's spending in its own month and category.
+             */
+            paid_back_cents: number;
+            /** @description Set on money received from a person that is marked as a payback, for a purchase or for its own tag. Null otherwise. */
+            payback: components["schemas"]["Payback"] | null;
             /**
              * Format: int64
              * @description The other side of an internal transfer (same amount, opposite sign, another account, within 5 days). Set by the server; changing a side's category to a non-transfer category unpairs it.
@@ -1237,6 +1275,50 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        Payback: {
+            /** @description The purchase it pays back; null for a tag payback. */
+            for_transaction: components["schemas"]["PaybackTarget"] | null;
+            /** @description Pays back the transaction's tag: its spending is lowered across the tag's categories, in proportion to what was spent in each, in this transaction's month. */
+            tag: boolean;
+            /**
+             * Format: int64
+             * @description How much of this money pays something back (positive). Several paybacks fill a purchase oldest first; a tag can't go below zero. Whatever doesn't fit still counts as received from people. 0 when the payback doesn't apply (the purchase is hidden or removed, the tag has no spending, or this money no longer counts as received from people).
+             */
+            applied_cents: number;
+            /** @description A tag payback's applied_cents split over the tag's categories; empty otherwise. */
+            parts: {
+                /** @description Null for uncategorized spending. */
+                category: components["schemas"]["Category"] | null;
+                /**
+                 * Format: int64
+                 * @description Positive.
+                 */
+                cents: number;
+            }[];
+        };
+        PaybackTarget: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description Negative (money out).
+             */
+            amount_cents: number;
+        };
+        PaybackTargetList: {
+            /** @description Newest first. */
+            targets: {
+                transaction: components["schemas"]["Transaction"];
+                /**
+                 * Format: int64
+                 * @description What other paybacks don't cover yet (positive; can be 0). This transaction's own share is not subtracted.
+                 */
+                remaining_cents: number;
+            }[];
         };
         TransactionList: {
             transactions: components["schemas"]["Transaction"][];
@@ -1262,6 +1344,13 @@ export interface components {
             tag_id?: number | null;
             /** @description Tag by name, ignoring case and extra spaces; a name no tag has creates the tag. */
             tag_name?: string;
+            /**
+             * Format: int64
+             * @description Marks money received from a person (flow transfer_external) as paying back this purchase (a transaction whose flow is spending, money out); clears payback_tag. null ends the payback. 400 for any other transaction, or with payback_tag true.
+             */
+            payback_for_id?: number | null;
+            /** @description true marks money received from a person as paying back its own tag (it must have one, possibly set in the same request); clears payback_for_id. false ends a tag payback. Removing the tag also ends it. */
+            payback_tag?: boolean;
         };
         BulkTransactionUpdate: {
             transaction_ids: number[];
@@ -3385,6 +3474,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listPaybackTargets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transactionId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The purchases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaybackTargetList"];
                 };
             };
             400: components["responses"]["BadRequest"];

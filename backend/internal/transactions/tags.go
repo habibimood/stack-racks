@@ -314,13 +314,15 @@ func (s *Service) BulkUpdate(ctx context.Context, in BulkInput) (int, error) {
 // userFields starts an update from the row's current user-editable fields.
 func userFields(row db.Transaction, now string) db.UpdateTransactionUserFieldsParams {
 	return db.UpdateTransactionUserFieldsParams{
-		CategoryID:  row.CategoryID,
-		DisplayName: row.DisplayName,
-		Notes:       row.Notes,
-		Hidden:      row.Hidden,
-		TagID:       row.TagID,
-		Now:         now,
-		ID:          row.ID,
+		CategoryID:   row.CategoryID,
+		DisplayName:  row.DisplayName,
+		Notes:        row.Notes,
+		Hidden:       row.Hidden,
+		TagID:        row.TagID,
+		PaybackForID: row.PaybackForID,
+		PaybackTag:   row.PaybackTag,
+		Now:          now,
+		ID:           row.ID,
 	}
 }
 
@@ -521,11 +523,13 @@ func (s *Service) TagReport(ctx context.Context, tagID int64, accountIDs []int64
 	rep := TagReport{Tag: tag, Transactions: txns, CashEntries: []CashEntry{}}
 
 	byCategory := map[int64]int{} // category id (0 = none) -> index
-	for _, t := range txns {
+	// Purchases count less what was paid back; a tag payback lowers the
+	// categories it is split over (ForReports).
+	for _, t := range ForReports(txns) {
 		if t.Flow != transfers.FlowSpending {
 			continue
 		}
-		rep.SpendingCents -= t.AmountCents
+		rep.SpendingCents -= t.CountedCents()
 		var key int64
 		if t.Category != nil {
 			key = t.Category.ID
@@ -536,7 +540,7 @@ func (s *Service) TagReport(ctx context.Context, tagID int64, accountIDs []int64
 			byCategory[key] = i
 			rep.Categories = append(rep.Categories, TagCategoryTotal{Category: t.Category})
 		}
-		rep.Categories[i].SpendingCents -= t.AmountCents
+		rep.Categories[i].SpendingCents -= t.CountedCents()
 		rep.Categories[i].TransactionCount++
 	}
 	sortCategoryTotals(rep.Categories)

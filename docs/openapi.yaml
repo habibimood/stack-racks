@@ -1253,10 +1253,12 @@ paths:
     patch:
       tags: [transactions]
       operationId: updateTransaction
-      summary: Edit a transaction's category, display name, notes, hidden flag, or tag
+      summary: Edit a transaction's category, display name, notes, hidden flag, tag, or payback
       description: |
         Transactions come from the bank and are otherwise read-only. Sending any
-        other field returns 400. Bank re-syncs never overwrite these edits.
+        other field returns 400. Bank re-syncs never overwrite these edits; a
+        posted transaction keeps the edits of the pending one it replaces,
+        including paybacks pointing at it.
       requestBody:
         required: true
         content:
@@ -1270,6 +1272,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Transaction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/transactions/{transactionId}/payback-targets:
+    parameters:
+      - name: transactionId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      tags: [transactions]
+      operationId: listPaybackTargets
+      summary: Purchases that money received from a person can pay back
+      description: |
+        Spending (money out, not hidden or removed) from a year before the
+        transaction to 60 days after it, newest first, at most 300. 400 when
+        the transaction isn't money received from people.
+      responses:
+        '200':
+          description: The purchases
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaybackTargetList'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2088,7 +2123,7 @@ components:
 
     Transaction:
       type: object
-      required: [id, account_id, date, amount_cents, name, description, category, category_source, category_overridden, rule_id, hidden, tag, pending, flow, transfer_match_id, removed, source, created_at, updated_at]
+      required: [id, account_id, date, amount_cents, name, description, category, category_source, category_overridden, rule_id, hidden, tag, pending, flow, counted_cents, paid_back_cents, payback, transfer_match_id, removed, source, created_at, updated_at]
       properties:
         id: {type: integer, format: int64}
         account_id: {type: integer, format: int64}
@@ -2148,7 +2183,7 @@ components:
         pending: {type: boolean}
         flow:
           type: string
-          enum: [spending, income, transfer_internal, transfer_external, excluded]
+          enum: [spending, income, transfer_internal, transfer_external, payback, excluded]
           description: >-
             How this transaction counts in reports, decided by the server.
             `spending`: counts toward spending (positive amounts are refunds and offset it). Includes
@@ -2159,7 +2194,32 @@ components:
             paired with a linked card (the card purchases are the spending); not counted.
             `transfer_external`: money received from other people (e.g. Zelle); not income, but
             counted in net cash flow.
+            `payback`: money received from a person that pays back a purchase or a tag (see
+            `payback`). The part that applies lowers that spending instead; the rest
+            (`counted_cents`) still counts as received from people.
             `excluded`: hidden or removed.
+        counted_cents:
+          type: integer
+          format: int64
+          description: >-
+            What this transaction adds up to in reports, with the sign of amount_cents: a purchase
+            less what was paid back (paid_back_cents), or money received less what went to a
+            payback. Equals amount_cents for most transactions. In a monthly report's category
+            transactions, a tag payback appears once per category it lowers, with that
+            category's share here.
+        paid_back_cents:
+          type: integer
+          format: int64
+          description: >-
+            On a purchase: how much money received from people pays it back (positive; 0 when
+            nothing does). It lowers the purchase's spending in its own month and category.
+        payback:
+          description: >-
+            Set on money received from a person that is marked as a payback, for a purchase or
+            for its own tag. Null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/Payback'
+            - type: 'null'
         transfer_match_id:
           type: [integer, 'null']
           format: int64
@@ -2174,6 +2234,71 @@ components:
         source: {type: string, enum: [plaid, csv]}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    Payback:
+      type: object
+      required: [for_transaction, tag, applied_cents, parts]
+      properties:
+        for_transaction:
+          description: The purchase it pays back; null for a tag payback.
+          oneOf:
+            - $ref: '#/components/schemas/PaybackTarget'
+            - type: 'null'
+        tag:
+          type: boolean
+          description: >-
+            Pays back the transaction's tag: its spending is lowered across the tag's categories,
+            in proportion to what was spent in each, in this transaction's month.
+        applied_cents:
+          type: integer
+          format: int64
+          description: >-
+            How much of this money pays something back (positive). Several paybacks fill a
+            purchase oldest first; a tag can't go below zero. Whatever doesn't fit still counts as
+            received from people. 0 when the payback doesn't apply (the purchase is hidden or
+            removed, the tag has no spending, or this money no longer counts as received from
+            people).
+        parts:
+          type: array
+          description: A tag payback's applied_cents split over the tag's categories; empty otherwise.
+          items:
+            type: object
+            required: [category, cents]
+            properties:
+              category:
+                description: Null for uncategorized spending.
+                oneOf:
+                  - $ref: '#/components/schemas/Category'
+                  - type: 'null'
+              cents: {type: integer, format: int64, description: Positive.}
+
+    PaybackTarget:
+      type: object
+      required: [id, name, date, amount_cents]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        date: {type: string, format: date}
+        amount_cents: {type: integer, format: int64, description: Negative (money out).}
+
+    PaybackTargetList:
+      type: object
+      required: [targets]
+      properties:
+        targets:
+          type: array
+          description: Newest first.
+          items:
+            type: object
+            required: [transaction, remaining_cents]
+            properties:
+              transaction: {$ref: '#/components/schemas/Transaction'}
+              remaining_cents:
+                type: integer
+                format: int64
+                description: >-
+                  What other paybacks don't cover yet (positive; can be 0). This transaction's own
+                  share is not subtracted.
 
     TransactionList:
       type: object
@@ -2222,6 +2347,19 @@ components:
           maxLength: 50
           description: >-
             Tag by name, ignoring case and extra spaces; a name no tag has creates the tag.
+        payback_for_id:
+          type: [integer, 'null']
+          format: int64
+          description: >-
+            Marks money received from a person (flow transfer_external) as paying back this
+            purchase (a transaction whose flow is spending, money out); clears payback_tag. null
+            ends the payback. 400 for any other transaction, or with payback_tag true.
+        payback_tag:
+          type: boolean
+          description: >-
+            true marks money received from a person as paying back its own tag (it must have one,
+            possibly set in the same request); clears payback_for_id. false ends a tag payback.
+            Removing the tag also ends it.
 
     BulkTransactionUpdate:
       type: object

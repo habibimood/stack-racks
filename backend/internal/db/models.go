@@ -181,6 +181,8 @@ type Transaction struct {
 	MatchKey              sql.NullString
 	RuleCategoryID        sql.NullInt64
 	TagID                 sql.NullInt64
+	PaybackForID          sql.NullInt64
+	PaybackTag            int64
 }
 
 type UserCredential struct {

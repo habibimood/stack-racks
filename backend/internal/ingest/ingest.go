@@ -91,7 +91,9 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 				MatchKey:              matchKey,
 				Now:                   now,
 			}
-			// A posted transaction replacing a pending one keeps the user's edits.
+			// A posted transaction replacing a pending one keeps the user's edits,
+			// and takes over the paybacks pointing at the pending one.
+			var pendingID int64
 			if t.PendingExternalID != nil && *t.PendingExternalID != "" {
 				prev, err := q.GetTransactionByExternalID(ctx, db.GetTransactionByExternalIDParams{Source: source, ExternalID: *t.PendingExternalID})
 				switch {
@@ -101,12 +103,21 @@ func Apply(ctx context.Context, q *db.Queries, source, now string, upserts []Txn
 					params.Notes = prev.Notes
 					params.Hidden = prev.Hidden
 					params.TagID = prev.TagID
+					params.PaybackForID = prev.PaybackForID
+					params.PaybackTag = prev.PaybackTag
+					pendingID = prev.ID
 				case !errors.Is(err, sql.ErrNoRows):
 					return res, fmt.Errorf("ingest: load pending transaction: %w", err)
 				}
 			}
-			if _, err := q.InsertTransaction(ctx, params); err != nil {
+			newID, err := q.InsertTransaction(ctx, params)
+			if err != nil {
 				return res, fmt.Errorf("ingest: insert transaction: %w", err)
+			}
+			if pendingID != 0 {
+				if err := q.RepointPaybacks(ctx, db.RepointPaybacksParams{NewID: sql.NullInt64{Int64: newID, Valid: true}, Now: now, OldID: sql.NullInt64{Int64: pendingID, Valid: true}}); err != nil {
+					return res, fmt.Errorf("ingest: move paybacks: %w", err)
+				}
 			}
 			res.Added++
 			if !t.Pending {

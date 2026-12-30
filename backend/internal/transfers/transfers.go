@@ -190,6 +190,12 @@ const (
 	// flow. Money sent out the same way is spending (owner decision,
 	// 2026-11-20), so this flow is only ever money in.
 	FlowTransferExternal = "transfer_external"
+	// FlowPayback is money received from a person that pays back a purchase
+	// or a tag (package transactions, paybacks.go). The part that pays
+	// something back lowers that spending instead; any rest still counts as
+	// received from people. Never returned by Flow: paybacks are applied
+	// afterwards, on top of FlowTransferExternal.
+	FlowPayback = "payback"
 	// FlowExcluded is hidden by the user or removed by the bank.
 	FlowExcluded = "excluded"
 )

@@ -224,7 +224,7 @@ func (q *Queries) ListTagNames(ctx context.Context) ([]ListTagNamesRow, error) {
 }
 
 const listTagTransactions = `-- name: ListTagTransactions :many
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id FROM transactions
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions
 WHERE tag_id = ?1 AND removed_at IS NULL AND hidden = 0
 ORDER BY date, id
 `
@@ -267,6 +267,8 @@ func (q *Queries) ListTagTransactions(ctx context.Context, tagID sql.NullInt64) 
 			&i.MatchKey,
 			&i.RuleCategoryID,
 			&i.TagID,
+			&i.PaybackForID,
+			&i.PaybackTag,
 		); err != nil {
 			return nil, err
 		}

@@ -85,9 +85,10 @@ func NewService(conn *sql.DB, txns *transactions.Service) *Service {
 	return &Service{txns: txns, q: db.New(conn)}
 }
 
-// MonthTransactions returns the month's transactions with their flows.
+// MonthTransactions returns the month's transactions with their flows,
+// ready for adding up (transactions.Service.Counted).
 func (s *Service) MonthTransactions(ctx context.Context, m Month) ([]transactions.Transaction, error) {
-	return s.txns.Range(ctx, m.FirstDay(), m.LastDay())
+	return s.txns.Counted(ctx, m.FirstDay(), m.LastDay())
 }
 
 // Monthly builds the report for month, optionally for one account, with a
@@ -120,7 +121,7 @@ func (s *Service) Monthly(ctx context.Context, month string, accountID *int64, t
 	}
 
 	first := m.Add(-(trendMonths - 1))
-	all, err := s.txns.Range(ctx, first.FirstDay(), m.LastDay())
+	all, err := s.txns.Counted(ctx, first.FirstDay(), m.LastDay())
 	if err != nil {
 		return Monthly{}, err
 	}
@@ -199,7 +200,7 @@ func (s *Service) CategoryTransactions(ctx context.Context, month, flow string, 
 			categoryID != nil && (x.Category == nil || x.Category.ID != *categoryID) {
 			continue
 		}
-		out.TotalCents += sign * x.AmountCents
+		out.TotalCents += sign * x.CountedCents()
 		out.Transactions = append(out.Transactions, x)
 	}
 	// Range is oldest first; show newest first like the transaction list.

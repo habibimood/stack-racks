@@ -12,7 +12,7 @@ import (
 )
 
 const getTransaction = `-- name: GetTransaction :one
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id FROM transactions WHERE id = ?1
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions WHERE id = ?1
 `
 
 func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
@@ -45,12 +45,14 @@ func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, er
 		&i.MatchKey,
 		&i.RuleCategoryID,
 		&i.TagID,
+		&i.PaybackForID,
+		&i.PaybackTag,
 	)
 	return i, err
 }
 
 const getTransactionByExternalID = `-- name: GetTransactionByExternalID :one
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id FROM transactions WHERE source = ?1 AND external_id = ?2
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions WHERE source = ?1 AND external_id = ?2
 `
 
 type GetTransactionByExternalIDParams struct {
@@ -88,6 +90,8 @@ func (q *Queries) GetTransactionByExternalID(ctx context.Context, arg GetTransac
 		&i.MatchKey,
 		&i.RuleCategoryID,
 		&i.TagID,
+		&i.PaybackForID,
+		&i.PaybackTag,
 	)
 	return i, err
 }
@@ -97,13 +101,14 @@ INSERT INTO transactions (
     account_id, source, external_id, date, authorized_date, amount_cents, description,
     merchant_name, merchant_logo_url, pending, pending_external_id,
     plaid_category_primary, plaid_category_detailed, bank_category_id,
-    category_id, display_name, notes, hidden, tag_id, match_key, created_at, updated_at
+    category_id, display_name, notes, hidden, tag_id, payback_for_id, payback_tag, match_key, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, ?8, ?9,
     ?10, ?11, ?12,
     ?13, ?14, ?15,
-    ?16, ?17, ?18, ?19, ?20, ?21, ?21
+    ?16, ?17, ?18, ?19,
+    ?20, ?21, ?22, ?23, ?23
 )
 RETURNING id
 `
@@ -128,6 +133,8 @@ type InsertTransactionParams struct {
 	Notes                 sql.NullString
 	Hidden                int64
 	TagID                 sql.NullInt64
+	PaybackForID          sql.NullInt64
+	PaybackTag            int64
 	MatchKey              sql.NullString
 	Now                   string
 }
@@ -153,6 +160,8 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.Notes,
 		arg.Hidden,
 		arg.TagID,
+		arg.PaybackForID,
+		arg.PaybackTag,
 		arg.MatchKey,
 		arg.Now,
 	)
@@ -218,6 +227,133 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 			&i.BudgetGroup,
 			&i.Icon,
 			&i.DefaultName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPaybackTargetCandidates = `-- name: ListPaybackTargetCandidates :many
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions
+WHERE amount_cents < 0 AND removed_at IS NULL AND hidden = 0
+  AND date >= ?1 AND date <= ?2
+ORDER BY date DESC, id DESC
+LIMIT ?3
+`
+
+type ListPaybackTargetCandidatesParams struct {
+	FromDate string
+	ToDate   string
+	RowLimit int64
+}
+
+// Money out between two dates, newest first: the purchases a payback can be
+// for (filtered further by flow in Go).
+func (q *Queries) ListPaybackTargetCandidates(ctx context.Context, arg ListPaybackTargetCandidatesParams) ([]Transaction, error) {
+	rows, err := q.db.QueryContext(ctx, listPaybackTargetCandidates, arg.FromDate, arg.ToDate, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Transaction{}
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Source,
+			&i.ExternalID,
+			&i.Date,
+			&i.AuthorizedDate,
+			&i.AmountCents,
+			&i.Description,
+			&i.MerchantName,
+			&i.MerchantLogoUrl,
+			&i.Pending,
+			&i.PendingExternalID,
+			&i.PlaidCategoryPrimary,
+			&i.PlaidCategoryDetailed,
+			&i.BankCategoryID,
+			&i.CategoryID,
+			&i.DisplayName,
+			&i.Notes,
+			&i.Hidden,
+			&i.RemovedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TransferMatchID,
+			&i.MatchKey,
+			&i.RuleCategoryID,
+			&i.TagID,
+			&i.PaybackForID,
+			&i.PaybackTag,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPaybacks = `-- name: ListPaybacks :many
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions
+WHERE payback_for_id IS NOT NULL OR payback_tag = 1
+ORDER BY date, id
+`
+
+// Every transaction marked as a payback (for a purchase or for its tag).
+func (q *Queries) ListPaybacks(ctx context.Context) ([]Transaction, error) {
+	rows, err := q.db.QueryContext(ctx, listPaybacks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Transaction{}
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Source,
+			&i.ExternalID,
+			&i.Date,
+			&i.AuthorizedDate,
+			&i.AmountCents,
+			&i.Description,
+			&i.MerchantName,
+			&i.MerchantLogoUrl,
+			&i.Pending,
+			&i.PendingExternalID,
+			&i.PlaidCategoryPrimary,
+			&i.PlaidCategoryDetailed,
+			&i.BankCategoryID,
+			&i.CategoryID,
+			&i.DisplayName,
+			&i.Notes,
+			&i.Hidden,
+			&i.RemovedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TransferMatchID,
+			&i.MatchKey,
+			&i.RuleCategoryID,
+			&i.TagID,
+			&i.PaybackForID,
+			&i.PaybackTag,
 		); err != nil {
 			return nil, err
 		}
@@ -305,7 +441,7 @@ func (q *Queries) ListTransactionAccounts(ctx context.Context, ids []int64) ([]L
 }
 
 const listTransactions = `-- name: ListTransactions :many
-SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id FROM transactions
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions
 WHERE (?1 IS NULL OR account_id = ?1)
   AND (?2 IS NULL OR date >= ?2)
   AND (?3 IS NULL OR date <= ?3)
@@ -382,6 +518,74 @@ func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsPara
 			&i.MatchKey,
 			&i.RuleCategoryID,
 			&i.TagID,
+			&i.PaybackForID,
+			&i.PaybackTag,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTransactionsByIDs = `-- name: ListTransactionsByIDs :many
+SELECT id, account_id, source, external_id, date, authorized_date, amount_cents, description, merchant_name, merchant_logo_url, pending, pending_external_id, plaid_category_primary, plaid_category_detailed, bank_category_id, category_id, display_name, notes, hidden, removed_at, created_at, updated_at, transfer_match_id, match_key, rule_category_id, tag_id, payback_for_id, payback_tag FROM transactions WHERE id IN (/*SLICE:ids*/?)
+`
+
+func (q *Queries) ListTransactionsByIDs(ctx context.Context, ids []int64) ([]Transaction, error) {
+	query := listTransactionsByIDs
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Transaction{}
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Source,
+			&i.ExternalID,
+			&i.Date,
+			&i.AuthorizedDate,
+			&i.AmountCents,
+			&i.Description,
+			&i.MerchantName,
+			&i.MerchantLogoUrl,
+			&i.Pending,
+			&i.PendingExternalID,
+			&i.PlaidCategoryPrimary,
+			&i.PlaidCategoryDetailed,
+			&i.BankCategoryID,
+			&i.CategoryID,
+			&i.DisplayName,
+			&i.Notes,
+			&i.Hidden,
+			&i.RemovedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TransferMatchID,
+			&i.MatchKey,
+			&i.RuleCategoryID,
+			&i.TagID,
+			&i.PaybackForID,
+			&i.PaybackTag,
 		); err != nil {
 			return nil, err
 		}
@@ -479,6 +683,26 @@ func (q *Queries) MarkTransactionRemoved(ctx context.Context, arg MarkTransactio
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const repointPaybacks = `-- name: RepointPaybacks :exec
+UPDATE transactions
+SET payback_for_id = ?1,
+    updated_at     = ?2
+WHERE payback_for_id = ?3
+`
+
+type RepointPaybacksParams struct {
+	NewID sql.NullInt64
+	Now   string
+	OldID sql.NullInt64
+}
+
+// A posted transaction replacing a pending one takes over the paybacks
+// pointing at the pending one.
+func (q *Queries) RepointPaybacks(ctx context.Context, arg RepointPaybacksParams) error {
+	_, err := q.db.ExecContext(ctx, repointPaybacks, arg.NewID, arg.Now, arg.OldID)
+	return err
 }
 
 const setPlaidItemError = `-- name: SetPlaidItemError :exec
@@ -583,7 +807,8 @@ type UpdateTransactionFromBankParams struct {
 	ID                    int64
 }
 
-// Bank-side refresh. Never touches category_id, display_name, notes, hidden, tag_id.
+// Bank-side refresh. Never touches category_id, display_name, notes, hidden, tag_id,
+// payback_for_id, payback_tag.
 // rule_category_id is refreshed afterwards by rules.Apply.
 func (q *Queries) UpdateTransactionFromBank(ctx context.Context, arg UpdateTransactionFromBankParams) error {
 	_, err := q.db.ExecContext(ctx, updateTransactionFromBank,
@@ -612,19 +837,23 @@ SET category_id  = ?1,
     display_name = ?2,
     notes        = ?3,
     hidden       = ?4,
-    tag_id       = ?5,
-    updated_at   = ?6
-WHERE id = ?7
+    tag_id         = ?5,
+    payback_for_id = ?6,
+    payback_tag    = ?7,
+    updated_at     = ?8
+WHERE id = ?9
 `
 
 type UpdateTransactionUserFieldsParams struct {
-	CategoryID  sql.NullInt64
-	DisplayName sql.NullString
-	Notes       sql.NullString
-	Hidden      int64
-	TagID       sql.NullInt64
-	Now         string
-	ID          int64
+	CategoryID   sql.NullInt64
+	DisplayName  sql.NullString
+	Notes        sql.NullString
+	Hidden       int64
+	TagID        sql.NullInt64
+	PaybackForID sql.NullInt64
+	PaybackTag   int64
+	Now          string
+	ID           int64
 }
 
 func (q *Queries) UpdateTransactionUserFields(ctx context.Context, arg UpdateTransactionUserFieldsParams) error {
@@ -634,6 +863,8 @@ func (q *Queries) UpdateTransactionUserFields(ctx context.Context, arg UpdateTra
 		arg.Notes,
 		arg.Hidden,
 		arg.TagID,
+		arg.PaybackForID,
+		arg.PaybackTag,
 		arg.Now,
 		arg.ID,
 	)
